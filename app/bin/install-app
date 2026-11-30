@@ -1,0 +1,44 @@
+#!/bin/bash
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+REPO=$(cd "$ROOT/.." && pwd)
+APP="$ROOT/build/GameBeyond.app"
+LINK="/Applications/GameBeyond.app"
+
+"$ROOT/bin/build-app"
+if [[ -L "$LINK" ]]; then
+  current=$(readlink "$LINK")
+  case "$current" in
+    "$APP") unlink "$LINK" ;;
+    */build/GameBeyond.app)
+      printf 'Replacing previous GameBeyond link: %s\n' "$current"
+      unlink "$LINK"
+      ;;
+    *) printf 'Refusing to replace unrelated link: %s -> %s\n' "$LINK" "$current" >&2; exit 1 ;;
+  esac
+elif [[ -e "$LINK" ]]; then
+  printf 'Refusing to replace an existing non-link: %s\n' "$LINK" >&2
+  exit 1
+fi
+ln -s "$APP" "$LINK"
+printf 'Linked %s -> %s\n' "$LINK" "$APP"
+
+# Developer-beta convenience: stage the current locally built GameBeyondEngine
+# without inflating the app bundle by more than a gigabyte. A released app
+# downloads the pinned engine instead (gamebeyond engine-fetch).
+ENGINE_ARTIFACTS="$REPO/../GameBeyondEngine/artifacts"
+ENGINE_VERSION_FILE="$REPO/../GameBeyondEngine/VERSION"
+ENGINE_ARTIFACT=''
+if [[ -f "$ENGINE_VERSION_FILE" ]]; then
+  ENGINE_VERSION=$(tr -d '[:space:]' <"$ENGINE_VERSION_FILE")
+  candidate="$ENGINE_ARTIFACTS/gamebeyond-engine-$ENGINE_VERSION"
+  [[ -d "$candidate" ]] && ENGINE_ARTIFACT="$candidate"
+fi
+if [[ -n "$ENGINE_ARTIFACT" ]]; then
+  # --replace because a rebuilt engine keeps its version name: without it this
+  # step failed for good the first time the sibling checkout was rebuilt.
+  "$APP/Contents/Resources/runtime/bin/gamebeyond" engine-stage "$ENGINE_ARTIFACT" --replace
+else
+  printf 'warning: current local GameBeyondEngine artifact not found; beta engine was not staged\n' >&2
+fi

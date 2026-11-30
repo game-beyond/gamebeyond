@@ -1,0 +1,42 @@
+#!/bin/bash
+# Rebuild and relaunch the app in one step.
+#
+# There is no hot reload here: SwiftUI previews need Xcode, and this project
+# builds with the Command Line Tools alone. A rebuild plus relaunch takes a
+# couple of seconds, which is the practical substitute.
+#
+# Pass --watch to repeat whenever a source file changes. A game running
+# blocks the relaunch, since the app stops every game when it starts; pass
+# --force to relaunch anyway.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+FORCE=""
+[[ " $* " == *" --force "* ]] && FORCE=1
+
+relaunch() {
+  "$ROOT/app/bin/build-app" >/dev/null
+  if [[ -z "$FORCE" ]] && pgrep -f '/bin/wineserver' >/dev/null; then
+    printf 'built; not relaunched: a game is running (relaunching stops it; --force to anyway)\n' >&2
+    return 1
+  fi
+  pkill -f 'GameBeyond.app/Contents/MacOS/GameBeyond' 2>/dev/null || true
+  sleep 0.3
+  open "$ROOT/app/build/GameBeyond.app"
+  printf '%s  relaunched\n' "$(date +%H:%M:%S)"
+}
+
+if [[ " $* " != *" --watch "* ]]; then
+  relaunch
+  exit
+fi
+relaunch || true
+
+command -v fswatch >/dev/null ||
+  { printf 'watching needs fswatch: brew install fswatch\n' >&2; exit 1; }
+
+printf 'watching for changes; press ctrl-c to stop\n'
+fswatch -o "$ROOT/app/Sources" "$ROOT/bin/gamebeyond" "$ROOT/lib" "$ROOT/compat" | while read -r _; do
+  relaunch || printf 'not relaunched; still watching\n' >&2
+done

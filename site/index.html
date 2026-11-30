@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GameBeyond — Windows games on your Mac</title>
+<meta name="description" content="A free, open-source app that runs Windows games on Apple silicon Macs. Add Steam, the Rockstar launcher or an old game disc, and press Play. Beta.">
+<link rel="canonical" href="https://game-beyond.github.io/gamebeyond/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="GameBeyond">
+<meta property="og:url" content="https://game-beyond.github.io/gamebeyond/">
+<meta property="og:title" content="GameBeyond — Windows games on your Mac">
+<meta property="og:description" content="Free and open source. Steam, the Rockstar launcher and classic disc games on Apple silicon Macs. Beta.">
+<meta property="og:image" content="https://game-beyond.github.io/gamebeyond/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The GameBeyond icon, a glowing play button over a planet's horizon, with the words Windows games on your Mac">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="GameBeyond — Windows games on your Mac">
+<meta name="twitter:description" content="Free and open source. Steam, the Rockstar launcher and classic disc games on Apple silicon Macs. Beta.">
+<meta name="twitter:image" content="https://game-beyond.github.io/gamebeyond/og.png">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#07070f">
+<link rel="icon" href="favicon.png" type="image/png">
+<style>
+  :root {
+    --ground: #07070f;
+    --panel: #10101c;
+    --line: #2a2a44;
+    --text: #ecebf5;
+    --muted: #b3b2c9;
+    --pink: #ff5fd2;
+    --amber: #ffb86b;
+    --ok: #7be0a4;
+    --no: #ff9a9a;
+    --glow: linear-gradient(90deg, var(--pink), var(--amber));
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--text);
+    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+  a { color: inherit; }
+  a:focus-visible, summary:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; border-radius: 6px; }
+  .skip { position: absolute; left: 16px; top: -60px; padding: 10px 16px; background: var(--panel); border-radius: 8px; z-index: 10; }
+  .skip:focus { top: 12px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding-inline: max(20px, env(safe-area-inset-left, 0px)) max(20px, env(safe-area-inset-right, 0px)); }
+  h1, h2, h3 { line-height: 1.15; text-wrap: balance; margin: 0; letter-spacing: -0.02em; }
+  p { margin: 0; }
+  code { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; overflow-wrap: anywhere; }
+
+  nav { display: flex; align-items: center; gap: 12px; padding-block: 14px; }
+  nav img { width: 34px; height: 34px; }
+  nav strong { font-size: 18px; letter-spacing: -0.01em; }
+  nav .links { margin-left: auto; display: flex; gap: 6px; font-size: 15px; }
+  nav .links a { color: var(--muted); text-decoration: none; padding: 10px 10px; border-radius: 8px; }
+  nav .links a:hover { color: var(--text); }
+  @media (max-width: 640px) { nav .links a.hide { display: none; } }
+
+  /* the icon's planet horizon: a huge ellipse whose top edge is the glowing rim */
+  .hero { position: relative; overflow: hidden; text-align: center; padding-block: 28px 120px; }
+  .hero::before {
+    content: ""; position: absolute; inset: auto 0 40px 0; height: 240px; pointer-events: none;
+    background: radial-gradient(60% 100% at 50% 100%, rgba(255, 95, 210, .16), rgba(255, 184, 107, .05) 55%, transparent 80%);
+  }
+  .hero::after {
+    content: ""; position: absolute; left: 50%; top: calc(100% - 76px);
+    width: max(1200px, 260vw); aspect-ratio: 2.2; transform: translateX(-50%);
+    border-radius: 50%;
+    background: var(--ground);
+    box-shadow:
+      0 -1.5px 0 0 #ff8ad9,
+      0 -3px 10px 0 rgba(255, 150, 200, .55),
+      0 -16px 60px -8px rgba(255, 95, 210, .5),
+      0 -36px 120px -20px rgba(255, 184, 107, .35);
+    pointer-events: none;
+  }
+  .hero > * { position: relative; z-index: 1; }
+  .hero img.icon { width: 112px; height: 112px; filter: drop-shadow(0 18px 40px rgba(255, 95, 210, .25)); }
+  .hero h1 { font-size: clamp(40px, 7vw, 72px); font-weight: 700; margin-top: 14px; }
+  .hero h1 span { background: var(--glow); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero .lede { max-width: 620px; margin: 20px auto 0; font-size: clamp(18px, 2.2vw, 20px); color: var(--muted); }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 32px; }
+  .button {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 48px;
+    padding: 12px 24px; border-radius: 999px; font-weight: 600; text-decoration: none;
+    border: 1px solid var(--line); background: var(--panel);
+  }
+  .button.primary { background: var(--glow); color: #1a0a1c; border: 0; }
+  .button:hover { filter: brightness(1.1); }
+  .button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; border-radius: 999px; }
+  .small { margin-top: 16px; font-size: 14px; color: var(--muted); }
+  .beta { display: inline-block; margin-bottom: 14px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--amber); border: 1px solid rgba(255, 184, 107, .45); border-radius: 999px; padding: 3px 12px; }
+
+  .shot { margin: 24px auto 0; position: relative; z-index: 2; max-width: 780px; }
+  .shot img { display: block; width: 100%; height: auto; position: relative;
+    filter: drop-shadow(0 24px 50px rgba(0, 0, 0, .6)) drop-shadow(0 0 70px rgba(255, 95, 210, .22)) drop-shadow(0 0 120px rgba(255, 184, 107, .12)); }
+
+  section { padding-block: 56px; }
+  main > section:first-child { padding-top: 40px; }
+  section h2 { font-size: clamp(28px, 4vw, 38px); text-align: center; }
+  .intro { color: var(--muted); max-width: 660px; margin: 12px auto 0; text-align: center; }
+  .intro + .intro { margin-top: 10px; }
+  .sub { margin-top: 64px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 32px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 560px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+  .glyph { display: block; width: 30px; height: 30px; margin-bottom: 14px; fill: none; stroke: url(#glow); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .button.star svg { width: 18px; height: 18px; fill: var(--amber); }
+  .stars { font-variant-numeric: tabular-nums; color: var(--muted); border-left: 1px solid var(--line); padding-left: 10px; margin-left: 2px; }
+  .cta { text-align: center; }
+  a[target="_blank"]:not(.button)::after { content: "\2197"; display: inline-block; margin-left: 3px; font-size: .8em; text-decoration: none; opacity: .75; }
+  main { position: relative; z-index: 3; }
+  h2.sub { font-size: clamp(24px, 3vw, 30px); }
+  ol.steps a { color: var(--amber); }
+  ol.steps p b, .card p b { color: var(--text); font-weight: 600; }
+  summary { list-style: none; display: flex; justify-content: space-between; gap: 16px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--amber); }
+  details[open] summary::after { content: "\2212"; }
+  nav a.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
+  nav img { border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
+  @media (max-width: 480px) { .actions .button { width: 100%; max-width: 320px; justify-content: center; } }
+  .card h3 { font-size: 18px; margin-bottom: 8px; }
+  .card p { color: var(--muted); font-size: 16px; }
+
+  .rows { margin-top: 28px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--panel); }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 8.5em; gap: 8px 20px; align-items: baseline; padding: 15px 22px; border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  .row b { font-weight: 600; }
+  .row .what { color: var(--muted); font-size: 16px; }
+  .tag { font-size: 14px; font-weight: 600; text-align: right; color: var(--muted); }
+  .tag.ok { color: var(--ok); }
+  .tag.no { color: var(--no); }
+  @media (max-width: 640px) {
+    .row { grid-template-columns: minmax(0, 1fr) auto; padding: 14px 18px; }
+    .row .what { grid-column: 1 / -1; grid-row: 2; }
+  }
+
+  ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 32px auto 0; display: grid; gap: 18px; max-width: 700px; }
+  ol.steps li { counter-increment: step; display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 16px; }
+  ol.steps li::before {
+    content: counter(step); width: 36px; height: 36px; border-radius: 50%;
+    display: grid; place-items: center; font-weight: 700; color: #1a0a1c; background: var(--glow);
+  }
+  ol.steps p { color: var(--muted); font-size: 16px; }
+
+  .faq { margin: 28px auto 0; max-width: 760px; }
+  details { border-top: 1px solid var(--line); }
+  details:last-child { border-bottom: 1px solid var(--line); }
+  summary { cursor: pointer; font-weight: 600; padding: 14px 0; }
+  details > :not(summary) { color: var(--muted); font-size: 16px; }
+  details > :last-child { padding-bottom: 18px; }
+  details ol { margin: 0; padding-left: 1.3em; }
+  details ol li + li { margin-top: 6px; }
+  details p + ol, details ol + p { margin-top: 10px; }
+  details a, .intro a, .small a, footer a { color: var(--amber); }
+
+  footer { border-top: 1px solid var(--line); padding-block: 32px 48px; color: var(--muted); font-size: 14px; }
+  footer p + p { margin-top: 10px; }
+  footer a { display: inline-block; padding-block: 4px; }
+</style>
+</head>
+<body id="top">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="glow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5fd2"/><stop offset="1" stop-color="#ffb86b"/></linearGradient></defs></svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<div class="wrap">
+  <nav aria-label="Main">
+    <a class="brand" href="#top"><img src="icon.png" alt="" width="34" height="34"><strong>GameBeyond</strong></a>
+    <div class="links">
+      <a class="hide" href="#works">What works</a>
+      <a class="hide" href="#install">Install</a>
+      <a class="hide" href="#questions">Questions</a>
+      <a href="https://github.com/game-beyond/gamebeyond" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </nav>
+</div>
+
+<header class="hero">
+  <div class="wrap">
+    <div><span class="beta">Beta</span></div>
+    <img class="icon" src="icon.png" alt="" width="148" height="148">
+    <h1>Windows games<br><span>on your Mac.</span></h1>
+    <p class="lede">Your Steam library. Red Dead Redemption 2. That disc from 2004. Add it and press Play.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/game-beyond/gamebeyond/releases/latest" target="_blank" rel="noopener">Download for Mac</a>
+      <a class="button star" href="https://github.com/game-beyond/gamebeyond" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/></svg>Star on GitHub<span class="stars" hidden></span></a>
+    </div>
+    <p class="small">Free and open source · Apple silicon (M1 or newer) · macOS 26 or newer · no account</p>
+  </div>
+</header>
+
+<div class="wrap shot"><img src="screenshot.png" alt="The GameBeyond window with a library of games" onerror="this.parentNode.remove()"></div>
+
+<main id="main">
+<section>
+  <div class="wrap">
+    <h2>Play, don't configure</h2>
+    <p class="intro">It runs on Wine, the free software that makes Windows programs work on a Mac. You never have to touch it.</p>
+    <div class="grid">
+      <div class="card"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/></svg><h3>Add a game, press Play</h3><p>Pick a launcher, or your own installer or disc image. GameBeyond sets up Windows for it and shows your games with their covers.</p></div>
+      <div class="card"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9h18M8.5 14.5l2.5 2.5 4.5-5"/></svg><h3>Launchers that just open</h3><p>Steam and Rockstar often show an empty window under Wine. GameBeyond fixes that for you, and again after they update.</p></div>
+      <div class="card"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5"/></svg><h3>Old games welcome</h3><p>An <b>Older game (Windows XP)</b> switch for games from 1998 to 2010, and it opens CD and DVD image files (.iso) itself.</p></div>
+      <div class="card"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2"/></svg><h3>One game can't break another</h3><p>Every launcher and every game of your own gets a separate Windows. Remove one and nothing else changes.</p></div>
+      <div class="card"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/></svg><h3>The right graphics per game</h3><p>GameBeyond picks how each game is drawn. If one runs badly, choose another in its settings; each choice says what it's for.</p></div>
+      <div class="card"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="12.5" width="18" height="7" rx="2.5"/><path d="M5.5 12.5 7.5 5h9l2 7.5M16.5 16h1"/></svg><h3>Games on an external drive</h3><p>Add a game straight to an external drive, or <b>Move</b> it there later. Your Mac's own disk stays free.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="works">
+  <div class="wrap">
+    <h2>What works today</h2>
+    <p class="intro">A beta by one developer, so this is the honest list.</p>
+    <div class="rows">
+      <div class="row"><b>Steam</b><span class="what">Installs, signs in, downloads, plays. Used every day.</span><span class="tag ok">Works</span></div>
+      <div class="row"><b>Rockstar Games Launcher</b><span class="what">Signs in and plays Red Dead Redemption 2, with Apple's D3DMetal added (below).</span><span class="tag ok">Works</span></div>
+      <div class="row"><b>Your own installers and discs</b><span class="what">Need for Speed: Underground 2 installs from its disc and plays with the Older game switch on.</span><span class="tag ok">Works</span></div>
+      <div class="row"><b>Battle.net, Epic, GOG, EA, Ubisoft</b><span class="what">One click installs each company's own launcher. Barely tested so far.</span><span class="tag">Try it</span></div>
+      <div class="row"><b>Online games with strict anti-cheat</b><span class="what">Valorant, Call of Duty and the like need real Windows. No Mac app gets past that.</span><span class="tag no">Won't work</span></div>
+    </div>
+
+    <h2 class="sub" id="d3dmetal">The newest games need one free piece from Apple</h2>
+    <p class="intro">Many new games use DirectX 12, which Apple's D3DMetal runs best. It is part of Apple's free <a href="https://developer.apple.com/games/game-porting-toolkit/" target="_blank" rel="noopener">Game Porting Toolkit</a>. Apple's licence does not let us include it, so you add your own copy once (<a href="#add-d3dmetal">how</a>). It takes a free Apple sign-in and a few minutes in Finder. Older games need nothing extra.</p>
+    <div class="rows">
+      <div class="row"><b>DirectX 12</b><span class="what">How most new Windows games draw their graphics. Red Dead Redemption 2 plays; other games vary.</span><span class="tag ok">Works</span></div>
+      <div class="row"><b>HDR</b><span class="what">Brighter highlights and richer colour on HDR screens, such as a MacBook Pro's. Looks right in Red Dead Redemption 2.</span><span class="tag ok">Works</span></div>
+      <div class="row"><b>DLSS</b><span class="what">NVIDIA's upscaler, run by Apple's MetalFX, for more frames per second. One switch per game; not yet confirmed in a game.</span><span class="tag">Ready to try</span></div>
+      <div class="row"><b>Ray tracing</b><span class="what">Lifelike light and reflections. Switched on, not yet tried in a game.</span><span class="tag">Ready to try</span></div>
+      <div class="row"><b>Frame generation</b><span class="what">Extra frames for smoother motion, in games with DLSS frame generation. Not yet tried in a game.</span><span class="tag">Ready to try</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install</h2>
+    <ol class="steps">
+      <li><div><b>Download GameBeyond</b><p>Get it from the <a href="https://github.com/game-beyond/gamebeyond/releases/latest" target="_blank" rel="noopener">releases page</a> and drag it to Applications.</p></div></li>
+      <li><div><b>Open it</b><p>macOS blocks it the first time, because this beta isn't signed yet: open System Settings › Privacy &amp; Security and click <b>Open Anyway</b> (only once). GameBeyond then offers what it still needs: its Windows engine (about 230 MB) and Apple's free Command Line Tools. If it says Rosetta is missing, the install guide has the one-line fix.</p></div></li>
+      <li><div><b>Add Apple's D3DMetal</b><p>Most games from recent years need it, and Apple's licence does not let us include it. Download it from Apple once and put it in one folder (<a href="#add-d3dmetal">how</a>); GameBeyond uses it from then on.</p></div></li>
+    </ol>
+    <p class="intro"><a href="https://github.com/game-beyond/gamebeyond/blob/main/INSTALL.md" target="_blank" rel="noopener">Install guide</a>, with Apple's D3DMetal, updating and removing.</p>
+
+    <h2 class="sub" id="add">Add your first game</h2>
+    <ol class="steps">
+      <li><div><b>Add a game</b><p>Click <b>Add a Game</b> and pick Steam, another launcher, or your own installer or disc image. Allow about 2 GB for each, plus the games themselves.</p></div></li>
+      <li><div><b>Press Play</b><p>If a game runs badly, open its settings and try another <b>Graphics</b> choice; each says what it's for.</p></div></li>
+    </ol>
+    <p class="intro"><a href="https://github.com/game-beyond/gamebeyond/blob/main/ADDING-GAMES.md" target="_blank" rel="noopener">Adding games guide</a>, with discs, external drives and graphics choices.</p>
+  </div>
+</section>
+
+<section id="questions">
+  <div class="wrap">
+    <h2>Questions</h2>
+    <div class="faq">
+      <details><summary>Is it really free?</summary><p>Yes. No price, no account, no ads, no tracking. The app is MIT licensed and its engine is built from Wine's open source (LGPL), with that source published. The one thing it sends is a game's name to Steam's store to find its cover; you can turn that off.</p></details>
+      <details><summary>Do I need to own the games?</summary><p>Yes. GameBeyond contains no games or launchers. It downloads each launcher from its maker and you sign in with your own account.</p></details>
+      <details><summary>Will my game run?</summary><p>Many will, some won't, and online games with strict anti-cheat never will. Trying costs nothing: removing a game deletes everything set up for it.</p></details>
+      <details id="add-d3dmetal"><summary>How do I add Apple's D3DMetal?</summary><p>There is no button for this in the app yet. By hand:</p><ol>
+        <li>Sign in at <a href="https://developer.apple.com/download/" target="_blank" rel="noopener">developer.apple.com/download</a> (a free Apple account is enough) and download the Game Porting Toolkit's "Evaluation environment for Windows games".</li>
+        <li>Open it and copy the contents of its <code>redist/lib</code> folder to <code>~/Library/Application Support/GameBeyond/D3DMetal/3.0/</code> (use its real version number). In Finder, Go › Go to Folder… opens this path.</li>
+        <li>Steam, Rockstar and your own games added from then on use it automatically. For one added earlier, choose Apple D3DMetal in its graphics settings.</li>
+      </ol></details>
+      <details><summary>How is this different from CrossOver or Whisky?</summary><p>CrossOver is paid, has a support team and runs the most games; if a game must work, it is worth the money. Whisky is no longer maintained. GameBeyond is free, simple, and takes extra care over launchers and classic PC games.</p></details>
+      <details><summary>Does it work on Intel Macs?</summary><p>No. It needs an Apple chip (M1 or newer) and macOS 26 or newer.</p></details>
+      <details><summary>How do I remove it?</summary><p>Remove each game in the app (this also deletes its saves), then delete the app. What's left, such as the engine, is in <code>~/Library/Application Support/GameBeyond</code>; delete that folder too.</p></details>
+      <details><summary>Something is broken. Where do I say so?</summary><p>Open an issue on <a href="https://github.com/game-beyond/gamebeyond/issues" target="_blank" rel="noopener">GitHub</a> with the game's name and what happened.</p></details>
+    </div>
+  </div>
+</section>
+<section class="cta">
+  <div class="wrap">
+    <h2>Try it with a game you already own</h2>
+    <p class="intro">Nothing to sign up for, and nothing left behind once you delete one folder.</p>
+    <div class="actions">
+      <a class="button primary" href="https://github.com/game-beyond/gamebeyond/releases/latest" target="_blank" rel="noopener">Download for Mac</a>
+      <a class="button star" href="https://github.com/game-beyond/gamebeyond" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/></svg>Star on GitHub<span class="stars" hidden></span></a>
+    </div>
+    <p class="small">Like it? A star on GitHub is how other people find it.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>GameBeyond is an independent open-source project, not affiliated with or endorsed by Apple, Valve, Rockstar Games, Microsoft, NVIDIA or any other company named here. Product names are trademarks of their owners.</p>
+    <p><a href="https://github.com/game-beyond/gamebeyond" target="_blank" rel="noopener">Source</a> · <a href="https://github.com/game-beyond/gamebeyond/blob/main/LICENSE" target="_blank" rel="noopener">MIT licence</a> · <a href="https://github.com/game-beyond/gamebeyond/releases" target="_blank" rel="noopener">All releases</a></p>
+  </div>
+</footer>
+
+<script>
+  // the live star count; the buttons work without it
+  fetch("https://api.github.com/repos/game-beyond/gamebeyond")
+    .then(function (response) { return response.ok ? response.json() : null; })
+    .then(function (repo) {
+      if (!repo || typeof repo.stargazers_count !== "number") return;
+      document.querySelectorAll(".stars").forEach(function (count) {
+        count.textContent = repo.stargazers_count.toLocaleString("en");
+        count.hidden = false;
+      });
+    })
+    .catch(function () {});
+</script>
+</body>
+</html>

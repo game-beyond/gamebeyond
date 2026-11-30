@@ -1,0 +1,1632 @@
+#!/bin/bash
+set -euo pipefail
+
+# GAMEBEYOND_ROOT overrides the installation root, which is how the test suite
+# points this script at a fixture wrapper instead of a real one.
+PROJECT_ROOT="${GAMEBEYOND_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+# Generated state lives outside the program so an installed copy stays
+# read-only and a checkout is not carrying someone's game library.
+DATA_ROOT="${GAMEBEYOND_DATA:-$HOME/Library/Application Support/GameBeyond}"
+
+# Application Support is macOS's equivalent of AppData, and deliberately not
+# one of the folders macOS guards. Under ~/Documents every environment is a new
+# app bundle in a protected folder, so macOS asked for permission again for
+# each client installed; it also sat inside iCloud's Desktop & Documents sync,
+# which would upload tens of gigabytes and can evict files to dataless stubs,
+# corrupting a prefix. Here, neither applies.
+ENVIRONMENTS="$DATA_ROOT/Environments"
+DISC_MOUNTS="$ENVIRONMENTS/.discs"
+
+# Each game client gets its own Wine prefix, so one client's settings,
+# redistributables and DLL overrides cannot affect another's. GAMEBEYOND_ENV
+# selects which; Steam is the default because it is the common case.
+ENV_ID="${GAMEBEYOND_ENV:-steam}"
+WRAPPER="$ENVIRONMENTS/$ENV_ID.app"
+
+# Recomputes everything derived from WRAPPER, for commands that switch
+# environment part-way through.
+refresh_env_paths() {
+  PLIST="$WRAPPER/Contents/Info.plist"
+  STEAM_ROOT="$WRAPPER/Contents/drive_c/Program Files (x86)/Steam"
+  CEF_ROOT="$STEAM_ROOT/bin/cef"
+  ROCKSTAR_CEF_ROOT="$WRAPPER/Contents/drive_c/Program Files/Rockstar Games/Social Club"
+  GAMEBEYOND_ENGINE="$WRAPPER/Contents/SharedSupport/gamebeyond-engine"
+  DOSDEVICES="$WRAPPER/Contents/SharedSupport/prefix/dosdevices"
+}
+
+GAMEBEYOND_ENGINES="$DATA_ROOT/Engines"
+GAMEBEYOND_ENGINE_CURRENT="$GAMEBEYOND_ENGINES/current"
+PLIST="$WRAPPER/Contents/Info.plist"
+STEAM_ROOT="$WRAPPER/Contents/drive_c/Program Files (x86)/Steam"
+CEF_ROOT="$STEAM_ROOT/bin/cef"
+ROCKSTAR_CEF_ROOT="$WRAPPER/Contents/drive_c/Program Files/Rockstar Games/Social Club"
+CEF_FIX_SOURCE="$PROJECT_ROOT/compat/steamwebhelper-wrapper.c"
+# A built app bundle ships the compiled shim beside its sources, so mingw-w64
+# is only needed by whoever changes the shim, not by whoever runs GameBeyond.
+PREBUILT_CEF_FIX="$PROJECT_ROOT/compat/steamwebhelper-wrapper.exe"
+CEF_FIX_BINARY="$ENVIRONMENTS/artifacts/steamwebhelper-wrapper.exe"
+ROCKSTAR_CEF_FIX_SOURCE="$PROJECT_ROOT/compat/socialclubhelper-wrapper.c"
+PREBUILT_ROCKSTAR_CEF_FIX="$PROJECT_ROOT/compat/socialclubhelper-wrapper.exe"
+ROCKSTAR_CEF_FIX_BINARY="$ENVIRONMENTS/artifacts/socialclubhelper-wrapper.exe"
+STEAM_CONFIG="$PROJECT_ROOT/compat/steam.cfg"
+DOSDEVICES="$WRAPPER/Contents/SharedSupport/prefix/dosdevices"
+STEAM_EXE='C:\Program Files (x86)\Steam\Steam.exe'
+STEAM_ARGS='-no-cef-sandbox -cef-single-process -noverifyfiles'
+DEFAULT_DESKTOP='1280x800'
+WINETRICKS_VERSION='20260125'
+WINETRICKS_URL="https://raw.githubusercontent.com/Winetricks/winetricks/$WINETRICKS_VERSION/src/winetricks"
+WINETRICKS_SHA256='431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b'
+WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
+
+# Split by subject: this file keeps paths, lifecycle and dispatch. The parts
+# live beside the script rather than under GAMEBEYOND_ROOT, which points at the
+# data directory under test.
+GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
+for part in settings steam renderers d3dmetal graphics performance location \
+  engine-release engine-fetch; do
+  source "$GAMEBEYOND_LIB/$part.sh"
+done
+
+die() {
+  printf 'error: %s\n' "$*" >&2
+  exit 1
+}
+
+GAMEBEYOND_ENGINE="$WRAPPER/Contents/SharedSupport/gamebeyond-engine"
+
+# Whether the selected directory is an environment at all. Directories left by
+# older versions count: they can be listed, inspected and removed, which is all
+# this runtime will do with them.
+require_environment() {
+  environment_offline && die "$ENV_ID is on a disk that is not connected: $(readlink "$WRAPPER")"
+  [[ -d "$WRAPPER" ]] || die "environment is absent; create it first"
+}
+
+# GameBeyondEngine is the only engine. An environment built by an older version
+# has no engine of ours to run, and this runtime never runs the one it shipped
+# with, so every command but listing, status, stop and removal refuses it.
+environment_is_supported() {
+  [[ -f "$PLIST" ]] || return 1
+  [[ -x "$GAMEBEYOND_ENGINE/bin/wine" && -x "$GAMEBEYOND_ENGINE/bin/wineserver" ]]
+}
+
+require_wrapper() {
+  require_environment
+  environment_is_supported ||
+    die "$ENV_ID was created by an older version and is no longer supported; remove it and create a new environment"
+}
+
+# Processes whose command line names a path inside this environment, as
+# `pid argv`. Matching anywhere in the line rather than only argv[0]: Wine
+# reaches its server through the interpreter or an absolute argument depending
+# on how it was started, and missing a live server would let an environment be
+# deleted from under a running game. In UTF-8, as lsof below: in the C locale
+# both escape a path such as ~/Jeux vidéo, which then matches nothing.
+#
+# Read into a loop rather than piped into `grep -q`: that pipeline SIGPIPEs
+# `ps`, and `pipefail` then reports the whole thing as failed.
+environment_processes() {
+  local pid rest real
+  # A moved environment is reached through its symlink or its real path.
+  real=$(cd "$WRAPPER" 2>/dev/null && pwd -P) || real="$WRAPPER"
+  while read -r pid rest; do
+    case "$rest" in
+      *"$WRAPPER/"*|*"$real/"*) printf '%s %s\n' "$pid" "$rest" ;;
+    esac
+  done < <(LC_ALL=en_US.UTF-8 ps -Ao pid=,args=)
+}
+
+# Any Wine server rooted in this environment, whichever version built it.
+# Reading the process list is enough to refuse a delete while something is
+# still running, and needs no legacy engine to be executed.
+server_running() {
+  local line
+  while IFS= read -r line; do
+    case "$line" in
+      *wineserver*) return 0 ;;
+    esac
+  done < <(environment_processes)
+  return 1
+}
+
+environment_running() {
+  server_running || [[ -n "$(environment_wine_pids)" ]]
+}
+
+# Windows processes show only their Windows command line (services.exe, a
+# game), so the path match above misses them — and misses them entirely once
+# their Wine server has died. Wine's preloader overwrites the environment too,
+# so not even WINEPREFIX is visible. What every one of them does is map code
+# from this environment's own engine — every Wine process does, orphans
+# included — so that is what identifies them. Only the engine: the app maps
+# Steam's icon out of the prefix to draw its sidebar, and counting any file
+# under the environment reported Steam running the moment the app opened.
+environment_wine_pids() {
+  local line pid='' root
+  # lsof reports resolved paths (/private/var, not /var).
+  root=$(cd "$WRAPPER" 2>/dev/null && pwd -P) || return 0
+  while IFS= read -r line; do
+    case "$line" in
+      p*) pid="${line#p}" ;;
+      n"$root/Contents/SharedSupport/gamebeyond-engine/"*|n"$root/Contents/SharedSupport/wine/"*)
+        [[ "$pid" == "$$" ]] || printf '%s\n' "$pid" ;;
+    esac
+  done < <(LC_ALL=en_US.UTF-8 lsof -w -d txt -Fpn 2>/dev/null) | sort -u
+}
+
+# Closing an environment closes all of it, including whatever outlived its Wine
+# server.
+# Each scan reads every process's mappings, so it polls a few times, not fifty.
+reap_environment_processes() {
+  local pids attempt
+  pids=$(environment_wine_pids)
+  [[ -n "$pids" ]] || return 0
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null || true
+  for attempt in 1 2 3 4; do
+    sleep 0.5
+    pids=$(environment_wine_pids)
+    [[ -n "$pids" ]] || return 0
+  done
+  # shellcheck disable=SC2086
+  kill -9 $pids 2>/dev/null || true
+}
+
+gamebeyond_engine_source() {
+  local source
+  source="${GAMEBEYOND_ENGINE_SOURCE:-$GAMEBEYOND_ENGINE_CURRENT}"
+  [[ -d "$source" ]] || return 1
+  [[ -x "$source/bin/wine" && -x "$source/bin/wineserver" ]] || return 1
+  [[ -f "$source/MANIFEST.json" && -f "$source/bin/engine-env.sh" ]] || return 1
+  printf '%s\n' "$source"
+}
+
+validate_gamebeyond_engine() {
+  local source="$1"
+  [[ -s "$source/bin/wine" && -x "$source/bin/wine" ]] || return 1
+  [[ -s "$source/bin/wineserver" && -x "$source/bin/wineserver" ]] || return 1
+  [[ -s "$source/bin/engine-env.sh" && -f "$source/MANIFEST.json" ]] || return 1
+  [[ -d "$source/lib/wine/i386-windows" ]] || return 1
+  [[ -d "$source/lib/wine/x86_64-windows" ]] || return 1
+  [[ -d "$source/lib/wine/x86_64-unix" ]] || return 1
+  [[ -s "$source/share/wine/wine.inf" && -d "$source/licenses" ]] || return 1
+  find "$source/licenses" -maxdepth 1 -type f -name '*LICENSE*' -print -quit | grep -q . || return 1
+  local manifest="$source/MANIFEST.json" name arches arch
+  [[ "$(manifest_value "$manifest" schema)" == 1 ]] || return 1
+  [[ -n "$(manifest_value "$manifest" wine_version)" ]] || return 1
+  name=$(manifest_value "$manifest" name) || return 1
+  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || return 1
+  arches=$(plutil -extract target.wine_arch_dirs json -o - "$manifest" 2>/dev/null) || return 1
+  for arch in i386-windows x86_64-windows x86_64-unix; do
+    [[ "$arches" == *"\"$arch\""* ]] || return 1
+  done
+}
+
+# One value of an engine's JSON manifest. plutil reads JSON and, unlike
+# python3, is on every Mac: engine-fetch must work before anything else is.
+manifest_value() {
+  plutil -extract "$2" raw -o - "$1" 2>/dev/null
+}
+
+gamebeyond_engines_match() {
+  local source="$1" target="$2"
+  validate_gamebeyond_engine "$source" || return 1
+  validate_gamebeyond_engine "$target" || return 1
+  cmp -s "$source/MANIFEST.json" "$target/MANIFEST.json"
+}
+
+gamebeyond_engine_label() {
+  local manifest="$GAMEBEYOND_ENGINE/MANIFEST.json"
+  if [[ -f "$manifest" ]]; then
+    manifest_value "$manifest" name || printf 'GameBeyond Engine (Beta)\n'
+  else
+    printf 'GameBeyond Engine (Beta)\n'
+  fi
+}
+
+# Stage one verified engine artifact outside the application bundle. Environments
+# receive APFS clones of it, so their renderer DLLs remain isolated while the
+# physical blocks are shared until changed.
+stage_gamebeyond_engine() {
+  local source="$1" replace="${2:-}" name target incoming previous
+  case "$replace" in
+    ''|--replace) ;;
+    *) die 'engine-stage takes an artifact path and optionally --replace' ;;
+  esac
+  [[ -d "$source" ]] || die "GameBeyondEngine artifact is missing: $source"
+  source=$(cd "$source" && pwd -P)
+  validate_gamebeyond_engine "$source" || die 'GameBeyondEngine artifact failed validation'
+  name=$(manifest_value "$source/MANIFEST.json" name) &&
+    [[ -n "$name" && "$name" != */* && "$name" != . && "$name" != .. ]] ||
+    die 'GameBeyondEngine manifest has no safe artifact name'
+  mkdir -p "$GAMEBEYOND_ENGINES"
+  target="$GAMEBEYOND_ENGINES/$name"
+  # A rebuilt artifact usually keeps its version name, so refusing outright
+  # left the developer beta loop with no way forward but deleting the staged
+  # directory by hand. --replace swaps it instead, which is safe: existing
+  # environments hold their own clone, and the cached base invalidates itself
+  # on the next create because its manifest no longer matches.
+  if [[ -d "$target" ]] && cmp -s "$source/MANIFEST.json" "$target/MANIFEST.json"; then
+    validate_gamebeyond_engine "$target" || die "staged engine is incomplete: $target"
+  else
+    if [[ -d "$target" && "$replace" != --replace ]]; then
+      die "a different staged engine already uses the name $name; re-stage it with: gamebeyond engine-stage $source --replace"
+    fi
+    incoming="$GAMEBEYOND_ENGINES/.${name}.incoming.$$"
+    [[ ! -e "$incoming" ]] || die "temporary engine path already exists: $incoming"
+    printf 'Staging %s...\n' "$name"
+    if ! cp -c -R "$source" "$incoming" 2>/dev/null; then
+      if ! ditto "$source" "$incoming"; then
+        /bin/rm -rf "$incoming"
+        die 'could not stage GameBeyondEngine'
+      fi
+    fi
+    if ! validate_gamebeyond_engine "$incoming"; then
+      /bin/rm -rf "$incoming"
+      die 'staged GameBeyondEngine failed validation'
+    fi
+    # Swap rather than write in place, so an interrupted restage cannot leave a
+    # half-copied engine where a complete one used to be.
+    if [[ -d "$target" ]]; then
+      previous="$GAMEBEYOND_ENGINES/.${name}.previous.$$"
+      mv "$target" "$previous"
+      if ! mv "$incoming" "$target"; then
+        mv "$previous" "$target"
+        /bin/rm -rf "$incoming"
+        die "could not replace the staged engine: $target"
+      fi
+      /bin/rm -rf "$previous"
+      printf 'Replaced the previously staged %s.\n' "$name"
+    else
+      mv "$incoming" "$target"
+    fi
+  fi
+  [[ ! -e "$GAMEBEYOND_ENGINE_CURRENT" || -L "$GAMEBEYOND_ENGINE_CURRENT" ]] ||
+    die "refusing to replace non-symlink: $GAMEBEYOND_ENGINE_CURRENT"
+  ln -sfn "$target" "$GAMEBEYOND_ENGINE_CURRENT"
+  printf 'GameBeyondEngine beta staged: %s\n' "$target"
+}
+
+install_gamebeyond_engine() {
+  local source target incoming
+  # require_environment, not require_wrapper: this is the step that puts the
+  # engine there, so it cannot demand one already be present.
+  require_environment
+  [[ -f "$PLIST" ]] || die "environment metadata is missing: $PLIST"
+  require_stopped
+  source=$(gamebeyond_engine_source) ||
+    die 'GameBeyondEngine is not staged; run: gamebeyond engine-fetch'
+  source=$(cd "$source" && pwd -P)
+  validate_gamebeyond_engine "$source" || die 'staged GameBeyondEngine failed validation'
+  target="$GAMEBEYOND_ENGINE"
+  if [[ -e "$target" ]]; then
+    gamebeyond_engines_match "$source" "$target" ||
+      die 'this environment contains a different or damaged GameBeyondEngine payload; recreate it with the current beta'
+    plutil -replace 'GameBeyond Runner' -string gamebeyond "$PLIST"
+    printf 'GameBeyond Engine (Beta) is already installed.\n'
+    return 0
+  fi
+  incoming="$WRAPPER/Contents/SharedSupport/.gamebeyond-engine.incoming.$$"
+  [[ ! -e "$incoming" ]] || die "temporary engine path already exists: $incoming"
+  printf 'Installing GameBeyond Engine (Beta) in %s...\n' "$ENV_ID"
+  if ! cp -c -R "$source" "$incoming" 2>/dev/null; then
+    if ! ditto "$source" "$incoming"; then
+      /bin/rm -rf "$incoming"
+      die 'could not clone GameBeyondEngine into the environment'
+    fi
+  fi
+  validate_gamebeyond_engine "$incoming" || {
+    /bin/rm -rf "$incoming"
+    die 'the cloned GameBeyondEngine failed validation'
+  }
+  mv "$incoming" "$target"
+  refresh_env_paths
+  plutil -replace 'GameBeyond Runner' -string gamebeyond "$PLIST"
+  printf 'GameBeyond Engine (Beta) installed.\n'
+}
+
+require_gamebeyond_engine() {
+  [[ -x "$GAMEBEYOND_ENGINE/bin/wine" && -x "$GAMEBEYOND_ENGINE/bin/wineserver" ]] ||
+    die 'this environment has no usable GameBeyondEngine beta payload'
+  [[ -f "$GAMEBEYOND_ENGINE/bin/engine-env.sh" ]] ||
+    die 'this GameBeyondEngine payload has no launch environment'
+}
+
+# Keep the artifact's environment inside a subshell. The app may manage several
+# environments at once; leaking one engine's paths into the manager process
+# would make a later command use the wrong libraries or prefix.
+prepare_gamebeyond_environment() {
+  require_gamebeyond_engine
+  . "$GAMEBEYOND_ENGINE/bin/engine-env.sh"
+  export WINEPREFIX="$WRAPPER/Contents/SharedSupport/prefix"
+  export WINEMSYNC="$(plutil -extract WINEMSYNC raw "$PLIST" 2>/dev/null || printf 0)"
+  export WINEESYNC="$(plutil -extract WINEESYNC raw "$PLIST" 2>/dev/null || printf 0)"
+  export WINEDEBUG="$(plutil -extract WINEDEBUG raw "$PLIST" 2>/dev/null || printf '%s' -all)"
+  # Every active renderer's own fragment, read from the property list rather
+  # than re-run through engine-renderer.sh on every launch. See
+  # lib/renderers.sh's set_renderer_override for why it lives there.
+  local renderer_fragment
+  renderer_fragment=$(renderer_dll_overrides 2>/dev/null || true)
+  export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d${renderer_fragment:+;$renderer_fragment}${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+  d3dmetal_environment
+  graphics_environment
+  performance_environment
+  unset WINEARCH
+  PATH="$GAMEBEYOND_ENGINE/bin:$PATH"
+  export PATH
+}
+
+run_gamebeyond_command() (
+  prepare_gamebeyond_environment
+  exec "$@"
+)
+
+run_gamebeyond_wine() {
+  run_gamebeyond_command "$GAMEBEYOND_ENGINE/bin/wine" "$@"
+}
+
+launch_gamebeyond() {
+  local executable windows_path size directory log_dir client_flags own_flags already_running=0
+  local -a args client_args own_args
+  require_gamebeyond_engine
+  # A second invocation is how singleton launchers such as Rockstar restore a
+  # minimized window. Reuse the existing Wine desktop in that case: starting
+  # explorer.exe /desktop again creates a competing virtual desktop and can
+  # leave the launcher's Chromium UI permanently waiting for its window.
+  environment_running && already_running=1
+  executable=$(current_launch_executable)
+  windows_path="C:\\${executable//\//\\}"
+  directory="$WRAPPER/Contents/drive_c/$(dirname "$executable")"
+  size=$(current_desktop)
+  args=()
+  [[ "$size" == off || "$already_running" == 1 ]] ||
+    args+=(explorer.exe "/desktop=GameBeyond,$size")
+  # Only a program can be run directly; a script needs cmd, and a shortcut
+  # is resolved by start, which applies its arguments and folder.
+  case "$(printf '%s' "$executable" | tr '[:upper:]' '[:lower:]')" in
+    # call, because cmd drops the quotes of a line that begins with one and
+    # contains brackets, as "C:\Program Files (x86)\…" does.
+    *.bat|*.cmd) args+=(cmd.exe /c call "$windows_path") ;;
+    *.lnk) args+=(start.exe /wait "$windows_path") ;;
+    *) args+=("$windows_path") ;;
+  esac
+  own_flags=$(launch_arguments)
+  if [[ -n "$own_flags" ]]; then
+    read -r -a own_args <<<"$own_flags"
+    args+=(${own_args[@]+"${own_args[@]}"})
+  fi
+  client_flags=$(client_launch_flags "$ENV_ID")
+  if [[ -n "$client_flags" ]]; then
+    read -r -a client_args <<<"$client_flags"
+    args+=(${client_args[@]+"${client_args[@]}"})
+  fi
+  # Anything given is for this start only, such as the title a launcher is
+  # asked to open.
+  args+=("$@")
+  log_dir="$WRAPPER/Contents/SharedSupport/Logs"
+  mkdir -p "$log_dir"
+  (
+    cd "$directory"
+    run_gamebeyond_wine "${args[@]}"
+  ) </dev/null >"$log_dir/GameBeyondEngine.log" 2>&1 &
+  # So Home can say when you last played, for games Steam keeps no record of.
+  plutil -replace 'GameBeyond Last Played' -integer "$(date +%s)" "$PLIST" 2>/dev/null || true
+  printf 'Starting %s with GameBeyond Engine (Beta).\n' "$ENV_ID"
+}
+
+# The Wine desktop is launched as `explorer.exe /desktop=... "…\Steam.exe"`, so
+# its command line mentions Steam without Steam running. Anchor the match to the
+# start of the line to tell the two apart.
+steam_running() {
+  # Not a pipeline: `grep -q` exits at the first match, which SIGPIPEs `ps`,
+  # and `pipefail` then reports the whole pipeline as failed. That made this
+  # return false while Steam was plainly running.
+  local processes
+  processes=$(ps -Ao args=)
+  # Windows file names are case-insensitive; Steam runs as Steam.exe or steam.exe.
+  grep -qi '^C:\\Program Files (x86)\\Steam\\Steam\.exe' <<<"$processes"
+}
+
+require_stopped() {
+  environment_running && die 'stop the environment first: gamebeyond stop'
+  return 0
+}
+
+# The server only: it takes its clients with it, and what outlives it is
+# reap_environment_processes's job.
+wait_until_stopped() {
+  local attempt
+  for attempt in {1..50}; do
+    server_running || return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# An environment left by an older version has no engine of ours to ask, and its
+# own is never executed. Signalling its processes needs neither: it is what
+# makes such an environment quittable, and so removable, from the same flow as
+# any other.
+signal_unsupported_environment() {
+  local line pids=''
+  while IFS= read -r line; do
+    # Only the environment's own Wine processes. Signalling on a path match
+    # alone would also hit, say, a copy running into the environment: harmless
+    # for the read-only checks above, not for a kill.
+    case "$line" in
+      *wine*) pids="$pids ${line%% *}" ;;
+    esac
+  done < <(environment_processes)
+  [[ -n "$pids" ]] || return 0
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null || true
+  wait_until_stopped || kill -9 $pids 2>/dev/null || true
+}
+
+stop_environment() {
+  require_environment
+  if ! environment_is_supported; then
+    signal_unsupported_environment
+    reap_environment_processes
+    detach_environment_disc
+    printf 'Stopped %s, which an older version created.\n' "$ENV_ID"
+    return 0
+  fi
+  # Nothing to kill is the common case on quit, and starting the engine only to
+  # tell it that costs a second for no reason.
+  if server_running; then
+    run_gamebeyond_command "$GAMEBEYOND_ENGINE/bin/wineserver" -k || true
+    wait_until_stopped || true
+  fi
+  reap_environment_processes
+  server_running && die 'GameBeyondEngine did not stop'
+  unmap_installer_drive
+  clear_installer_folder
+  detach_environment_disc
+  printf 'GameBeyondEngine environment stopped.\n'
+}
+
+# The app shows these on Home, so a new machine's gaps are visible without a
+# terminal. Structured for the same reason status --json is.
+doctor_json() {
+  local rosetta='false' beta_engine='' beta_name='' size
+  /usr/bin/pgrep -q oahd ||
+    pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1 &&
+    rosetta='true'
+  beta_engine=$(gamebeyond_engine_source 2>/dev/null || true)
+  if [[ -n "$beta_engine" ]]; then
+    beta_engine=$(cd "$beta_engine" && pwd -P)
+    beta_name=$(basename "$beta_engine")
+  fi
+  printf '{\n'
+  printf '  "macOS": "%s",\n' "$(sw_vers -productVersion)"
+  printf '  "architecture": "%s",\n' "$(uname -m)"
+  printf '  "freeDisk": "%s",\n' "$(df -h "$HOME" | awk 'NR==2 {print $4}')"
+  printf '  "rosetta": %s,\n' "$rosetta"
+  # python3 is a stub that asks to install them until they are there.
+  printf '  "developerTools": %s,\n' "$(/usr/bin/xcode-select -p >/dev/null 2>&1 && printf true || printf false)"
+  size=$(engine_release_megabytes)
+  printf '  "engineDownloadMegabytes": %s,\n' "${size:-null}"
+  printf '  "gameBeyondEngine": "%s"\n' "$beta_name"
+  printf '}\n'
+}
+
+doctor() {
+  local failed=0
+  printf '%-22s %s\n' 'macOS' "$(sw_vers -productVersion)"
+  printf '%-22s %s\n' 'architecture' "$(uname -m)"
+  printf '%-22s %s\n' 'free disk' "$(df -h "$HOME" | awk 'NR==2 {print $4}')"
+  if /usr/bin/pgrep -q oahd || pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1; then
+    printf '%-22s %s\n' 'Rosetta 2' 'available'
+  else
+    printf '%-22s %s\n' 'Rosetta 2' 'MISSING'
+    failed=1
+  fi
+  printf '%-22s %s\n' 'GameBeyondEngine' \
+    "$(gamebeyond_engine_source 2>/dev/null || printf 'not staged')"
+  printf '%-22s %s\n' 'Steam wrapper' "$([[ -d "$WRAPPER" ]] && echo present || echo absent)"
+  return "$failed"
+}
+
+# The downloaded Windows base, kept pristine so later environments can be
+# cloned from it. Hidden, because it is not an environment anyone uses:
+# cloning a working environment instead would drag that client and its games
+# along. Each compatibility profile caches its own base, because the two are
+# built with a different prefix architecture and neither can stand in for
+# the other.
+BASE_ENV="$ENVIRONMENTS/.base.app"
+BASE_ENV_WINXP32="$ENVIRONMENTS/.base-winxp32.app"
+GAMEBEYOND_PROFILES='modern winxp32'
+
+require_gamebeyond_profile() {
+  [[ " $GAMEBEYOND_PROFILES " == *" $1 "* ]] || die 'profile must be modern or winxp32'
+}
+
+base_env_for_profile() {
+  case "$1" in
+    winxp32) printf '%s\n' "$BASE_ENV_WINXP32" ;;
+    *) printf '%s\n' "$BASE_ENV" ;;
+  esac
+}
+
+current_profile() {
+  local value
+  value=$(plutil -extract 'GameBeyond Profile' raw "$PLIST" 2>/dev/null) || value=''
+  printf '%s\n' "${value:-modern}"
+}
+
+base_environment_is_current() {
+  local profile="${1:-modern}" base source
+  base=$(base_env_for_profile "$profile")
+  source=$(gamebeyond_engine_source) || return 1
+  [[ -f "$base/Contents/Info.plist" ]] || return 1
+  [[ "$(plutil -extract 'GameBeyond Runner' raw "$base/Contents/Info.plist" 2>/dev/null)" == gamebeyond ]] ||
+    return 1
+  gamebeyond_engines_match "$source" \
+    "$base/Contents/SharedSupport/gamebeyond-engine" || return 1
+  [[ -s "$base/Contents/SharedSupport/prefix/system.reg" ]] || return 1
+  [[ -s "$base/Contents/SharedSupport/prefix/user.reg" ]] || return 1
+  [[ -s "$base/Contents/SharedSupport/prefix/userdef.reg" ]] || return 1
+  [[ -d "$base/Contents/SharedSupport/prefix/drive_c/windows" ]] || return 1
+  if [[ "$profile" == winxp32 ]]; then
+    grep -qx '#arch=win32' "$base/Contents/SharedSupport/prefix/system.reg" || return 1
+  fi
+  return 0
+}
+
+# Built as a by-product of the first environment on a given profile, not up
+# front: metadata, engine, settings and an initialised prefix. This is the
+# slow part, and it happens once per profile no matter how many clients are
+# installed.
+build_base_env() {
+  local profile="${1:-modern}" previous="$WRAPPER" base
+  require_gamebeyond_profile "$profile"
+  gamebeyond_engine_source >/dev/null 2>&1 ||
+    die 'GameBeyondEngine is not staged; run: gamebeyond engine-fetch'
+
+  base=$(base_env_for_profile "$profile")
+  WRAPPER="$base"
+  refresh_env_paths
+  rm -rf "$base"
+  mkdir -p "$base/Contents/SharedSupport/prefix" \
+    "$base/Contents/SharedSupport/Logs"
+  ln -s SharedSupport/prefix/drive_c "$base/Contents/drive_c"
+
+  if [[ "$profile" == winxp32 ]]; then
+    # Modern new-WoW64 Wine cannot create a 32-bit-only prefix by setting
+    # WINEARCH=win32; it can bootstrap one when the registry already carries
+    # the architecture marker on first boot, with WINEARCH left unset. This
+    # mirrors GameBeyondEngine's own scripts/create-prefix.sh --profile
+    # winxp32, which is the only other place this marker is written.
+    printf 'WINE REGISTRY Version 2\n\n#arch=win32\n' \
+      > "$base/Contents/SharedSupport/prefix/system.reg"
+  fi
+
+  printf 'Preparing the shared GameBeyondEngine %s base, once...\n' "$profile"
+  plutil -create xml1 "$PLIST"
+  plutil -insert CFBundleName -string 'GameBeyond Environment' "$PLIST"
+  plutil -insert CFBundleIdentifier -string 'io.gamebeyond.environment' "$PLIST"
+  plutil -insert 'GameBeyond Runner' -string gamebeyond "$PLIST"
+  plutil -insert 'Program Name and Path' -string '/windows/explorer.exe' "$PLIST"
+  plutil -insert 'Program Flags' -string "/desktop=GameBeyond,$DEFAULT_DESKTOP \"$STEAM_EXE\" $STEAM_ARGS" "$PLIST"
+  plutil -insert WINEESYNC -integer 0 "$PLIST"
+  plutil -insert WINEMSYNC -integer 1 "$PLIST"
+  plutil -insert WINEDEBUG -string '-all' "$PLIST"
+  [[ "$profile" != winxp32 ]] || plutil -insert 'GameBeyond Profile' -string winxp32 "$PLIST"
+  install_gamebeyond_engine
+  xattr -dr com.apple.quarantine "$base" 2>/dev/null || true
+
+  printf 'Initializing the Windows prefix with GameBeyondEngine...\n'
+  if ! run_gamebeyond_wine wineboot --init \
+    >"$base/Contents/SharedSupport/Logs/PrefixCreate.log" 2>&1; then
+    tail -n 40 "$base/Contents/SharedSupport/Logs/PrefixCreate.log" >&2 || true
+    die 'GameBeyondEngine prefix initialization failed'
+  fi
+  # This Wine build's own fallback is not the product profile: a modern
+  # prefix was observed reporting Windows XP to Rockstar while the app said
+  # Windows 10. Seed both profiles explicitly so status and RtlGetVersion
+  # cannot disagree on a fresh environment.
+  local windows_version=win10
+  [[ "$profile" != winxp32 ]] || windows_version=winxp
+  if ! run_gamebeyond_wine reg add 'HKCU\Software\Wine' /v Version /t REG_SZ \
+    /d "$windows_version" /f \
+    >>"$base/Contents/SharedSupport/Logs/PrefixCreate.log" 2>&1; then
+    tail -n 40 "$base/Contents/SharedSupport/Logs/PrefixCreate.log" >&2 || true
+    die "GameBeyondEngine $profile Windows-version seeding failed"
+  fi
+  run_gamebeyond_command "$GAMEBEYOND_ENGINE/bin/wineserver" -k || true
+  wait_until_stopped || die 'GameBeyondEngine base did not stop within 5 seconds'
+  # The server writes the user hives as it goes, which can land a moment after
+  # it stops answering; a real winxp32 base failed this check by that margin.
+  local attempt
+  for attempt in {1..100}; do
+    [[ -s "$base/Contents/SharedSupport/prefix/user.reg" &&
+       -s "$base/Contents/SharedSupport/prefix/userdef.reg" ]] && break
+    sleep 0.1
+  done
+  [[ -s "$base/Contents/SharedSupport/prefix/system.reg" &&
+     -s "$base/Contents/SharedSupport/prefix/user.reg" &&
+     -s "$base/Contents/SharedSupport/prefix/userdef.reg" &&
+     -d "$base/Contents/drive_c/windows" ]] ||
+    die 'Wine prefix initialization did not produce a complete base'
+  # A 32-bit prefix has one Program Files, not two.
+  [[ "$profile" == winxp32 || -d "$base/Contents/drive_c/Program Files (x86)" ]] ||
+    die 'Wine prefix initialization did not produce a complete base'
+  if [[ "$profile" == winxp32 ]]; then
+    grep -qx '#arch=win32' "$base/Contents/SharedSupport/prefix/system.reg" ||
+      die 'Wine did not preserve the 32-bit prefix architecture'
+  fi
+  # After the prefix exists, not before: Wine creates the profile folders
+  # during wineboot and links them at the real ones, so a setting applied
+  # earlier had nothing to act on and every new environment came up exposing
+  # the home folder while reporting "off".
+  set_home_access off >/dev/null
+
+  WRAPPER="$previous"
+  refresh_env_paths
+}
+
+# A folder without its Info.plist is debris, not an environment.
+ensure_environment() {
+  [[ -f "$WRAPPER/Contents/Info.plist" ]] && return 0
+  # A crash in a move can leave it renamed away, to be put back.
+  sweep_leftovers "$ENVIRONMENTS"
+  [[ -f "$WRAPPER/Contents/Info.plist" ]] && return 0
+  [[ -e "$WRAPPER" ]] && /bin/rm -rf "$WRAPPER"
+  create_wrapper
+}
+
+create_wrapper() {
+  local profile="${1:-modern}" base
+  require_gamebeyond_profile "$profile"
+  lock_environment "$ENV_ID"
+  environment_offline && die "$ENV_ID is on a disk that is not connected: $(readlink "$WRAPPER")"
+  # Before a new one could take its place.
+  sweep_leftovers "$ENVIRONMENTS"
+  [[ ! -e "$WRAPPER" ]] || die "refusing to overwrite existing wrapper: $WRAPPER"
+  gamebeyond_engine_source >/dev/null 2>&1 ||
+    die 'GameBeyondEngine is not staged; run: gamebeyond engine-fetch'
+  base=$(base_env_for_profile "$profile")
+  if ! base_environment_is_current "$profile"; then
+    build_base_env "$profile"
+  fi
+  mkdir -p "$(dirname "$WRAPPER")"
+  # A half-made environment would refuse the next try as already existing.
+  # It did not exist a moment ago, so there is nothing of yours to lose.
+  DISCARD_ON_EXIT=1
+  # An APFS clone is instant and shares storage with the base until written to,
+  # so a second environment costs neither the download nor the disk again.
+  printf 'Creating the environment...\n'
+  cp -c -R "$base" "$WRAPPER" 2>/dev/null || ditto "$base" "$WRAPPER"
+  refresh_env_paths
+  install_gamebeyond_engine
+  apply_environment_defaults
+  DISCARD_ON_EXIT=""
+  printf 'Ready.\n'
+}
+
+# What a new environment starts with: one preset per kind, not one default
+# for all. A launcher (Steam, Epic, …) keeps a Windows desktop of a fixed
+# size, so its login and browser windows land inside it rather than
+# off-screen. A game of your own gets no desktop and goes full screen at the
+# Mac's own resolution, as it would on Windows. A game of your own starts on
+# DXVK for Direct3D 9–11 where this prefix can run it: the engine measured it
+# faster than WineD3D on every compared cell (GameBeyondEngine §6.15), and a
+# game that misbehaves on it can be switched back per environment. A launcher
+# stays on WineD3D: Steam's own browser helper draws through D3D11/DXGI and
+# stopped responding under DXVK, before any game was involved.
+#
+# A user-supplied D3DMetal, when there is one, serves Direct3D 10–12 for Steam
+# and for games of your own, which then keep DXVK for Direct3D 9 only: a native
+# DXVK for 10/11 would override it. Other launchers keep their verified setup.
+apply_environment_defaults() {
+  local api apis="d3d9 d3d10 d3d11" d3dmetal
+  d3dmetal=$(d3dmetal_latest)
+  if client_name "$ENV_ID" >/dev/null 2>&1; then
+    set_desktop "$(default_desktop)" >/dev/null
+    if [[ "$ENV_ID" =~ ^(steam|rockstar)$ && -n "$d3dmetal" ]]; then
+      plutil -replace 'GameBeyond D3DMetal' -string "$d3dmetal" "$PLIST"
+    fi
+    return 0
+  fi
+  set_desktop off >/dev/null
+  if [[ -n "$d3dmetal" ]]; then
+    plutil -replace 'GameBeyond D3DMetal' -string "$d3dmetal" "$PLIST"
+    apis=d3d9
+  fi
+  for api in $apis; do
+    select_renderer "$api" dxvk >/dev/null 2>&1 || true
+  done
+}
+
+# The largest 16:10 desktop that fits the Mac's usable screen area, in points,
+# below the window's title bar. GAMEBEYOND_SCREEN overrides the measurement.
+default_desktop() {
+  local screen width height
+  screen=${GAMEBEYOND_SCREEN:-$(osascript -l JavaScript -e \
+    'ObjC.import("AppKit"); var f = $.NSScreen.mainScreen.visibleFrame;
+     Math.floor(f.size.width) + "x" + Math.floor(f.size.height)' 2>/dev/null)}
+  if [[ ! "$screen" =~ ^([0-9]+)x([0-9]+)$ ]]; then
+    printf '%s\n' "$DEFAULT_DESKTOP"
+    return 0
+  fi
+  width=${BASH_REMATCH[1]}
+  height=$(( BASH_REMATCH[2] - 28 ))
+  if (( height * 16 / 10 <= width )); then
+    width=$(( height * 16 / 10 ))
+  else
+    height=$(( width * 10 / 16 ))
+  fi
+  (( width >= 800 && height >= 500 )) || { printf '%s\n' "$DEFAULT_DESKTOP"; return 0; }
+  printf '%sx%s\n' "$width" "$height"
+}
+
+# Every environment that exists, with the client it holds.
+# id|name, so the app can list environments the catalogue knows nothing about.
+# An environment made for an installer of your own is named by you.
+# One scan for every environment: which ones have a Wine process, orphans
+# included, so the sidebar's "Running" means the same as stop's.
+running_environment_ids() {
+  local path root roots=""
+  # lsof reports resolved paths, which for a moved environment are on its disk.
+  for path in "$ENVIRONMENTS"/*.app; do
+    root=$(cd "$path" 2>/dev/null && pwd -P) || continue
+    roots+="$(basename "$path" .app)|$root"$'\n'
+  done
+  [[ -n "$roots" ]] || return 0
+  # awk, not a shell loop: lsof prints thousands of lines, and matching each
+  # against every environment in bash took seconds.
+  LC_ALL=en_US.UTF-8 lsof -w -d txt -Fn 2>/dev/null | ROOTS="$roots" awk '
+    BEGIN {
+      count = split(ENVIRON["ROOTS"], entries, "\n")
+      for (i = 1; i <= count; i++) {
+        bar = index(entries[i], "|")
+        if (!bar) continue
+        ids[++total] = substr(entries[i], 1, bar - 1)
+        shared[total] = "n" substr(entries[i], bar + 1) "/Contents/SharedSupport/"
+      }
+    }
+    {
+      for (i = 1; i <= total; i++)
+        if (index($0, shared[i] "gamebeyond-engine/") == 1 || index($0, shared[i] "wine/") == 1) {
+          print ids[i]
+          break
+        }
+    }' | sort -u
+}
+
+# Prints ICON, the icon PROGRAM carries, extracted once and kept until the
+# program changes. A program read in full and carrying none leaves ICON
+# empty, so it is not read again on every call; then nothing is printed. One
+# that could not be read, such as one still downloading, leaves nothing, so
+# the next call tries again, and returns 75 (EX_TEMPFAIL). Written aside and
+# renamed, so a reader never sees half an icon.
+program_icon() {
+  local program="$1" icon="$2" status=0
+  [[ -f "$program" ]] || return 0
+  if [[ ! -e "$icon" || "$program" -nt "$icon" ]]; then
+    mkdir -p "$(dirname "$icon")"
+    python3 "$GAMEBEYOND_LIB/pe-icon.py" "$program" "$icon.$$" 2>/dev/null || status=$?
+    case "$status" in
+      0) mv -f "$icon.$$" "$icon" ;;
+      2) : > "$icon.$$" && mv -f "$icon.$$" "$icon" ;;
+      *) /bin/rm -f "$icon.$$" ;;
+    esac
+  fi
+  [[ ! -s "$icon" ]] || printf '%s\n' "$icon"
+  [[ "$status" == 0 || "$status" == 2 ]] || return 75
+}
+
+# The icon the game's own executable carries, kept beside the environment's
+# metadata. Empty when there is no executable yet or it carries none; one
+# that could not be read is tried again on the next listing.
+environment_icon() {
+  program_icon "$WRAPPER/Contents/drive_c/$(current_launch_executable)" \
+    "$WRAPPER/Contents/Resources/GameIcon.ico" || true
+}
+
+# The icon of any program in the environment, such as each game a launcher
+# lists: by its Windows path, on any drive the prefix maps, or a Unix path
+# inside the environment. Kept in Contents/Resources/Icons under a name made
+# from its resolved path. Prints nothing for a program that is missing,
+# outside, or carrying no icon, and for an offline environment; no Wine runs.
+# Exits 75 for one there that could not be read, to be asked again.
+exe_icon() {
+  local path="$1" top directory program root
+  environment_offline && return 0
+  [[ -d "$WRAPPER" ]] || die "$ENV_ID has no environment"
+  root=$(cd -P "$WRAPPER" && pwd)
+  case "$path" in
+    [A-Za-z]:\\*)
+      top="$DOSDEVICES/$(printf '%s' "${path:0:1}" | LC_ALL=C tr '[:upper:]' '[:lower:]'):"
+      path="${path:3}"
+      path="$top/${path//\\//}" ;;
+    /*) top="$WRAPPER" ;;
+    *) return 0 ;;
+  esac
+  top=$(cd -P "$top" 2>/dev/null && pwd) || return 0
+  directory=$(cd -P "${path%/*}" 2>/dev/null && pwd) || return 0
+  program="$directory/${path##*/}"
+  # A link could lead anywhere; the program itself is what is read.
+  [[ "$program" == "$top/"* && -f "$program" && ! -L "$program" ]] || return 0
+  # Relative to the environment, so the name survives moving it.
+  program_icon "$program" "$WRAPPER/Contents/Resources/Icons/$(md5 -qs "${program#"$root"/}").ico"
+}
+
+# Whether Play would do something: our engine, and the executable it points at.
+environment_playable() {
+  environment_is_supported &&
+    [[ -f "$WRAPPER/Contents/drive_c/$(current_launch_executable)" ]]
+}
+
+last_played() {
+  plutil -extract 'GameBeyond Last Played' raw "$PLIST" 2>/dev/null || true
+}
+
+# id|name|running|icon|lastPlayed|playable, one line per environment; running
+# is offline for one moved to a disk that is not connected.
+list_environments() {
+  local path id label running state previous="$WRAPPER" previous_id="$ENV_ID"
+  running=" $(running_environment_ids | tr '\n' ' ') "
+  for path in "$ENVIRONMENTS"/*.app; do
+    id=$(basename "$path" .app)
+    if environment_offline "$path"; then
+      [[ "$id" == "$(environment_id "$id")" ]] || continue
+      label=$(cat "$(environment_name_record "$id")" 2>/dev/null) ||
+        label=$(client_name "$id" 2>/dev/null) ||
+        label="$id"
+      printf '%s|%s|offline|||no\n' "$id" "$label"
+      continue
+    fi
+    [[ -d "$path" ]] || continue
+    # A buggy app build once used the complete multi-line creation output as
+    # an id. Never let malformed directory names corrupt this line protocol.
+    [[ -n "$id" && "$id" == "$(environment_id "$id")" ]] || continue
+    WRAPPER="$path"
+    ENV_ID="$id"
+    refresh_env_paths
+    # A name given by you wins over the catalogue's, so a launcher can be
+    # called what you like.
+    label=$(plutil -extract 'GameBeyond Name' raw "$PLIST" 2>/dev/null) || label=""
+    # One moved before its name was kept beside the link gets it now.
+    [[ ! -L "$path" ]] || remember_environment_name "$label"
+    [[ -n "$label" ]] || label=$(client_name "$id" 2>/dev/null) || label="$id"
+    case "$running" in
+      *" $id "*) state=running ;;
+      *) state=stopped ;;
+    esac
+    printf '%s|%s|%s|%s|%s|%s\n' "$id" "$label" "$state" "$(environment_icon)" \
+      "$(last_played)" "$(environment_playable && echo yes || echo no)"
+  done
+  WRAPPER="$previous"
+  ENV_ID="$previous_id"
+  refresh_env_paths
+}
+
+# Turns a name someone typed into something usable as a directory. Dashes
+# are trimmed after the cut too: an id ending in one is refused as invalid by
+# the listing and by remove-env. The app's EnvironmentIdentity does the same,
+# byte by byte in ASCII: under a UTF-8 locale tr lowercases İ to i.
+environment_id() {
+  printf '%s' "$1" |
+    LC_ALL=C tr '[:upper:]' '[:lower:]' |
+    LC_ALL=C tr -cs 'a-z0-9' '-' |
+    sed 's/^-*//' |
+    cut -c1-40 |
+    sed 's/-*$//'
+}
+
+# Removes any real environment, including one made from the user's own
+# installer. Validate the id before constructing a destructive path: this
+# command is also public CLI, so it must never accept traversal or .base.
+remove_environment() {
+  local id="$1" target label
+  [[ -n "$id" && "$id" == "$(environment_id "$id")" ]] ||
+    die 'invalid environment id'
+  target="$ENVIRONMENTS/$id.app"
+  lock_environment "$id"
+  sweep_leftovers "$ENVIRONMENTS"
+  [[ ! -L "$target" ]] || sweep_leftovers "$(dirname "$(readlink "$target")")" "$id"
+  if environment_offline "$target"; then
+    local files
+    files=$(readlink "$target")
+    # A move cut short may have left a copy here, to be put back, or a
+    # recorded one elsewhere, to be linked again.
+    discard_move_leftovers "$id"
+    /bin/rm "$target"
+    /bin/rm -f "$(environment_name_record "$id")"
+    printf 'Removed %s; its files on %s were left as they are.\n' "$id" "$files"
+    return 0
+  fi
+  [[ -d "$target" ]] || die "$id has no environment"
+  label=$(client_name "$id" 2>/dev/null) ||
+    label=$(plutil -extract 'GameBeyond Name' raw "$target/Contents/Info.plist" 2>/dev/null) ||
+    label="$id"
+  ENV_ID="$id"
+  WRAPPER="$target"
+  refresh_env_paths
+  require_stopped
+  detach_environment_disc
+  printf 'Removing the %s environment and everything installed in it.\n' "$label"
+  discard_move_leftovers "$id"
+  # Renamed away first: the app's status poll can write into an environment
+  # while it is being deleted, which used to leave a folder behind.
+  local removing="$ENVIRONMENTS/.removing-$id-$$"
+  if [[ -L "$target" ]]; then
+    # A moved environment: its files go too, not just the link to them.
+    local real
+    real=$(cd "$target" && pwd -P)
+    removing="$(dirname "$real")/.removing-$id-$$"
+    note_leftover "$removing"
+    # The link first: a crash before the rename then leaves files unlisted,
+    # not a game listed as on a disk that is not connected.
+    /bin/rm "$target"
+    /bin/rm -f "$(environment_name_record "$id")"
+    mv "$real" "$removing"
+  else
+    mv "$target" "$removing"
+  fi
+  /bin/rm -rf "$removing"
+  printf '%s removed.\n' "$label"
+}
+
+# Only the name shown changes; the id, and so the folder, stay.
+rename_environment() {
+  local label="$1"
+  require_environment
+  require_usable_name "$label"
+  plutil -replace 'GameBeyond Name' -string "$label" "$PLIST"
+  remember_environment_name
+  printf 'Renamed to %s.\n' "$label"
+}
+
+# Names travel the id|name line protocol to the app, so a bar or a newline in
+# one would be read as a second field.
+require_usable_name() {
+  [[ -n "$(environment_id "$1")" ]] || die 'that name has no usable characters'
+  [[ "$1" != *'|'* && "$1" != *$'\n'* ]] || die 'a name cannot contain | or a line break'
+}
+
+# Creates an environment for an installer of your own, keeping the name given
+# so the app can show it rather than the flattened directory name.
+create_named_env() {
+  local label="$1" profile="${2:-modern}" location="${3:-}" id
+  require_gamebeyond_profile "$profile"
+  require_usable_name "$label"
+  [[ -z "$location" ]] || require_destination "$location"
+  id=$(environment_id "$label")
+  client_name "$id" >/dev/null 2>&1 &&
+    die "$id is a known client; install it from the list instead"
+  ENV_ID="$id"
+  WRAPPER="$ENVIRONMENTS/$id.app"
+  refresh_env_paths
+  lock_environment "$id"
+  [[ ! -d "$WRAPPER" ]] || die "an environment called $id already exists"
+  sweep_leftovers "$ENVIRONMENTS"
+  create_wrapper "$profile"
+  # A half-placed environment would block trying again under the same name.
+  # Discarded on exit, not in a subshell: a cancel signals this shell, and
+  # errexit has to stay on. The move's own error stays the last line, which the app shows.
+  DISCARD_ON_EXIT=1
+  plutil -replace 'GameBeyond Name' -string "$label" "$PLIST"
+  place_environment "$location"
+  DISCARD_ON_EXIT=""
+  printf '%s\n' "$id"
+}
+
+discard_new_environment() {
+  [[ ! -L "$WRAPPER" ]] || /bin/rm -rf "$(readlink "$WRAPPER")"
+  /bin/rm -rf "$WRAPPER"
+  /bin/rm -f "$(environment_name_record "$ENV_ID")"
+  discard_move_leftovers "$ENV_ID"
+}
+
+run_tool() {
+  require_wrapper
+  case "$1" in
+    winecfg) run_gamebeyond_wine winecfg ;;
+    controllers) run_gamebeyond_wine control joy.cpl ;;
+    reboot) run_gamebeyond_wine wineboot -r ;;
+    taskmgr) run_gamebeyond_wine taskmgr ;;
+    uninstaller) run_gamebeyond_wine uninstaller ;;
+    *) die 'tool must be one of: winecfg, controllers, reboot, taskmgr, uninstaller' ;;
+  esac
+}
+
+# The installer's own folder, as a drive. Without Z: (home-access off) Wine can
+# neither open a Unix working directory nor give the program a path to the
+# files beside it; a drive for just that folder gives it both, and exposes
+# nothing else. It stays until the environment stops, because a setup program
+# often hands off to a child that outlives it.
+INSTALLER_DRIVE='i:'
+
+map_installer_drive() {
+  mkdir -p "$DOSDEVICES"
+  ln -sfn "$1" "$DOSDEVICES/$INSTALLER_DRIVE"
+}
+
+unmap_installer_drive() {
+  [[ -n "${DOSDEVICES:-}" ]] && rm -f "$DOSDEVICES/$INSTALLER_DRIVE"
+  return 0
+}
+
+# Arguments after the path go to the installer itself.
+run_environment_installer() {
+  local path="$1" windows_path directory
+  shift
+  directory=$(cd "$(dirname "$path")" && pwd -P)
+  map_installer_drive "$directory"
+  windows_path="I:\\$(basename "$path")"
+  case "$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')" in
+    *.msi) (cd "$directory" && run_gamebeyond_wine msiexec /i "$windows_path") ;;
+    *) (cd "$directory" && run_gamebeyond_wine start /d 'I:\' /wait "$windows_path" "$@") ;;
+  esac
+}
+
+# An installer of your own starts from a folder inside the environment that
+# mirrors its Mac folder: real folders, holding links to the files. One that
+# unpacks "here", beside itself, into the current folder or into a folder
+# beside it, then lands in the environment, on that disk, and measures that
+# disk's free space; reading every file still works. Linking a folder would
+# let it write into, or delete from, the Mac folder. A setup program that
+# installs to Program Files leaves the folder empty, and it goes.
+installer_folder_record() {
+  printf '%s\n' "$WRAPPER/Contents/SharedSupport/installer-folder"
+}
+
+# Removes what the mirror made, undoing the record from its end: the links,
+# then the folders, deepest first and only when empty. Whatever an installer
+# wrote stays, empty folders too, and so does every folder that was there
+# before, such as a game's own when a patch runs in it.
+clear_installer_folder() {
+  local record drive real_drive line path
+  record=$(installer_folder_record)
+  [[ -f "$record" ]] || return 0
+  drive="$WRAPPER/Contents/drive_c"
+  real_drive=$(cd -P "$drive" 2>/dev/null && pwd) || return 0
+  # Collected, then removed in two batches: a fork per entry took seconds.
+  tail -r "$record" | {
+    links=() folders=()
+    while IFS= read -r line; do
+      path="$drive/${line#? }"
+      [[ "/${line#? }/" != */../* ]] || continue
+      # A folder on the way swapped for a link since would lead outside. cd,
+      # not a subshell, so no fork: this group runs in one of its own.
+      [[ "$line" == /* ]] || { cd -P "${path%/*}" 2>/dev/null && [[ "$PWD/" == "$real_drive/"* ]]; } ||
+        continue
+      case "$line" in
+        'l '*) [[ ! -L "$path" ]] || links+=("$path") ;;
+        'd '*) [[ ! -d "$path" || -L "$path" ]] || folders+=("$path") ;;
+        # An older record names only the folder, holding links at its top.
+        /*) if [[ -d "$line" && "$line" == "$WRAPPER"/* ]] &&
+               cd -P "$line" 2>/dev/null && [[ "$PWD/" == "$real_drive/"* ]]; then
+              find "$line" -maxdepth 1 -type l -delete
+              folders+=("$line" "$(dirname "$line")")
+            fi ;;
+      esac
+    done
+    [[ ${#links[@]} -eq 0 ]] || printf '%s\0' "${links[@]}" | xargs -0 /bin/rm -f
+    [[ ${#folders[@]} -eq 0 ]] || printf '%s\0' "${folders[@]}" | xargs -0 rmdir 2>/dev/null || true
+  }
+  /bin/rm -f "$record"
+}
+
+# Prints the folder's name under C:\Games: the environment's name made usable
+# on Windows, and a new one when what an earlier installer left there would
+# stand in for a file of this one. Python, not a shell loop: a folder such as
+# Downloads holds thousands of entries.
+#
+# The record lists each folder and link before it is made, as `d PATH` or
+# `l PATH` under drive_c, so a build that fails or is killed partway is
+# undone like a finished one.
+#
+# Bounded: it never enters GameBeyond's data or an environment, and a home
+# folder, a disk's top or a folder holding more than MIRROR_LIMIT entries is
+# mirrored at its top only, so the files beside the installer are there and
+# its folders are not. Walking all of ~ would read every environment's C:
+# drive and set off macOS's prompts for Documents, Photos and the rest.
+MIRROR_LIMIT=10000
+
+link_installer_folder() {
+  local source="$1" label name
+  clear_installer_folder
+  label=$(plutil -extract 'GameBeyond Name' raw "$PLIST" 2>/dev/null) || label="$ENV_ID"
+  name=$(python3 - "$source" "$WRAPPER/Contents/drive_c/Games" "$label" "$ENV_ID" \
+    "$(installer_folder_record)" "$DATA_ROOT" "$ENVIRONMENTS" \
+    "${GAMEBEYOND_TEST_MIRROR_LIMIT:-$MIRROR_LIMIT}" <<'PYTHON'
+import glob, os, re, sys
+
+source, games, label, fallback, record, data_root, environments, limit = sys.argv[1:]
+source, limit = os.path.realpath(source), int(limit)
+DEVICES = ({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+           | {f"{port}{number}" for port in ("COM", "LPT") for number in range(10)})
+
+def usable(name):
+    # Characters Windows refuses, a trailing dot or space, a device name (with
+    # any extension) and a name too long to build paths under.
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", name)[:64].rstrip(". ")
+    if name.split(".")[0].rstrip(" ").upper() in DEVICES:
+        name = "Game " + name
+    return name
+
+excluded = {os.path.realpath(path)
+            for path in [data_root, games] + glob.glob(os.path.join(environments, "*.app"))}
+
+def wanted(entry):
+    # A name Windows cannot hold is of no use to the installer, and a line
+    # break would split the record.
+    return not entry.startswith(".") and not re.search(r"[\x00-\x1f]", entry)
+
+def listing(top_only):
+    folders, files = [], []
+    for directory, subfolders, names in os.walk(source):
+        relative = os.path.relpath(directory, source)
+        relative = "" if relative == "." else relative
+        # A linked folder is left out: mirroring it would reach outside.
+        subfolders[:] = [] if top_only else [
+            entry for entry in subfolders
+            if wanted(entry)
+            and not os.path.islink(os.path.join(directory, entry))
+            and os.path.join(directory, entry) not in excluded
+            and os.access(os.path.join(directory, entry), os.R_OK | os.X_OK)]
+        folders += [os.path.join(relative, entry) for entry in subfolders]
+        files += [os.path.join(relative, entry) for entry in names
+                  if wanted(entry) and os.path.exists(os.path.join(directory, entry))]
+        if not top_only and len(folders) + len(files) > limit:
+            return None
+    return folders, files
+
+broad = source == os.path.realpath(os.path.expanduser("~")) or os.path.ismount(source)
+mirrored = None if broad else listing(False)
+folders, files = mirrored or listing(True)
+
+def clean(folder):
+    return (all(not os.path.lexists(os.path.join(folder, entry)) or os.path.isdir(os.path.join(folder, entry))
+                for entry in [""] + folders)
+            and not any(os.path.lexists(os.path.join(folder, entry)) for entry in files))
+
+name = usable(label) or usable(fallback)
+candidate, number = name, 1
+while not clean(os.path.join(games, candidate)):
+    number += 1
+    candidate = f"{name} {number}"
+folder = os.path.join(games, candidate)
+drive = os.path.dirname(games)
+try:
+    with open(record, "w", buffering=1) as log:
+        for path in [games, folder] + [os.path.join(folder, entry) for entry in folders]:
+            if not os.path.lexists(path):
+                log.write(f"d {os.path.relpath(path, drive)}\n")
+                os.mkdir(path)
+        for entry in files:
+            path = os.path.join(folder, entry)
+            log.write(f"l {os.path.relpath(path, drive)}\n")
+            os.symlink(os.path.join(source, entry), path)
+except OSError as error:
+    sys.exit(str(error))
+if mirrored is None:
+    print(f"{source} holds too much to mirror; only the files beside the installer are in "
+          f"C:\\Games\\{candidate}.", file=sys.stderr)
+print(candidate)
+PYTHON
+  ) || { clear_installer_folder; die "could not prepare a folder for the installer in $ENV_ID"; }
+  printf '%s\n' "$name"
+}
+
+# Returns the installer's own exit status, after the links are dealt with.
+run_own_installer() {
+  local path="$1" directory name home windows_path status=0
+  directory=$(cd "$(dirname "$path")" && pwd -P)
+  name=$(link_installer_folder "$directory")
+  home="C:\\Games\\$name"
+  windows_path="$home\\$(basename "$path")"
+  # Waited for rather than tested with ||, which would run it without errexit.
+  case "$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')" in
+    *.msi) (cd "$WRAPPER/Contents/drive_c/Games/$name" &&
+              run_gamebeyond_wine msiexec /i "$windows_path") & ;;
+    *) (cd "$WRAPPER/Contents/drive_c/Games/$name" &&
+          run_gamebeyond_wine start /d "$home" /wait "$windows_path") & ;;
+  esac
+  wait $! || status=$?
+  # Windows Installer's "done, restart needed", 3010 and 1641, reach Unix
+  # cut to their low byte, 194 and 105.
+  case "$status" in
+    3010|1641|194|105) status=0 ;;
+  esac
+  # The links are clutter once setup is over, but a setup program may hand
+  # off to a child that still reads them: wait for Wine to wind down, and
+  # leave them for stop to remove when it does not.
+  local attempt
+  for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    environment_running || break
+    sleep 0.5
+  done
+  environment_running || clear_installer_folder
+  return "$status"
+}
+
+COMPONENTS=(vcrun2005 vcrun2022 directx-legacy corefonts)
+
+# The winetricks verbs behind each component the app offers.
+component_verbs() {
+  case "$1" in
+    vcrun2005|vcrun2022|corefonts) printf '%s\n' "$1" ;;
+    directx-legacy) printf '%s\n' d3dx9_26 d3dx9_43 d3dcompiler_43 xact xact_x64 xinput ;;
+    *) die "component must be one of: ${COMPONENTS[*]}" ;;
+  esac
+}
+
+install_component() {
+  local verbs verb
+  verbs=$(component_verbs "$1")
+  require_wrapper
+  require_stopped
+  for verb in $verbs; do
+    run_winetricks "$verb"
+  done
+}
+
+# winetricks appends a verb to its log only once it installed, and skips any
+# verb already there, so a component is installed when every verb is logged.
+installed_components_json() {
+  local log component verb list='' complete
+  log="$(environment_prefix)/winetricks.log"
+  for component in "${COMPONENTS[@]}"; do
+    complete=1
+    for verb in $(component_verbs "$component"); do
+      grep -qw "$verb" "$log" 2>/dev/null || { complete=0; break; }
+    done
+    (( complete )) && list+="${list:+, }\"$component\""
+  done
+  printf '[%s]' "$list"
+}
+
+ensure_winetricks() {
+  local actual temporary="$WINETRICKS.download"
+  mkdir -p "$(dirname "$WINETRICKS")"
+  actual=''
+  if [[ -f "$WINETRICKS" ]]; then
+    actual=$(shasum -a 256 "$WINETRICKS" | awk '{print $1}')
+  fi
+  if [[ ! -x "$WINETRICKS" || "$actual" != "$WINETRICKS_SHA256" ]]; then
+    printf 'Downloading Winetricks %s...\n' "$WINETRICKS_VERSION"
+    curl --fail --location --progress-bar --proto '=https' --tlsv1.2 \
+      "$WINETRICKS_URL" --output "$temporary"
+    actual=$(shasum -a 256 "$temporary" | awk '{print $1}')
+    [[ "$actual" == "$WINETRICKS_SHA256" ]] || die 'downloaded Winetricks checksum is invalid'
+    chmod +x "$temporary"
+    mv "$temporary" "$WINETRICKS"
+  fi
+}
+
+# winetricks hands the installers it runs Z:\ paths into its own cache, so it
+# gets the root drive back for as long as it runs, and only that long.
+run_winetricks() {
+  local status=0 restored=0
+  ensure_winetricks
+  mkdir -p "$WRAPPER/Contents/SharedSupport/Logs"
+  if [[ ! -L "$(root_drive)" ]]; then
+    apply_root_drive on
+    restored=1
+  fi
+  (
+    prepare_gamebeyond_environment
+    export WINE="$GAMEBEYOND_ENGINE/bin/wine"
+    export WINESERVER="$GAMEBEYOND_ENGINE/bin/wineserver"
+    exec "$WINETRICKS" "$1"
+  ) || status=$?
+  (( restored == 0 )) || apply_root_drive off
+  return "$status"
+}
+
+show_logs() {
+  require_wrapper
+  local log_dir="$WRAPPER/Contents/SharedSupport/Logs"
+  find "$log_dir" -maxdepth 1 -type f -print -exec tail -n 80 {} \; 2>/dev/null || true
+  local steam_logs="$WRAPPER/Contents/drive_c/Program Files (x86)/Steam/logs"
+  for name in bootstrap_log.txt connection_log.txt cef_log.txt; do
+    if [[ -f "$steam_logs/$name" ]]; then
+      printf '\n==> %s\n' "$steam_logs/$name"
+      tail -n 80 "$steam_logs/$name"
+    fi
+  done
+}
+
+# The app used to read the wrapper's property list and guess at paths itself,
+# which meant two readers of the same state and, twice, two different answers.
+# This is the single source of truth it consumes instead.
+#
+# It answers for an environment an older version created too, reporting
+# supported=false. The app needs that to show the environment and offer to
+# remove it; every field it cannot honestly derive is left at its neutral value
+# rather than guessed at.
+status_json() {
+  require_environment
+  local engine running='false' steam='false' fix='false' msync='false'
+  local supported='false' active_renderers='{}'
+  if environment_is_supported; then
+    supported='true'
+    engine=$(gamebeyond_engine_label)
+    active_renderers=$(active_renderers_json "$(environment_prefix)/.gamebeyond-renderer.json")
+  else
+    engine='Unsupported (created by an older version)'
+  fi
+  [[ "$(plutil -extract WINEMSYNC raw "$PLIST" 2>/dev/null)" == 1 ]] && msync='true'
+  [[ -f "$STEAM_ROOT/steam.exe" ]] && steam='true'
+  [[ -n "$(find "$CEF_ROOT" -maxdepth 2 -name steamwebhelper_real.exe -print -quit 2>/dev/null)" ]] && fix='true'
+  environment_running && running='true'
+
+  printf '{\n'
+  printf '  "wrapper": "%s",\n' "$WRAPPER"
+  printf '  "dataRoot": "%s",\n' "$DATA_ROOT"
+  printf '  "environments": "%s",\n' "$ENVIRONMENTS"
+  printf '  "supported": %s,\n' "$supported"
+  printf '  "engine": "%s",\n' "$engine"
+  printf '  "profile": "%s",\n' "$(current_profile)"
+  printf '  "desktop": "%s",\n' "$(current_desktop)"
+  printf '  "msync": %s,\n' "$msync"
+  printf '  "windows": "%s",\n' "$(windows_version)"
+  printf '  "homeAccess": "%s",\n' "$(home_access)"
+  printf '  "retina": "%s",\n' "$(retina)"
+  printf '  "d3dmetal": "%s",\n' "$(d3dmetal_version)"
+  printf '  "d3dmetalAvailable": "%s",\n' "$(d3dmetal_latest)"
+  printf '  "dlss": "%s",\n' "$(dlss)"
+  printf '  "dlssAvailable": %s,\n' "$(dlss_available)"
+  printf '  "installedComponents": %s,\n' "$(installed_components_json)"
+  printf '  "steamInstalled": %s,\n' "$steam"
+  printf '  "steamUIFix": %s,\n' "$fix"
+  printf '  "running": %s,\n' "$running"
+  printf '  "activeRenderers": %s,\n' "$active_renderers"
+  printf '  "icon": "%s",\n' "$(environment_icon)"
+  printf '  "lastPlayed": "%s",\n' "$(last_played)"
+  printf '  "steamRunning": %s\n' "$(steam_running && echo true || echo false)"
+  printf '}\n'
+}
+
+status() {
+  require_environment
+  local engine steam='absent' running='no'
+  if environment_is_supported; then
+    engine=$(gamebeyond_engine_label)
+  else
+    engine='unsupported (created by an older version)'
+  fi
+  [[ -f "$STEAM_ROOT/steam.exe" ]] && steam='installed'
+  environment_running && running='yes'
+  printf '%-18s %s\n' 'engine' "$engine"
+  printf '%-18s %s\n' 'profile' "$(current_profile)"
+  printf '%-18s %s\n' 'desktop' "$(current_desktop)"
+  printf '%-18s %s\n' 'Steam' "$steam"
+  if [[ -n "$(find "$CEF_ROOT" -maxdepth 2 -name steamwebhelper_real.exe -print -quit 2>/dev/null)" ]]; then
+    printf '%-18s %s\n' 'Steam UI fix' 'installed'
+  else
+    printf '%-18s %s\n' 'Steam UI fix' 'absent'
+  fi
+  printf '%-18s %s\n' 'running' "$running"
+  printf '%-18s %s\n' 'wrapper' "$WRAPPER"
+  if ! environment_is_supported; then
+    printf '%-18s %s\n' 'note' \
+      'created by an older version; it can be listed, stopped and removed only'
+  fi
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: gamebeyond COMMAND [ARG]
+
+GameBeyondEngine is the only engine. An environment created by an older version
+can be listed, inspected, stopped and removed; nothing else acts on one.
+
+Commands:
+  doctor [--json]     check prerequisites and installed components
+  create              create and initialize the Steam wrapper
+  install             install Steam inside the wrapper
+  clients             list the game clients that can be installed
+  install-client ID [--in FOLDER]
+                      install a client in its own environment, kept in
+                      FOLDER (another disk too) when given
+  remove-client ID    delete a client's environment and everything in it
+  remove-env ID       delete any environment and everything in it
+  run-installer PATH  run an arbitrary Windows installer in Steam
+  disc PATH|ACTION    select an image, or mount, eject, or clear it
+  program PATH        choose what this environment launches: an .exe, a
+                      .bat or .cmd, or a shortcut (.lnk)
+  launch-arguments [ARGUMENT...]
+                      arguments a game of your own starts with; none clears,
+                      --show prints
+  component NAME      install a Visual C++, legacy DirectX, or font recipe
+  repair-ui           install/refresh the Apple-silicon Steam UI fix
+  launch              launch Steam
+  play APPID          start a Steam game, launching Steam first if needed
+  play-title FOLDER   start a Rockstar game by its Windows install folder,
+                      through the launcher
+  launch-options APPID [OPTION...]
+                      options a Steam game starts with; none clears, --show prints
+  games               list installed Steam games
+  status [--json]     show engine, install, and process state
+  engine-fetch        download, check and stage the GameBeyondEngine release
+                      this version is pinned to (lib/engine-release.sh)
+  engine-stage PATH [--replace]
+                      stage a GameBeyondEngine artifact for new environments.
+                      --replace re-stages one that kept its version name after
+                      being rebuilt; existing environments keep their clone
+  desktop WxH|off     resize Steam's Wine desktop, or use native windows
+  environments        list environments as id|name|running|icon|lastPlayed|playable
+  exe-icon PATH       print the path of an .ico extracted from a program in
+                      this environment, by its Windows or Unix path; nothing
+                      when it is missing, outside or has no icon; exits 75
+                      when it could not be read, to be asked again
+  rename-env NAME     give this environment a new name
+  move-env FOLDER     move this environment's files into FOLDER (another disk
+                      too), leaving a link in its place; the Environments
+                      folder moves it back
+  new-env NAME [--profile winxp32] [--in FOLDER]
+                      create an empty environment for your own installer,
+                      kept in FOLDER when given.
+                      Default profile is modern (64-bit); winxp32 is a
+                      legacy 32-bit Windows XP prefix for older D3D9 titles
+  windows VERSION     report win10, win81, win7 or winxp to Windows programs
+  msync on|off        toggle Mach semaphore synchronization
+  home-access on|off  let Windows programs see your Desktop, Documents, etc.
+  retina on|off       draw at full Retina resolution instead of scaled up
+  d3dmetal on|off     use Apple's D3DMetal (your own copy) for Direct3D 10-12
+  dlss on|off         let a game's DLSS run as Apple's MetalFX (needs D3DMetal)
+  graphics [--json | CHOICE [--game APPID]]
+                      how games are drawn: auto, dxvk, dxmt or builtin, for the
+                      environment or for one Steam game in it
+  performance --since SECONDS --json
+                      frame rate of the session since that time, and whether
+                      the graphics card was the limit
+  renderers [--json]  list this environment's Direct3D renderer options
+  renderer API ID     select a renderer for d3d9, d3d10, d3d11 or d3d12
+                      ("default" removes the selection)
+  tool NAME           open winecfg, controllers, taskmgr, etc.
+  logs                print recent wrapper logs
+  stop                stop Wine processes belonging to this wrapper
+USAGE
+}
+
+# Sourcing the script exposes its functions without running a command, so the
+# test suite can exercise them directly.
+if (return 0 2>/dev/null); then
+  return 0
+fi
+
+command="${1:-}"
+case "$command" in
+  doctor) [[ "${2:-}" == '--json' ]] && doctor_json || doctor ;;
+  create) create_wrapper ;;
+  install) install_steam ;;
+  clients) list_clients ;;
+  install-client)
+    [[ $# -eq 2 || ( $# -eq 4 && "$3" == '--in' ) ]] ||
+      die 'install-client requires a client id and optionally --in FOLDER'
+    install_client "$2" "${4:-}"
+    ;;
+  remove-client) [[ $# -eq 2 ]] || die 'remove-client requires a client id'; remove_client "$2" ;;
+  remove-env) [[ $# -eq 2 ]] || die 'remove-env requires an environment id'; remove_environment "$2" ;;
+  disc)
+    [[ $# -eq 2 ]] || die 'disc requires an image path, mount, eject, or clear'
+    require_wrapper
+    case "$2" in
+      mount) mount_selected_environment_disc ;;
+      eject) detach_environment_disc; printf 'CD/DVD image ejected.\n' ;;
+      clear) clear_environment_disc ;;
+      *) mount_environment_disc "$2"; remember_environment_disc "$2" ;;
+    esac
+    ;;
+  program)
+    [[ $# -eq 2 ]] || die 'program requires a path'
+    require_wrapper
+    require_stopped
+    set_launch_executable "$2"
+    ;;
+  run-installer)
+    [[ $# -eq 2 ]] || die 'run-installer requires a path'
+    require_wrapper
+    run_windows_installer "$2"
+    ;;
+  component) [[ $# -eq 2 ]] || die 'component requires one argument'; install_component "$2" ;;
+  repair-ui)
+    stop_environment
+    case "$ENV_ID" in
+      rockstar) prepare_rockstar_ui ;;
+      *) install_cef_fix ;;
+    esac
+    ;;
+  launch)
+    require_wrapper
+    configure_client_launch "$ENV_ID"
+    require_launch_executable
+    case "$ENV_ID" in
+      steam) prepare_steam_ui ;;
+      rockstar) prepare_rockstar_launch ;;
+    esac
+    mount_remembered_disc
+    launch_gamebeyond
+    ;;
+  play) [[ $# -eq 2 ]] || die 'play requires a Steam app id'; play_game "$2" ;;
+  play-title)
+    [[ $# -eq 2 ]] || die 'play-title requires the game folder, as Windows names it'
+    play_title "$2"
+    ;;
+  launch-options)
+    [[ $# -ge 2 ]] || die 'launch-options requires a Steam app id'
+    if [[ "${3:-}" == --show ]]; then
+      require_wrapper
+      launch_options "$2"
+    else
+      set_launch_options "${@:2}"
+    fi
+    ;;
+  launch-arguments)
+    if [[ "${2:-}" == --show ]]; then
+      require_wrapper
+      launch_arguments
+    else
+      set_launch_arguments "${@:2}"
+    fi
+    ;;
+  games) list_games ;;
+  status) [[ "${2:-}" == '--json' ]] && status_json || status ;;
+  engine-fetch) [[ $# -eq 1 ]] || die 'engine-fetch takes no arguments'; fetch_gamebeyond_engine ;;
+  engine-stage)
+    [[ $# -eq 2 || $# -eq 3 ]] || die 'engine-stage requires an artifact path'
+    stage_gamebeyond_engine "$2" "${3:-}"
+    ;;
+  desktop) [[ $# -eq 2 ]] || die 'desktop requires WIDTHxHEIGHT or off'; set_desktop "$2" ;;
+  environments) list_environments ;;
+  exe-icon) [[ $# -eq 2 ]] || die 'exe-icon requires a program path'; exe_icon "$2" ;;
+  rename-env) [[ $# -eq 2 ]] || die 'rename-env requires a name'; rename_environment "$2" ;;
+  move-env) [[ $# -eq 2 ]] || die 'move-env requires a folder'; move_environment "$2" ;;
+  new-env)
+    [[ $# -ge 2 ]] || die 'new-env requires a name'
+    name="$2" profile=modern location=""
+    shift 2
+    while [[ $# -gt 0 ]]; do
+      [[ $# -ge 2 ]] || die "$1 needs a value"
+      case "$1" in
+        --profile) profile="$2" ;;
+        --in) location="$2" ;;
+        *) die "new-env does not know $1" ;;
+      esac
+      shift 2
+    done
+    create_named_env "$name" "$profile" "$location"
+    ;;
+  renderers)
+    [[ "${2:-}" == '--json' || -z "${2:-}" ]] || die 'renderers takes only --json'
+    json=$(renderers_json)
+    [[ "${2:-}" == '--json' ]] && printf '%s\n' "$json" || print_renderers_human "$json"
+    ;;
+  renderer)
+    [[ $# -eq 3 ]] || die 'renderer requires an api and a renderer id (or "default")'
+    select_renderer "$2" "$3"
+    ;;
+  windows) [[ $# -eq 2 ]] || die 'windows requires a version'; set_windows_version "$2" ;;
+  msync) [[ $# -eq 2 ]] || die 'msync requires on or off'; set_msync "$2" ;;
+  retina) [[ $# -eq 2 ]] || die 'retina requires on or off'; set_retina "$2" ;;
+  d3dmetal) [[ $# -eq 2 ]] || die 'd3dmetal requires on or off'; set_d3dmetal "$2" ;;
+  dlss) [[ $# -eq 2 ]] || die 'dlss requires on or off'; set_dlss "$2" ;;
+  graphics)
+    case "${2:-}:${3:-}" in
+      :) print_graphics ;;
+      --json:) graphics_json ;;
+      *:) set_environment_graphics "$2" ;;
+      *:--game) [[ $# -eq 4 ]] || die 'graphics CHOICE --game requires a Steam app id'
+                set_game_graphics "$4" "$2" ;;
+      *) die 'usage: graphics [--json | CHOICE [--game APPID]]' ;;
+    esac
+    ;;
+  performance)
+    [[ $# -eq 4 && "$2" == --since && "$4" == --json ]] ||
+      die 'usage: performance --since SECONDS --json'
+    performance_json "$3"
+    ;;
+  home-access) [[ $# -eq 2 ]] || die 'home-access requires on or off'; set_home_access "$2" ;;
+  tool) [[ $# -eq 2 ]] || die 'tool requires one argument'; run_tool "$2" ;;
+  logs) show_logs ;;
+  stop) stop_environment ;;
+  help|-h|--help|'') usage ;;
+  *) usage >&2; die "unknown command: $command" ;;
+esac

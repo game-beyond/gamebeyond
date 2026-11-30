@@ -1,0 +1,2190 @@
+#!/bin/bash
+# Unit tests for bin/gamebeyond's configuration logic.
+#
+# Every test runs against a throwaway fixture in a temporary directory, selected
+# with GAMEBEYOND_ROOT and GAMEBEYOND_DATA. Nothing here touches real data, and
+# nothing here launches a real engine: the fixture's `wine` records its
+# arguments instead of running anything.
+
+set -uo pipefail
+
+FIXTURE_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# A launcher's desktop is sized from the screen; pin one so results do not
+# depend on the Mac the suite runs on. 1280x828 leaves 1280x800 after the
+# window's title bar.
+export GAMEBEYOND_SCREEN=1280x828
+source "$FIXTURE_REPO/tests/fixture.sh"
+
+passed=0
+failed=0
+
+fail() {
+  printf '  FAIL %s\n' "$1"
+  failed=$((failed + 1))
+}
+
+ok() {
+  passed=$((passed + 1))
+}
+
+check() {
+  local label="$1" expected="$2" actual="$3"
+  if [[ "$expected" == "$actual" ]]; then
+    ok
+  else
+    fail "$label: expected [$expected], got [$actual]"
+  fi
+}
+
+check_true() {
+  if [[ -n "$2" && "$2" != 0 ]]; then ok; else fail "$1"; fi
+}
+
+# Runs gamebeyond against the fixture and prints its output.
+#
+# GAMEBEYOND_DATA matters as much as GAMEBEYOND_ROOT: without it the runtime
+# resolves to the real data directory and these tests reconfigure the user's
+# live environments. assert_isolated below refuses to let that happen again.
+run() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
+    "$FIXTURE_REPO/bin/gamebeyond" "$@" 2>&1
+}
+
+run_env() {
+  local environment="$1"
+  shift
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV="$environment" \
+    "$FIXTURE_REPO/bin/gamebeyond" "$@" 2>&1
+}
+
+# Refuses to continue unless the runtime is pointed at the fixture.
+assert_isolated() {
+  local resolved
+  resolved=$(run status 2>/dev/null | awk '/^wrapper/ {$1=""; sub(/^ +/, ""); print}')
+  case "$resolved" in
+    "$ROOT"/*) return 0 ;;
+    *)
+      printf 'ABORT: tests would operate on %s, not the fixture at %s\n' \
+        "${resolved:-<unknown>}" "$ROOT" >&2
+      exit 1
+      ;;
+  esac
+}
+
+plist_value() {
+  plutil -extract "$1" raw "$ROOT/Environments/steam.app/Contents/Info.plist" 2>/dev/null
+}
+
+status_field() {
+  run "${2:-status}" --json |
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["'"$1"'"])'
+}
+
+new_fixture() {
+  ROOT=$(mktemp -d)
+  TMPDIRS+=("$ROOT")
+  make_fixture "$ROOT"
+  assert_isolated
+}
+
+TMPDIRS=()
+VOLUMES=()
+# Disk images first: a folder holding a mounted one cannot be deleted.
+cleanup() {
+  local item
+  for item in ${VOLUMES[@]+"${VOLUMES[@]}"}; do hdiutil detach "$item" -force -quiet 2>/dev/null; done
+  for item in ${TMPDIRS[@]+"${TMPDIRS[@]}"}; do rm -rf "$item"; done
+}
+trap cleanup EXIT
+
+printf 'engine staging\n'
+new_fixture
+check_true "stages the engine outside the app bundle" \
+  "$([[ -L "$ROOT/Engines/current" && -x "$ROOT/Engines/current/bin/wine" ]] && echo 1 || echo 0)"
+check "reports the artifact name as the engine" "gamebeyond-engine-test" \
+  "$(status_field engine)"
+check_true "refuses an artifact missing its manifest" \
+  "$(rm -f "$ROOT/engine-source/MANIFEST.json"; run engine-stage "$ROOT/engine-source" |
+     grep -c 'failed validation')"
+make_engine_source "$ROOT/engine-source"
+check_true "re-staging the same artifact is idempotent" \
+  "$(run engine-stage "$ROOT/engine-source" | grep -c 'staged')"
+
+# A rebuilt artifact normally keeps its version name. Refusing outright left
+# install-app failing for good, with no way forward but deleting the staged
+# directory by hand.
+REBUILT="$ROOT/engine-rebuilt"
+make_engine_source "$REBUILT"
+python3 - "$REBUILT/MANIFEST.json" <<'PYTHON'
+import json, sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    manifest = json.load(handle)
+manifest["wine_version"] = "11.0-rebuilt"
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(manifest, handle)
+PYTHON
+check_true "refuses a different build under the same name by default" \
+  "$(run engine-stage "$REBUILT" | grep -c 'already uses the name')"
+check_true "and says how to re-stage it" \
+  "$(run engine-stage "$REBUILT" | grep -c -- '--replace')"
+check "the refusal leaves the staged engine alone" "11.0" \
+  "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wine_version"])' \
+      "$ROOT/Engines/gamebeyond-engine-test/MANIFEST.json")"
+run engine-stage "$REBUILT" --replace >/dev/null
+check "--replace swaps the staged engine" "11.0-rebuilt" \
+  "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wine_version"])' \
+      "$ROOT/Engines/gamebeyond-engine-test/MANIFEST.json")"
+check "leaves no temporary staging directory behind" "0" \
+  "$(find "$ROOT/Engines" -maxdepth 1 \( -name '.*.incoming.*' -o -name '.*.previous.*' \) |
+     grep -c .)"
+check_true "rejects an unknown engine-stage option" \
+  "$(run engine-stage "$ROOT/engine-source" --force | grep -c 'error:')"
+# The cached base is matched on the manifest, not the name, so a same-name
+# replacement still has to rebuild it.
+run_env restaged create >/dev/null
+check "a replaced engine invalidates the cached base" "11.0-rebuilt" \
+  "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wine_version"])' \
+      "$ROOT/Environments/restaged.app/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json")"
+
+printf 'engine download\n'
+new_fixture
+RELEASE_NAME=$(source "$FIXTURE_REPO/lib/engine-release.sh"; printf '%s' "$ENGINE_RELEASE_NAME")
+RELEASE_WORK=$(mktemp -d)
+TMPDIRS+=("$RELEASE_WORK")
+# A tiny release laid out as GameBeyondEngine's package.sh lays it out.
+make_engine_source "$RELEASE_WORK/$RELEASE_NAME" "$RELEASE_NAME"
+tar -cJf "$RELEASE_WORK/release.tar.xz" -C "$RELEASE_WORK" "$RELEASE_NAME"
+RELEASE_SHA=$(shasum -a 256 "$RELEASE_WORK/release.tar.xz" | awk '{print $1}')
+printf 'not a tarball\n' > "$RELEASE_WORK/garbage.tar.xz"
+GARBAGE_SHA=$(shasum -a 256 "$RELEASE_WORK/garbage.tar.xz" | awk '{print $1}')
+fetch() {
+  GAMEBEYOND_ENGINE_URL="file://$RELEASE_WORK/$1" GAMEBEYOND_ENGINE_SHA256="$2" run engine-fetch
+}
+# Nothing left over but what was there before: no partial, no unpacked tree,
+# no staging swap, and current still on the fixture's engine.
+untouched() {
+  [[ "$(readlink "$ROOT/Engines/current")" == "$ROOT/Engines/gamebeyond-engine-test" &&
+     ! -e "$ROOT/Engines/$RELEASE_NAME" && ! -e "$ROOT/Engines/.downloads/unpacked" &&
+     -z "$(find "$ROOT/Engines" -maxdepth 1 -name '.*.incoming.*' | head -1)" ]] &&
+    echo 1 || echo 0
+}
+check_true "refuses while no checksum is pinned" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" /bin/bash -c \
+     'source "$1"; ENGINE_RELEASE_SHA256=""; fetch_gamebeyond_engine' _ "$FIXTURE_REPO/bin/gamebeyond" 2>&1 |
+     grep -c 'ENGINE_RELEASE_SHA256 in lib/engine-release.sh')"
+check_true "refuses a download that does not match its checksum" \
+  "$(fetch release.tar.xz "$(printf '0%.0s' {1..64})" | grep -c 'does not match its checksum')"
+check "and stages nothing" "1" "$(untouched)"
+check_true "does not keep the bad download to resume onto" \
+  "$([[ ! -e "$ROOT/Engines/.downloads/$RELEASE_NAME.tar.xz.part" ]] && echo 1 || echo 0)"
+check_true "refuses an archive that does not unpack" \
+  "$(fetch garbage.tar.xz "$GARBAGE_SHA" | grep -c 'could not unpack')"
+check "and stages nothing from it" "1" "$(untouched)"
+check_true "says why it could not download" \
+  "$(fetch missing.tar.xz "$RELEASE_SHA" | grep -c 'could not download')"
+# An interrupted download resumes from where it stopped.
+mkdir -p "$ROOT/Engines/.downloads"
+head -c 100 "$RELEASE_WORK/release.tar.xz" > "$ROOT/Engines/.downloads/$RELEASE_NAME.tar.xz.part"
+FETCHED=$(fetch release.tar.xz "$RELEASE_SHA")
+check_true "stages a verified release" \
+  "$(grep -c "staged: $ROOT/Engines/$RELEASE_NAME" <<<"$FETCHED")"
+check "points new environments at it" "$ROOT/Engines/$RELEASE_NAME" \
+  "$(readlink "$ROOT/Engines/current")"
+check "leaves no download or unpacked tree behind" "0" \
+  "$(find "$ROOT/Engines/.downloads" -mindepth 1 | grep -c .)"
+check "a second fetch downloads nothing" "0" \
+  "$(fetch release.tar.xz "$RELEASE_SHA" | grep -c 'Downloading')"
+check_true "reports the download size as JSON the app can read" \
+  "$(run doctor --json | python3 -c 'import json,sys; print("engineDownloadMegabytes" in json.load(sys.stdin))' |
+     grep -c True)"
+check "says whether Apple's Command Line Tools are installed" "True" \
+  "$(run doctor --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["developerTools"])')"
+
+printf 'fresh environments\n'
+new_fixture
+check_true "create refuses when no engine is staged" \
+  "$(rm -rf "$ROOT/Engines"; run_env unstaged create | grep -c 'not staged')"
+make_engine_source "$ROOT/engine-source"
+run engine-stage "$ROOT/engine-source" >/dev/null
+run_env fresh create >/dev/null
+FRESH="$ROOT/Environments/fresh.app"
+check_true "creates an environment with our engine and an initialised prefix" \
+  "$([[ -x "$FRESH/Contents/SharedSupport/gamebeyond-engine/bin/wine" && \
+       -d "$FRESH/Contents/SharedSupport/prefix/drive_c/windows" ]] && echo 1 || echo 0)"
+# The point of the engine-only rule: nothing a previous generation needed is
+# generated any more, so there is no second engine to fall back to.
+check_true "carries no legacy launcher, engine or renderer payload" \
+  "$([[ ! -e "$FRESH/Contents/MacOS/Sikarugir" && \
+       ! -e "$FRESH/Contents/SharedSupport/wine" && \
+       ! -e "$FRESH/Contents/Frameworks" ]] && echo 1 || echo 0)"
+check "records our engine as the runner" "gamebeyond" \
+  "$(plutil -extract 'GameBeyond Runner' raw "$FRESH/Contents/Info.plist")"
+check_true "writes no renderer-selection keys" \
+  "$([[ -z "$(plutil -extract D3DMETAL raw "$FRESH/Contents/Info.plist" 2>/dev/null)" && \
+       -z "$(plutil -extract D9VK raw "$FRESH/Contents/Info.plist" 2>/dev/null)" ]] && echo 1 || echo 0)"
+check_true "flushes and validates the base prefix before cloning" \
+  "$([[ -s "$ROOT/Environments/.base.app/Contents/SharedSupport/prefix/system.reg" && \
+       -s "$ROOT/Environments/.base.app/Contents/SharedSupport/prefix/user.reg" && \
+       -s "$ROOT/Environments/.base.app/Contents/SharedSupport/prefix/userdef.reg" ]] && echo 1 || echo 0)"
+check_true "clones rather than copying, where the filesystem can" \
+  "$(grep -c 'cp -c -R' "$FIXTURE_REPO/bin/gamebeyond")"
+check_true "and falls back for filesystems that cannot clone" \
+  "$(grep -c 'ditto' "$FIXTURE_REPO/bin/gamebeyond")"
+check_true "refuses to overwrite an environment that exists" \
+  "$(run_env fresh create | grep -c 'refusing to overwrite')"
+
+printf 'environments an older version created\n'
+new_fixture
+make_legacy_environment "$ROOT" oldgame 'Old Game'
+LEGACY="$ROOT/Environments/oldgame.app"
+# Recognising and removing one is supported. Running it is not: both of its
+# executables fail loudly, so "LEGACY … RAN" in any output is a defect.
+check_true "lists it beside supported environments" \
+  "$(run environments | grep -c '^oldgame|Old Game|')"
+check "reports it as unsupported" "False" "$(run_env oldgame status --json |
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["supported"])')"
+check_true "says so in the human report" \
+  "$(run_env oldgame status | grep -c 'created by an older version')"
+check "reports supported environments as supported" "True" "$(status_field supported)"
+LEGACY_OUTPUT=$(
+  run_env oldgame launch
+  run_env oldgame tool winecfg
+  run_env oldgame component corefonts
+  run_env oldgame windows win7
+  run_env oldgame msync off
+  run_env oldgame home-access on
+  run_env oldgame repair-ui
+  run_env oldgame play 620
+  run_env oldgame games
+  run_env oldgame logs
+  run_env oldgame desktop 1600x1000
+)
+check "never runs the engine it shipped with" "0" \
+  "$(grep -c 'LEGACY LAUNCHER RAN\|LEGACY WINE RAN' <<<"$LEGACY_OUTPUT")"
+check "refuses every command that would act on it" "11" \
+  "$(grep -c 'no longer supported' <<<"$LEGACY_OUTPUT")"
+check_true "leaves its files untouched" \
+  "$([[ -x "$LEGACY/Contents/MacOS/Sikarugir" ]] && echo 1 || echo 0)"
+# Removal is the whole point of still recognising one, and it must go through
+# the same stop-first path as any other environment.
+check_true "stops without executing anything of its own" \
+  "$(run_env oldgame stop | grep -c 'Stopped oldgame')"
+check_true "removes it" "$(run_env oldgame remove-env oldgame | grep -c 'Old Game removed')"
+check "and it is gone" "0" "$([[ -e "$LEGACY" ]] && echo 1 || echo 0)"
+
+printf 'removing any environment\n'
+new_fixture
+# Every environment goes through one flow, including the predefined ones: a
+# client that cannot be removed from the app is a client that cannot be fixed.
+check_true "removes a predefined client environment" \
+  "$(run remove-env steam | grep -c 'Steam removed')"
+run_env ubisoft create >/dev/null
+check_true "removes another predefined client environment" \
+  "$(run_env ubisoft remove-env ubisoft | grep -c 'removed')"
+run_env rockstar create >/dev/null
+check_true "removes Rockstar, which once had a bottle of its own" \
+  "$(run_env rockstar remove-env rockstar | grep -c 'removed')"
+run new-env 'Diablo II' >/dev/null
+check_true "removes a custom environment" \
+  "$(run remove-env diablo-ii | grep -c 'removed')"
+check_true "rejects traversal as an environment id" \
+  "$(run remove-env '../steam' | grep -c 'error:')"
+check_true "refuses to remove a missing environment" \
+  "$(run remove-env nothing-here | grep -c 'error:')"
+# The base is a by-product, not an environment: it must never be listed or
+# removable through the environment id.
+mkdir -p "$ROOT/Environments/.base.app"
+check "the base is not listed as an environment" "0" \
+  "$(run environments | grep -c 'base')"
+check_true "the base is not reachable as an environment id" \
+  "$(run remove-env .base | grep -c 'error:')"
+
+printf 'stop before delete\n'
+new_fixture
+export GAMEBEYOND_TEST_SERVER_PID="$ROOT/wineserver.pid"
+export GAMEBEYOND_TEST_LOG="$ROOT/stop.log"
+"$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/wineserver" \
+  --serve >/dev/null 2>&1 &
+for _ in {1..40}; do
+  [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break
+  sleep 0.05
+done
+SERVER_PID=$(cat "$GAMEBEYOND_TEST_SERVER_PID")
+check "sees the environment's own Wine server" "True" "$(status_field running)"
+check_true "refuses to delete an environment that is still running" \
+  "$(run remove-env steam | grep -c 'stop the environment first')"
+check_true "the environment survived the refusal" \
+  "$([[ -d "$ROOT/Environments/steam.app" ]] && echo 1 || echo 0)"
+run stop >/dev/null
+check_true "stop waits for that server to actually exit" \
+  "$(! kill -0 "$SERVER_PID" 2>/dev/null && echo 1 || echo 0)"
+check_true "and the environment can then be removed" \
+  "$(run remove-env steam | grep -c 'removed')"
+unset GAMEBEYOND_TEST_SERVER_PID
+# A Windows process whose Wine server died shows only its Windows command line,
+# and one that ignores TERM must still go: the app closing closes everything.
+# What identifies it is code mapped from inside the environment, so the
+# stand-in runs from there under a Windows-looking command line.
+new_fixture
+STANDIN="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/standin"
+printf '#include <signal.h>\n#include <unistd.h>\nint main(void){signal(SIGTERM,SIG_IGN);for(;;)pause();}\n' |
+  cc -x c -o "$ROOT/standin" -
+cp "$ROOT/standin" "$STANDIN"
+(exec -a 'C:\windows\system32\services.exe' "$STANDIN") >/dev/null 2>&1 &
+ORPHAN_PID=$!
+sleep 0.2
+check "an orphan without its Wine server still counts as running" "True" \
+  "$(status_field running)"
+run stop >/dev/null
+check_true "stop kills an orphan that ignores TERM" \
+  "$(! kill -0 "$ORPHAN_PID" 2>/dev/null && echo 1 || echo 0)"
+kill -9 "$ORPHAN_PID" 2>/dev/null || true
+# Only its own: a process running from elsewhere, even inside the environment's
+# directory or naming its prefix, is left alone.
+(cd "$ROOT/Environments/steam.app" &&
+  WINEPREFIX="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix" \
+  exec "$ROOT/standin") >/dev/null 2>&1 &
+OUTSIDER_PID=$!
+sleep 0.2
+run stop >/dev/null
+check_true "stop leaves a process that only sits in the environment alone" \
+  "$(kill -0 "$OUTSIDER_PID" 2>/dev/null && echo 1 || echo 0)"
+kill -9 "$OUTSIDER_PID" 2>/dev/null || true
+# The app maps Steam's icon out of the prefix to draw it; that is not Wine.
+cp "$ROOT/standin" "$ROOT/Environments/steam.app/Contents/drive_c/icon-standin"
+"$ROOT/Environments/steam.app/Contents/drive_c/icon-standin" >/dev/null 2>&1 &
+VIEWER_PID=$!
+sleep 0.2
+check "a process mapping a file from the prefix is not a running environment" "False" \
+  "$(status_field running)"
+kill -9 "$VIEWER_PID" 2>/dev/null || true
+"$STANDIN" >/dev/null 2>&1 &
+ORPHAN_PID=$!
+sleep 0.2
+check_true "the listing marks an environment with an orphan as running" \
+  "$(run environments | grep -c '^steam|Steam|running|')"
+kill -9 "$ORPHAN_PID" 2>/dev/null || true
+sleep 0.2
+check_true "and stopped once it is gone" "$(run environments | grep -c '^steam|Steam|stopped|')"
+# Detection matches resolved paths: a moved environment is found on its disk,
+# under a name lsof and ps escape outside UTF-8 (the app may run with no
+# locale), and one id being the start of another does not mix them up.
+run_env steam2 create >/dev/null
+mkdir -p "$ROOT/Jeux vidéo"
+run move-env "$ROOT/Jeux vidéo" >/dev/null
+MOVED_ENGINE="$ROOT/Jeux vidéo/steam.app/Contents/SharedSupport/gamebeyond-engine/bin"
+cp "$ROOT/standin" "$MOVED_ENGINE/standin"
+"$MOVED_ENGINE/standin" >/dev/null 2>&1 &
+ORPHAN_PID=$!
+sleep 0.2
+check "a moved environment with a non-ASCII path lists as running" "steam|running steam2|stopped" \
+  "$(LC_ALL=C run environments | awk -F'|' '/^steam/ {printf "%s%s|%s", sep, $1, $3; sep=" "}')"
+check "and its status says so" "True" "$(LC_ALL=C status_field running)"
+check "the other is not running" "False" \
+  "$(LC_ALL=C GAMEBEYOND_ENV=steam2 status_field running)"
+kill -9 "$ORPHAN_PID" 2>/dev/null || true
+sleep 0.2
+cp "$ROOT/standin" "$ROOT/Environments/steam2.app/Contents/SharedSupport/gamebeyond-engine/bin/standin"
+"$ROOT/Environments/steam2.app/Contents/SharedSupport/gamebeyond-engine/bin/standin" >/dev/null 2>&1 &
+ORPHAN_PID=$!
+sleep 0.2
+check "nor the other way round" "steam|stopped steam2|running" \
+  "$(LC_ALL=C run environments | awk -F'|' '/^steam/ {printf "%s%s|%s", sep, $1, $3; sep=" "}')"
+kill -9 "$ORPHAN_PID" 2>/dev/null || true
+# A Wine server is found by its command line, which only ps shows; started
+# by its resolved path, the one with the non-ASCII folder in it.
+export GAMEBEYOND_TEST_SERVER_PID="$ROOT/moved-server.pid"
+"$(cd "$MOVED_ENGINE" && pwd -P)/wineserver" --serve >/dev/null 2>&1 &
+for _ in {1..40}; do
+  [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break
+  sleep 0.05
+done
+check "a Wine server on a non-ASCII path counts as running" "True" "$(LC_ALL=C status_field running)"
+LC_ALL=C run stop >/dev/null
+check "and stop finds it" "False" "$(LC_ALL=C status_field running)"
+unset GAMEBEYOND_TEST_SERVER_PID
+# Quitting with nothing running must not pay for starting the engine.
+new_fixture
+STOP_START=$(date +%s)
+run stop >/dev/null
+check_true "stopping an idle environment is immediate" \
+  "$(( $(date +%s) - STOP_START < 4 ? 1 : 0 ))"
+
+printf 'launch\n'
+new_fixture
+make_steam_cef "$ROOT"
+export GAMEBEYOND_TEST_LOG="$ROOT/launch.log"
+: > "$GAMEBEYOND_TEST_LOG"
+LAUNCH_START=$(date +%s)
+LAUNCH_OUT=$(run launch)
+for _ in {1..40}; do
+  grep -q 'explorer.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
+  sleep 0.05
+done
+check "launches without error" "0" "$(grep -c 'error:' <<<"$LAUNCH_OUT")"
+check_true "detaches rather than holding the command pipe open" \
+  "$(( $(date +%s) - LAUNCH_START < 3 ? 1 : 0 ))"
+check_true "rebuilds the launch argv without eval and uses our engine" \
+  "$(grep -c 'explorer.exe /desktop=GameBeyond,1280x800 C:\\Program Files (x86)\\Steam\\steam.exe' \
+      "$GAMEBEYOND_TEST_LOG")"
+check_true "hands the engine its own prefix and library environment" \
+  "$([ "$(grep -c "$ROOT/Environments/steam.app/Contents/SharedSupport/prefix" \
+          "$GAMEBEYOND_TEST_LOG")" = 1 ] && \
+      [ "$(grep -c 'gamebeyond-engine/lib' "$GAMEBEYOND_TEST_LOG")" = 1 ] && echo 1 || echo 0)"
+check_true "applies the Steam UI repair for Steam" \
+  "$(grep -c 'Steam UI compatibility fix' <<<"$LAUNCH_OUT")"
+check_true "dispatches launcher repairs only to their matching clients" \
+  "$([ "$(awk '/^  launch\)/,/^    ;;/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'steam) prepare_steam_ui')" = 1 ] && \
+      [ "$(awk '/^  launch\)/,/^    ;;/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'rockstar) prepare_rockstar_launch')" = 1 ] && echo 1 || echo 0)"
+# Launching a singleton again is also the restore-window path used by the app.
+# It must send the executable to the existing Wine session without creating a
+# second virtual desktop, which leaves Chromium launchers waiting forever for
+# a window on the wrong desktop.
+export GAMEBEYOND_TEST_SERVER_PID="$ROOT/server.pid"
+"$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/wineserver" \
+  --serve >/dev/null 2>&1 &
+for _ in {1..40}; do
+  [ -s "$GAMEBEYOND_TEST_SERVER_PID" ] && break
+  sleep 0.05
+done
+: > "$GAMEBEYOND_TEST_LOG"
+run launch >/dev/null
+for _ in {1..40}; do
+  grep -q 'Steam\\steam.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
+  sleep 0.05
+done
+check "a running environment reuses its existing virtual desktop" "0" \
+  "$(grep -c 'explorer.exe /desktop=' "$GAMEBEYOND_TEST_LOG")"
+check_true "and sends the launcher executable to that Wine session" \
+  "$(grep -c 'C:\\Program Files (x86)\\Steam\\steam.exe' "$GAMEBEYOND_TEST_LOG")"
+run stop >/dev/null
+unset GAMEBEYOND_TEST_SERVER_PID
+# A leftover renderer flag from an older environment must not stop a launch:
+# the preflight that reapplied it aborted before Wine ever started.
+plutil -insert D9VK -integer 1 "$ROOT/Environments/steam.app/Contents/Info.plist"
+: > "$GAMEBEYOND_TEST_LOG"
+LAUNCH_OUT=$(run launch)
+for _ in {1..40}; do
+  grep -q 'explorer.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
+  sleep 0.05
+done
+check "a stale renderer flag does not abort launch" "0" "$(grep -c 'error:' <<<"$LAUNCH_OUT")"
+check_true "the engine still starts" "$(grep -c 'explorer.exe' "$GAMEBEYOND_TEST_LOG")"
+
+# Rockstar launches its Chromium UI through SocialClubHelper rather than the
+# launcher command line. Preserve that vendor binary and put our flag-injecting
+# shim in its place; repeat the operation to prove an updater is self-healed.
+new_fixture
+run_env rockstar create >/dev/null
+make_rockstar_cef "$ROOT"
+: > "$GAMEBEYOND_TEST_LOG"
+LAUNCH_OUT=$(run_env rockstar launch)
+ROCKSTAR_SOCIAL="$ROOT/Environments/rockstar.app/Contents/drive_c/Program Files/Rockstar Games/Social Club"
+check_true "applies the Rockstar sign-in repair before launch" \
+  "$(grep -c 'Rockstar sign-in compatibility fix' <<<"$LAUNCH_OUT")"
+check "preserves Rockstar's original Chromium helper" "vendor-v1" \
+  "$(dd if="$ROCKSTAR_SOCIAL/SocialClubHelper_real.exe" bs=1 skip=2 count=9 2>/dev/null)"
+check_true "preserves Rockstar's original Chromium library" \
+  "$(grep -c 'use-gl' "$ROCKSTAR_SOCIAL/libcef.dll.gamebeyond-original")"
+check "disables Rockstar's broken legacy GL switch" "0|1" \
+  "$(grep -c 'use-gl' "$ROCKSTAR_SOCIAL/libcef.dll")|$(grep -c 'xse-gl' "$ROCKSTAR_SOCIAL/libcef.dll")"
+check_true "installs the dedicated Rockstar shim" \
+  "$(cmp -s "$ROOT/compat/socialclubhelper-wrapper.exe" \
+      "$ROCKSTAR_SOCIAL/SocialClubHelper.exe" && echo 1 || echo 0)"
+LAUNCH_OUT=$(run_env rockstar launch)
+check "leaves an already installed Rockstar shim untouched" "0" \
+  "$(grep -c 'Rockstar sign-in compatibility fix' <<<"$LAUNCH_OUT")"
+dd if=/dev/zero bs=1024 count=600 of="$ROCKSTAR_SOCIAL/SocialClubHelper.exe" 2>/dev/null
+printf 'MZvendor-v2' | dd of="$ROCKSTAR_SOCIAL/SocialClubHelper.exe" conv=notrunc 2>/dev/null
+printf 'MZ updated Chromium switch: use-gl\n' > "$ROCKSTAR_SOCIAL/libcef.dll"
+run_env rockstar launch >/dev/null
+check "preserves an updated Rockstar helper on the next launch" "vendor-v2" \
+  "$(dd if="$ROCKSTAR_SOCIAL/SocialClubHelper_real.exe" bs=1 skip=2 count=9 2>/dev/null)"
+check_true "reinstalls the shim after Rockstar updates itself" \
+  "$(cmp -s "$ROOT/compat/socialclubhelper-wrapper.exe" \
+      "$ROCKSTAR_SOCIAL/SocialClubHelper.exe" && echo 1 || echo 0)"
+# Play while Rockstar still runs from before its update: the repair used to be
+# skipped, leaving only Dock icons. Stubs stand in for a running environment.
+rockstar_launch_with() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=rockstar bash -c '
+    source "$1"; game="$2"
+    environment_running() { [[ ! -f "$ROOT/stopped" ]]; }
+    stop_environment() { : > "$ROOT/stopped"; echo STOPPED; }
+    rockstar_game_running() { [[ "$game" == yes ]]; }
+    prepare_rockstar_launch' _ "$FIXTURE_REPO/bin/gamebeyond" "$1"
+}
+printf 'MZvendor-v3' | dd of="$ROCKSTAR_SOCIAL/SocialClubHelper.exe" conv=notrunc 2>/dev/null
+cp "$ROCKSTAR_SOCIAL/libcef.dll.gamebeyond-original" "$ROCKSTAR_SOCIAL/libcef.dll"
+rm -f "$ROOT/stopped"
+ROCKSTAR_OUT=$(ROOT="$ROOT" rockstar_launch_with yes)
+check "never restarts Rockstar under a running game" "0" "$(grep -c STOPPED <<<"$ROCKSTAR_OUT")"
+check "and leaves the files for the next start" "1" "$(grep -c 'use-gl' "$ROCKSTAR_SOCIAL/libcef.dll")"
+ROCKSTAR_OUT=$(ROOT="$ROOT" rockstar_launch_with no)
+check "restarts a launcher left without its repair" "1" "$(grep -c STOPPED <<<"$ROCKSTAR_OUT")"
+check_true "then repairs it" "$(grep -c 'xse-gl' "$ROCKSTAR_SOCIAL/libcef.dll")"
+rm -f "$ROOT/stopped"
+ROCKSTAR_OUT=$(ROOT="$ROOT" rockstar_launch_with no)
+check "leaves a repaired launcher running" "0" "$(grep -c STOPPED <<<"$ROCKSTAR_OUT")"
+rm -f "$ROOT/stopped"
+check_true "repair-ui repairs Rockstar too" \
+  "$(awk '/^  repair-ui\)/,/;;/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'prepare_rockstar_ui')"
+check_true "reapplies the Chromium patch after Rockstar updates itself" \
+  "$([ "$(grep -c 'use-gl' "$ROCKSTAR_SOCIAL/libcef.dll")" = 0 ] && \
+      [ "$(grep -c 'xse-gl' "$ROCKSTAR_SOCIAL/libcef.dll")" = 1 ] && echo 1 || echo 0)"
+check_true "uses CrossOver's proven in-process ANGLE SwiftShader route" \
+  "$([ "$(grep -c -- '--in-process-gpu' "$FIXTURE_REPO/compat/socialclubhelper-wrapper.c")" = 1 ] && \
+      [ "$(grep -c -- '--use-gl=angle --use-angle=swiftshader' "$FIXTURE_REPO/compat/socialclubhelper-wrapper.c")" = 1 ] && echo 1 || echo 0)"
+
+# A title starts through the launcher, its folder one argument however many
+# words it has; a launcher that is not there starts nothing.
+export GAMEBEYOND_TEST_ARGV_LOG="$ROOT/play-title.argv"
+: > "$GAMEBEYOND_TEST_ARGV_LOG"
+TITLE_OUT=$(run_env rockstar play-title 'Red Dead Redemption 2')
+for _ in {1..40}; do
+  grep -q 'launchTitleInFolder' "$GAMEBEYOND_TEST_ARGV_LOG" 2>/dev/null && break
+  sleep 0.05
+done
+check_true "play-title hands the launcher the folder as one argument" \
+  "$(grep -c 'Launcher\\Launcher.exe\]\[-launchTitleInFolder\]\[Red Dead Redemption 2\]$' "$GAMEBEYOND_TEST_ARGV_LOG")"
+rm "$ROOT/Environments/rockstar.app/Contents/drive_c/Program Files/Rockstar Games/Launcher/Launcher.exe"
+TITLE_OUT=$(run_env rockstar play-title 'Red Dead Redemption 2')
+check_true "play-title refuses a launcher that is not installed" \
+  "$(grep -c 'error: launch executable is missing' <<<"$TITLE_OUT")"
+check "and does not claim to start it" "0" "$(grep -c 'Starting' <<<"$TITLE_OUT")"
+unset GAMEBEYOND_TEST_ARGV_LOG
+
+printf 'tools and components\n'
+new_fixture
+export GAMEBEYOND_TEST_LOG="$ROOT/tools.log"
+: > "$GAMEBEYOND_TEST_LOG"
+run tool winecfg >/dev/null
+check_true "routes tools through our engine with its complete environment" \
+  "$([ "$(grep -c "$ROOT/Environments/steam.app/Contents/SharedSupport/prefix" \
+          "$GAMEBEYOND_TEST_LOG")" = 1 ] && \
+      [ "$(grep -c 'gamebeyond-engine/lib' "$GAMEBEYOND_TEST_LOG")" = 1 ] && \
+      [ "$(grep -c 'winecfg' "$GAMEBEYOND_TEST_LOG")" = 1 ] && echo 1 || echo 0)"
+check_true "rejects an unknown tool" "$(run tool nonsense | grep -c 'error:')"
+check_true "offers the Visual C++ 2005 runtime" \
+  "$(awk '/^component_verbs/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'vcrun2005')"
+check_true "legacy DirectX includes D3DX9 used by 2005-era games" \
+  "$(awk '/^component_verbs/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'd3dx9_26')"
+check_true "components require a stopped environment" \
+  "$(awk '/^install_component\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'require_stopped')"
+check_true "runs Winetricks directly, through our engine" \
+  "$([ "$(awk '/^run_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
+        grep -c 'prepare_gamebeyond_environment')" = 1 ] && \
+      [ "$(awk '/^run_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
+        grep -c 'exec "\$WINETRICKS"')" = 1 ] && echo 1 || echo 0)"
+check_true "verifies the Winetricks download against a pinned digest" \
+  "$(awk '/^ensure_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
+     grep -c 'WINETRICKS_SHA256')"
+
+printf 'renaming\n'
+new_fixture
+run_env mygame new-env 'My Game' >/dev/null
+run_env my-game rename-env 'Diablo II' >/dev/null
+check_true "a renamed environment lists under its new name, same id" \
+  "$(run environments | grep -c '^my-game|Diablo II|')"
+run rename-env 'Valve Stuff' >/dev/null
+check_true "a launcher can be renamed too" "$(run environments | grep -c '^steam|Valve Stuff|')"
+check_true "rejects an unusable name" "$(run rename-env '***' | grep -c 'error:')"
+check_true "rejects a bar, which the app reads as a field" \
+  "$(run rename-env 'Tom | Jerry' | grep -c 'error:')"
+# Cut to 40 characters, then trimmed: an id ending in a dash is refused by
+# the listing and by remove-env, so it could be neither seen nor removed.
+FORTY=$(printf 'a%.0s' {1..39})
+check "an id cut to 40 characters does not end in a dash" "$FORTY" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c 'source "$1"; environment_id "$2"' _ \
+     "$FIXTURE_REPO/bin/gamebeyond" "$FORTY b")"
+check "other characters become one dash, none at either end" "hello-world-2" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c 'source "$1"; environment_id "$2"' _ \
+     "$FIXTURE_REPO/bin/gamebeyond" '--Hello, World! 2--')"
+check "a game with such a name gets that id" "$FORTY" "$(run new-env "$FORTY b" | tail -1)"
+check_true "it lists" "$(run environments | grep -c "^$FORTY|$FORTY b|")"
+check_true "and can be removed" "$(run remove-env "$FORTY" | grep -c 'removed')"
+
+printf 'moving an environment\n'
+new_fixture
+mkdir -p "$ROOT/disk"
+check_true "moves an environment to another folder" \
+  "$(run move-env "$ROOT/disk" | grep -c 'Moved to')"
+check_true "leaves a link in its place" "$([[ -L "$ROOT/Environments/steam.app" ]] && echo 1)"
+check_true "its files are in the new folder" "$([[ -f "$ROOT/disk/steam.app/Contents/Info.plist" ]] && echo 1)"
+check_true "still lists as usual" "$(run environments | grep -c '^steam|Steam|stopped|')"
+check_true "refuses to move onto itself" "$(run move-env "$ROOT/disk" | grep -c 'error:')"
+check_true "moves back to the default folder" \
+  "$(run move-env "$ROOT/Environments" | grep -c 'Moved to')"
+check_true "and is a plain folder again" \
+  "$([[ -d "$ROOT/Environments/steam.app" && ! -L "$ROOT/Environments/steam.app" ]] && echo 1)"
+check "nothing left behind" "0" "$(find "$ROOT/disk" -mindepth 1 | wc -l | tr -d ' ')"
+run move-env "$ROOT/disk" >/dev/null
+run_env named new-env 'Named Game' >/dev/null
+run_env named-game move-env "$ROOT/disk" >/dev/null
+run_env named-game rename-env 'Renamed Game' >/dev/null
+mv "$ROOT/disk" "$ROOT/unplugged"
+# The name is in the property list on the disk, so it is kept beside the link.
+check_true "a disconnected disk lists as offline, by name" \
+  "$(run environments | grep -c '^steam|Steam|offline|')"
+check_true "a game of your own keeps the name it was last given" \
+  "$(run environments | grep -c '^named-game|Renamed Game|offline|||no$')"
+check_true "its client too" "$(run clients | grep -c '^steam|Steam|offline$')"
+check_true "refuses to recreate over it" "$(run create | grep -c 'not connected')"
+check_true "removing it only drops the link, and says where the files are" \
+  "$(run remove-env steam | grep -c "files on .*/disk/steam.app were left as they are")"
+check_true "and keeps the files on the disk" "$([[ -f "$ROOT/unplugged/steam.app/Contents/Info.plist" ]] && echo 1)"
+check_true "remove-client works on an offline client too" \
+  "$(run_env rockstar create >/dev/null; run_env rockstar move-env "$ROOT/unplugged" >/dev/null
+     mv "$ROOT/unplugged/rockstar.app" "$ROOT/rockstar-away"
+     run remove-client rockstar | grep -c 'left as they are')"
+rm -rf "$ROOT/rockstar-away"
+run remove-env named-game >/dev/null
+check "removing it forgets the name kept beside it" "0" \
+  "$(find "$ROOT/Environments" -maxdepth 1 -name '.*.name' | grep -c .)"
+run_env rockstar create >/dev/null
+run_env rockstar move-env "$ROOT/unplugged" >/dev/null
+run_env rockstar remove-env rockstar >/dev/null
+check_true "removing one records where its files were, for a removal cut short" \
+  "$(grep -c '/unplugged/.removing-rockstar-[0-9]*$' "$ROOT/Environments/.leftovers")"
+check "removing a moved environment deletes its files" "0" \
+  "$([[ -e "$ROOT/unplugged/rockstar.app" || -L "$ROOT/Environments/rockstar.app" ]] && echo 1 || echo 0)"
+check_true "a new game can be made straight into a folder" \
+  "$(run new-env 'Far Game' --in "$ROOT/unplugged" | tail -1 | grep -c '^far-game$')"
+check_true "kept there, with a link in its place" \
+  "$([[ -L "$ROOT/Environments/far-game.app" && -f "$ROOT/unplugged/far-game.app/Contents/Info.plist" ]] && echo 1)"
+check_true "and keeps its name" "$(run environments | grep -c '^far-game|Far Game|')"
+check_true "a missing folder is refused" "$(run new-env 'Lost Game' --in "$ROOT/nowhere" | grep -c 'no such folder')"
+check "before anything is made" "0" "$([[ -e "$ROOT/Environments/lost-game.app" ]] && echo 1 || echo 0)"
+check_true "a launcher refuses one too" "$(run install-client rockstar --in "$ROOT/nowhere" | grep -c 'no such folder')"
+# An installer already kept elsewhere stays there, and says so.
+mkdir -p "$ROOT/other" "$ROOT/Environments/artifacts"
+printf 'MZ\n' > "$ROOT/Environments/artifacts/SteamSetup.exe"
+rm -rf "$ROOT/unplugged/steam.app"
+run create >/dev/null
+run move-env "$ROOT/unplugged" >/dev/null
+UNPLUGGED=$(cd "$ROOT/unplugged" && pwd -P)
+check_true "install-client --in says an environment kept elsewhere stays" \
+  "$(run install-client steam --in "$ROOT/other" | grep -c "steam is already kept in $UNPLUGGED; it stays there")"
+check "and leaves it there" "$UNPLUGGED/steam.app" "$(readlink "$ROOT/Environments/steam.app")"
+# A move that fails must leave the environment as it was, and its own reason
+# last, the line the app shows. mv stands in for a disk that refuses.
+STUBS="$ROOT/stubs"
+mkdir -p "$STUBS"
+printf '#!/bin/sh\ncase "$*" in *"$GAMEBEYOND_TEST_FAIL_MV"*) echo "mv: refused" >&2; exit 1 ;; esac\nexec /bin/mv "$@"\n' \
+  > "$STUBS/mv"
+chmod +x "$STUBS/mv"
+FAILED_NEW=$(PATH="$STUBS:$PATH" GAMEBEYOND_TEST_FAIL_MV=lost-game.app run new-env 'Lost Game' --in "$ROOT/other")
+check "a new environment whose move fails says why, last" "error: moving failed; lost-game is unchanged" \
+  "$(tail -1 <<<"$FAILED_NEW")"
+check "and is deleted, so the name can be tried again" "0" \
+  "$([[ -e "$ROOT/Environments/lost-game.app" || -e "$ROOT/other/lost-game.app" ]] && echo 1 || echo 0)"
+# What a killed command left is swept by the next that changes environments;
+# what a running one holds the lock of is not, whatever the pid in its name.
+sleep 0 & DEAD_PID=$!
+wait "$DEAD_PID"
+mkdir -p "$ROOT/Environments/.removing-ghost-$$/Contents" "$ROOT/Environments/.removing-live-$DEAD_PID"
+printf '%s\n' "$DEAD_PID" > "$ROOT/Environments/.ghost.app.lock"
+printf '%s\n' "$$" > "$ROOT/Environments/.live.app.lock"
+printf 'Ghost\n' > "$ROOT/Environments/.ghost.name"
+run new-env 'Swept Game' >/dev/null
+check "a killed command's leftovers are swept, past its lock" "0" "$(ls -A "$ROOT/Environments" | grep -c ghost)"
+check "a running one's are not" "1" "$([[ -d "$ROOT/Environments/.removing-live-$DEAD_PID" ]] && echo 1 || echo 0)"
+check_true "a locked environment refuses a second command" \
+  "$(run remove-env live | grep -c '^error: live is busy with another command$')"
+rm -rf "$ROOT/Environments/.removing-live-$DEAD_PID" "$ROOT/Environments/.live.app.lock"
+# Killed between renaming the original away and making its link: no
+# <id>.app, so the original is the only copy listed, and is put back.
+run new-env 'Crashed Game' >/dev/null
+mv "$ROOT/Environments/crashed-game.app" "$ROOT/Environments/.crashed-game.app.original-$DEAD_PID"
+run new-env 'Sweeper One' >/dev/null
+check_true "an original whose link was never made is put back" \
+  "$(run environments | grep -c '^crashed-game|Crashed Game|stopped|')"
+# Beside a folder of that id it may be the only copy of another game: kept.
+mkdir -p "$ROOT/Environments/.crashed-game.app.original-$DEAD_PID/Contents" \
+  "$ROOT/Environments/.crashed-game.app.ready-$DEAD_PID/Contents"
+run new-env 'Sweeper Two' >/dev/null
+check "an original or ready copy beside a folder of that id is left alone" "2" \
+  "$(ls -A "$ROOT/Environments" | grep -c 'crashed-game.app.[or]')"
+run remove-env crashed-game >/dev/null
+run new-env 'Sweeper Two B' >/dev/null
+check "removing the game takes them too, so none comes back" "0" \
+  "$(ls -A "$ROOT/Environments" | grep -c crashed-game)"
+# Once the link is made the move was done: the original goes.
+run new-env 'Linked Game' >/dev/null
+run_env linked-game move-env "$ROOT/other" >/dev/null
+mkdir -p "$ROOT/Environments/.linked-game.app.original-$DEAD_PID/Contents"
+run new-env 'Sweeper Two C' >/dev/null
+check "an original beside the link is deleted" "0" "$(ls -A "$ROOT/Environments" | grep -c 'linked-game.app.original')"
+check_true "and the game stays where it went" "$(run environments | grep -c '^linked-game|Linked Game|stopped|')"
+# Killed between renaming the original away and making the link, and the
+# pid then taken by another process: adding the game again puts it back
+# rather than making a new one, and the copy that move made goes.
+sleep 60 & REUSED_PID=$!
+run new-env 'Reused Game' >/dev/null
+printf 'mine\n' > "$ROOT/Environments/reused-game.app/Contents/saved-game"
+cp -R "$ROOT/Environments/reused-game.app" "$ROOT/other/reused-game.app"
+mv "$ROOT/Environments/reused-game.app" "$ROOT/Environments/.reused-game.app.original-$REUSED_PID"
+printf '%s %s\n' "$REUSED_PID" "$ROOT/other/reused-game.app" >> "$ROOT/Environments/.leftovers"
+check_true "adding a game whose move was cut short says it is there" \
+  "$(run new-env 'Reused Game' | grep -c 'refusing to overwrite')"
+check "and puts the original back, though its pid runs" "mine" \
+  "$(cat "$ROOT/Environments/reused-game.app/Contents/saved-game" 2>/dev/null)"
+check "the copy that move made goes" "0" "$([[ -e "$ROOT/other/reused-game.app" ]] && echo 1 || echo 0)"
+check "and its line" "0" "$(cat "$ROOT/Environments/.leftovers" 2>/dev/null | grep -c reused-game)"
+kill "$REUSED_PID"; wait "$REUSED_PID" 2>/dev/null
+# A removal cut short was being deleted, and is not put back.
+mkdir -p "$ROOT/Environments/.removing-gone-$DEAD_PID/Contents"
+run new-env 'Sweeper Three' >/dev/null
+check "a removal cut short is not put back" "0" "$(ls -A "$ROOT/Environments" | grep -c gone)"
+# One left outside Environments, on a disk that comes and goes, is recorded.
+mkdir -p "$ROOT/away/.removing-gone-$DEAD_PID/Contents"
+printf '%s\n' "$ROOT/away/.removing-gone-$DEAD_PID" >> "$ROOT/Environments/.leftovers"
+mv "$ROOT/away" "$ROOT/away-unplugged"
+run new-env 'Sweeper Four' >/dev/null
+check "a recorded leftover on a disk not connected is kept in mind" "1" \
+  "$(grep -c 'away/.removing-gone-' "$ROOT/Environments/.leftovers")"
+mv "$ROOT/away-unplugged" "$ROOT/away"
+run new-env 'Sweeper Five' >/dev/null
+check "and swept once it is" "0" "$(ls -A "$ROOT/away" | grep -c .)"
+check "then forgotten" "0" "$([[ -e "$ROOT/Environments/.leftovers" ]] && echo 1 || echo 0)"
+# A line is kept while its environment is locked, though its path is not
+# made yet.
+printf '%s %s\n' "$DEAD_PID" "$ROOT/other/.not-yet.app.moving-$DEAD_PID" >> "$ROOT/Environments/.leftovers"
+printf '%s\n' "$$" > "$ROOT/Environments/.not-yet.app.lock"
+printf '%s\n' "$DEAD_PID" > "$ROOT/Environments/.leftovers.lock"
+run new-env 'Sweeper Six' >/dev/null
+check "a running command's line is kept" "1" "$(grep -c "not-yet" "$ROOT/Environments/.leftovers")"
+check "past a lock its process left" "0" "$([[ -e "$ROOT/Environments/.leftovers.lock" ]] && echo 1 || echo 0)"
+check "and the command's own lock goes with it" "0" "$(ls -A "$ROOT/Environments" | grep -c 'sweeper-six.app.lock')"
+rm "$ROOT/Environments/.leftovers" "$ROOT/Environments/.not-yet.app.lock"
+# Killed moving home, once its copy was ready and the link gone: the copy is
+# put in place, and the old one on the other disk, recorded, goes.
+run new-env 'Home Game' >/dev/null
+run_env home-game move-env "$ROOT/other" >/dev/null
+cp -R "$ROOT/other/home-game.app" "$ROOT/Environments/.home-game.app.ready-$DEAD_PID"
+rm "$ROOT/Environments/home-game.app"
+printf '%s %s\n' "$DEAD_PID" "$ROOT/other/home-game.app" >> "$ROOT/Environments/.leftovers"
+run new-env 'Sweeper Seven' >/dev/null
+check_true "a copy ready to go home is put in place" \
+  "$([[ -d "$ROOT/Environments/home-game.app" && ! -L "$ROOT/Environments/home-game.app" ]] &&
+     run environments | grep -c '^home-game|Home Game|stopped|')"
+check "and the old one goes" "0" "$([[ -e "$ROOT/other/home-game.app" ]] && echo 1 || echo 0)"
+# Killed the same way moving home on one disk: the folder itself was renamed
+# ready, so the link points at nothing on a disk that is there.
+run_env home-game move-env "$ROOT/other" >/dev/null
+mv "$ROOT/other/home-game.app" "$ROOT/Environments/.home-game.app.ready-$DEAD_PID"
+run new-env 'Sweeper Eight' >/dev/null
+check_true "a folder renamed ready on one disk is put in place too" \
+  "$([[ -f "$ROOT/Environments/home-game.app/Contents/Info.plist" && ! -L "$ROOT/Environments/home-game.app" ]] && echo 1)"
+# Killed before the link went: the link still works, so the copy goes.
+run_env home-game move-env "$ROOT/other" >/dev/null
+cp -R "$ROOT/other/home-game.app" "$ROOT/Environments/.home-game.app.ready-$DEAD_PID"
+printf '%s %s\n' "$DEAD_PID" "$ROOT/other/home-game.app" >> "$ROOT/Environments/.leftovers"
+run new-env 'Sweeper Nine' >/dev/null
+check "a ready copy is dropped while its link works" "0" "$(ls -A "$ROOT/Environments" | grep -c 'home-game.app.ready')"
+check_true "and the copy linked to is kept" "$([[ -f "$ROOT/other/home-game.app/Contents/Info.plist" ]] && echo 1)"
+check "its line forgotten" "0" "$(cat "$ROOT/Environments/.leftovers" 2>/dev/null | grep -c home-game)"
+# Killed the same way with its disk unplugged since: the ready copy is kept,
+# and goes with the game when it is removed, so no sweep brings it back.
+cp -R "$ROOT/other/home-game.app" "$ROOT/Environments/.home-game.app.ready-$DEAD_PID"
+mv "$ROOT/other" "$ROOT/other-unplugged"
+run new-env 'Sweeper Nine B' >/dev/null
+check_true "a ready copy is kept while its link's disk is not connected" \
+  "$([[ -d "$ROOT/Environments/.home-game.app.ready-$DEAD_PID" ]] && run environments | grep -c '^home-game|Home Game|offline|')"
+run remove-env home-game >/dev/null
+run new-env 'Sweeper Nine C' >/dev/null
+check "removing it offline does not bring it back" "0" "$(ls -A "$ROOT/Environments" | grep -c home-game)"
+mv "$ROOT/other-unplugged" "$ROOT/other"
+rm -rf "$ROOT/other/home-game.app"
+# Killed moving out, between renaming the original away and the link: the
+# original is put back, and the finished copy, recorded, goes.
+run new-env 'Out Game' >/dev/null
+mkdir -p "$ROOT/out"
+cp -R "$ROOT/Environments/out-game.app" "$ROOT/out/out-game.app"
+mv "$ROOT/Environments/out-game.app" "$ROOT/Environments/.out-game.app.original-$DEAD_PID"
+printf '%s %s\n' "$DEAD_PID" "$ROOT/out/out-game.app" >> "$ROOT/Environments/.leftovers"
+run new-env 'Sweeper Ten' >/dev/null
+check "a copy stranded by a move put back goes" "0" "$([[ -e "$ROOT/out/out-game.app" ]] && echo 1 || echo 0)"
+check_true "so moving there again works" "$(run_env out-game move-env "$ROOT/out" | grep -c 'Moved to')"
+printf '%s %s\n' "$DEAD_PID" "$(cd "$ROOT/out" && pwd -P)/out-game.app" >> "$ROOT/Environments/.leftovers"
+run new-env 'Sweeper Eleven' >/dev/null
+check_true "a recorded copy the link points at stays" "$([[ -f "$ROOT/out/out-game.app/Contents/Info.plist" ]] && echo 1)"
+# Moved before its name was kept beside the link, as an older version did.
+run_env swept-game move-env "$ROOT/other" >/dev/null
+rm "$ROOT/Environments/.swept-game.name"
+run environments >/dev/null
+check "a moved game without its name kept gets it when listed" "Swept Game" \
+  "$(cat "$ROOT/Environments/.swept-game.name" 2>/dev/null)"
+touch -t 202001010000 "$ROOT/Environments/.swept-game.name"
+run environments >/dev/null
+check "and it is not rewritten while unchanged" "202001010000" \
+  "$(stat -f %Sm -t %Y%m%d%H%M "$ROOT/Environments/.swept-game.name")"
+# One command at a time per environment, and what a crash among a move's
+# renames leaves. The folder far stands for another disk; a gate stands in
+# for ln, mv or ditto, and pauses, fails or kills the command at a chosen
+# call.
+GATES="$ROOT/gates"
+mkdir -p "$GATES" "$ROOT/far" "$ROOT/near" "$ROOT/near-two"
+printf '#!/bin/sh\nif [ "$1 $2" = "-f %%d" ]; then case "$3" in */far|*/far/*) echo 999; exit ;; esac; fi\nexec /usr/bin/stat "$@"\n' \
+  > "$GATES/stat"
+cat > "$GATES/gate" <<'SH'
+#!/bin/bash
+tool=${0##*/}
+case "$tool" in ditto) real=/usr/bin/ditto ;; *) real=/bin/$tool ;; esac
+wait_to_go() { : > "$GATE_PAUSED"; while [[ ! -e "$GATE_GO" ]]; do sleep 0.1; done; }
+if [[ " $GATE_TOOLS " == *" $tool "* && "$*" == *"$GATE_MATCH"* ]]; then
+  case "$GATE_DO" in
+    kill) kill -9 $PPID; exit 1 ;;
+    fail) echo "$tool: refused" >&2; exit 1 ;;
+    cut) /bin/rm "${@: -1}"; kill -9 $PPID; exit 1 ;;
+    pause) wait_to_go ;;
+  esac
+  "$real" "$@" || exit
+  case "$GATE_DO" in
+    kill-after) kill -9 $PPID ;;
+    pause-after) wait_to_go ;;
+  esac
+  exit 0
+fi
+exec "$real" "$@"
+SH
+chmod +x "$GATES/stat" "$GATES/gate"
+for tool in ln mv ditto; do ln -sf gate "$GATES/$tool"; done
+# gated TOOLS MATCH ACTION ENVIRONMENT COMMAND...
+gated() {
+  local tools="$1" match="$2" action="$3" environment="$4"
+  shift 4
+  GATE_TOOLS="$tools" GATE_MATCH="$match" GATE_DO="$action" \
+    GATE_PAUSED="$ROOT/gate.paused" GATE_GO="$ROOT/gate.go" PATH="$GATES:$PATH" \
+    run_env "$environment" "$@"
+}
+wait_for_gate() {
+  for _ in {1..300}; do [[ -e "$ROOT/gate.paused" ]] && return; sleep 0.1; done
+}
+listed() { run environments | grep -c "^$1|"; }
+FAR=$(cd "$ROOT/far" && pwd -P)
+NEAR=$(cd "$ROOT/near" && pwd -P)
+rm -f "$ROOT/gate.paused" "$ROOT/gate.go"
+# Another command's sweep, between the mover renaming the original away and
+# making its link, leaves that original alone.
+run new-env 'Busy Game' >/dev/null
+gated ln "Environments/busy-game.app" pause busy-game move-env "$ROOT/far" > "$ROOT/busy.out" &
+MOVER=$!
+wait_for_gate
+run new-env 'Busy Sweeper' >/dev/null
+check "a sweep leaves a running move's original alone" "1" \
+  "$(ls -A "$ROOT/Environments" | grep -c '^\.busy-game\.app\.original-')"
+check_true "a second command on that game is refused" \
+  "$(run remove-env busy-game | grep -c '^error: busy-game is busy with another command$')"
+touch "$ROOT/gate.go"
+wait "$MOVER"
+rm -f "$ROOT/gate.paused" "$ROOT/gate.go"
+check_true "and the move finishes as it should" "$(tail -1 "$ROOT/busy.out" | grep -c "^Moved to $FAR/busy-game.app.$")"
+check "linked to its new copy, with nothing inside it" "$FAR/busy-game.app:0" \
+  "$(readlink "$ROOT/Environments/busy-game.app"):$(ls "$FAR/busy-game.app" | grep -c busy)"
+# Removing a game while it is being copied elsewhere: refused, so it cannot
+# come back from the copy.
+run new-env 'Copied Game' >/dev/null
+gated ditto "copied-game.app.moving-" pause-after copied-game move-env "$ROOT/far" > "$ROOT/busy.out" &
+MOVER=$!
+wait_for_gate
+check_true "removing a game being copied is refused" \
+  "$(run remove-env copied-game | grep -c 'copied-game is busy with another command')"
+touch "$ROOT/gate.go"
+wait "$MOVER"
+rm -f "$ROOT/gate.paused" "$ROOT/gate.go"
+check_true "and the move goes on" "$(run environments | grep -c '^copied-game|Copied Game|stopped|')"
+check "no lock outlives its command" "0" "$(ls -A "$ROOT/Environments" | grep -c '\.lock$')"
+# Killed moving out on one disk, between the rename and the link: the next
+# sweep links the folder again, and a lock its process left does not block.
+run new-env 'Renamed Game' >/dev/null
+gated ln "Environments/renamed-game.app" kill renamed-game move-env "$ROOT/near" >/dev/null
+check "a move killed between rename and link leaves it unlisted" "0" "$(listed renamed-game)"
+run new-env 'Renamed Sweeper' >/dev/null
+check "until the next sweep links it again" "$NEAR/renamed-game.app" "$(readlink "$ROOT/Environments/renamed-game.app")"
+check_true "by name" "$(run environments | grep -c '^renamed-game|Renamed Game|stopped|')"
+# The same between two folders elsewhere on one disk: the link pointed at
+# nothing, on a disk that is there.
+gated ln "Environments/renamed-game.app" kill renamed-game move-env "$ROOT/near-two" >/dev/null
+check_true "between two folders the link points at nothing" \
+  "$([[ ! -e "$ROOT/Environments/renamed-game.app" ]] && echo 1)"
+run new-env 'Renamed Sweeper Two' >/dev/null
+check "and is pointed at the folder again" "$(cd "$ROOT/near-two" && pwd -P)/renamed-game.app" \
+  "$(readlink "$ROOT/Environments/renamed-game.app")"
+# Killed from one disk to another as the old link was removed, before the
+# new one was made: the new copy is linked, the old one goes, the name stays.
+gated ln "Environments/renamed-game.app" cut renamed-game move-env "$ROOT/far" >/dev/null
+check "a move killed while repointing the link leaves none" "0" \
+  "$([[ -e "$ROOT/Environments/renamed-game.app" || -L "$ROOT/Environments/renamed-game.app" ]] && echo 1 || echo 0)"
+run new-env 'Renamed Sweeper Three' >/dev/null
+check "the next sweep links the new copy" "$FAR/renamed-game.app" "$(readlink "$ROOT/Environments/renamed-game.app")"
+check_true "under its name" "$(run environments | grep -c '^renamed-game|Renamed Game|stopped|')"
+check "and the old copy goes" "0" "$([[ -e "$ROOT/near-two/renamed-game.app" ]] && echo 1 || echo 0)"
+# Killed removing a moved game, once its folder was renamed for removal: it
+# is not listed as on a disk that is not connected.
+gated mv ".removing-renamed-game-" kill-after renamed-game remove-env renamed-game >/dev/null
+check "a removal killed partway does not list the game" "0" "$(listed renamed-game)"
+run new-env 'Removal Sweeper' >/dev/null
+check "and its files go with the next sweep" "0" "$(ls -A "$FAR" | grep -c renamed-game)"
+# Moving home, the link gone and neither the copy nor the link put in its
+# place: nothing is deleted, and the next sweep puts the copy home.
+run new-env 'Home Two' --in "$ROOT/far" >/dev/null
+HOME_TWO_OUT=$(gated "ln mv" "Environments/home-two.app" fail home-two move-env "$ROOT/Environments")
+check "a move home failing once the link is gone says so, last" \
+  "error: moving failed partway; the next command puts home-two back" "$(tail -1 <<<"$HOME_TWO_OUT")"
+check "keeping the copy ready" "1" "$(ls -A "$ROOT/Environments" | grep -c '^\.home-two\.app\.ready-')"
+run new-env 'Home Sweeper' >/dev/null
+check_true "the next sweep puts it home" \
+  "$([[ -d "$ROOT/Environments/home-two.app" && ! -L "$ROOT/Environments/home-two.app" ]] && run environments | grep -c '^home-two|Home Two|stopped|')"
+check "and the old copy goes" "0" "$(ls -A "$FAR" | grep -c home-two)"
+# A staging folder of an earlier move whose pid now runs is swept all the
+# same: its pid could be the mover's own.
+mkdir -p "$FAR/.home-two.app.moving-$$/Contents"
+PATH="$GATES:$PATH" run_env home-two move-env "$ROOT/far" >/dev/null
+check "an earlier staging folder with a running pid is swept" "0" "$(ls -A "$FAR" | grep -c moving)"
+# A removed game stays removed, though a copy of it is recorded on a disk
+# not connected.
+mkdir -p "$ROOT/gone-disk/home-two.app/Contents"
+printf '%s %s\n' "$DEAD_PID" "$ROOT/gone-disk/home-two.app" >> "$ROOT/Environments/.leftovers"
+mv "$ROOT/gone-disk" "$ROOT/gone-disk-unplugged"
+run remove-env home-two >/dev/null
+mv "$ROOT/gone-disk-unplugged" "$ROOT/gone-disk"
+run new-env 'Removed Sweeper' >/dev/null
+check "a removed game is not linked again from a recorded copy" "0" "$(listed home-two)"
+rm -rf "$ROOT/gone-disk"
+# An environment whose making fails partway goes, so the name can be tried
+# again; one that was there before is never touched.
+CREATE_STUBS="$ROOT/create-stubs"
+mkdir -p "$CREATE_STUBS"
+printf '#!/bin/sh\nexit 1\n' > "$CREATE_STUBS/cp"
+printf '#!/bin/sh\nmkdir -p "$2/Contents"\nexit 1\n' > "$CREATE_STUBS/ditto"
+chmod +x "$CREATE_STUBS/cp" "$CREATE_STUBS/ditto"
+check_true "making an environment can fail partway" \
+  "$(PATH="$CREATE_STUBS:$PATH" run new-env 'Broken Game' >/dev/null || echo 1)"
+check "and leaves nothing" "0" "$([[ -e "$ROOT/Environments/broken-game.app" ]] && echo 1 || echo 0)"
+check "so trying again works" "broken-game" "$(run new-env 'Broken Game' | tail -1)"
+check_true "creating over an existing one is refused" "$(run create | grep -c 'refusing to overwrite')"
+check_true "and leaves it" "$([[ -f "$ROOT/Environments/steam.app/Contents/Info.plist" ]] && echo 1)"
+
+printf 'moving to another disk\n'
+# Real volumes: a disk image of each kind, attached for this section only.
+new_fixture
+attach_volume() {
+  local format="$1" image="$ROOT/$2.dmg" mountpoint="$ROOT/$2"
+  hdiutil create -size "$3" -fs "$format" -volname "$2" -quiet "$image" 2>/dev/null &&
+    mkdir -p "$mountpoint" &&
+    hdiutil attach "$image" -nobrowse -mountpoint "$mountpoint" -quiet 2>/dev/null || return 1
+  VOLUMES+=("$mountpoint")
+}
+if attach_volume APFS GBApple 200m && attach_volume ExFAT GBEXFAT 20m; then
+  APPLE="$ROOT/GBApple"
+  STUBS="$ROOT/stubs"
+  mkdir -p "$STUBS"
+  # A copier that copies, then stays running, so a cancel finds it mid-copy.
+  printf '#!/bin/sh\n/usr/bin/ditto "$@" || exit\nprintf "%%s\\n" "$$" > "$GAMEBEYOND_TEST_COPIER_PID"\nexec /bin/sleep 60\n' \
+    > "$STUBS/ditto"
+  printf '#!/bin/sh\ncase "$*" in *"$GAMEBEYOND_TEST_FAIL_MV"*) echo "mv: refused" >&2; exit 1 ;; esac\nexec /bin/mv "$@"\n' \
+    > "$STUBS/mv"
+  chmod +x "$STUBS/ditto" "$STUBS/mv"
+  staging_left() { find "$APPLE" -maxdepth 1 -name '.*.moving-*' | grep -c .; }
+  copier_running() { kill -0 "$(cat "$ROOT/copier.pid" 2>/dev/null || echo 0)" 2>/dev/null && echo 1 || echo 0; }
+  wait_for_copier() {
+    for _ in {1..100}; do [[ -s "$ROOT/copier.pid" ]] && return; sleep 0.1; done
+  }
+  still_home() { [[ -d "$ROOT/Environments/steam.app" && ! -L "$ROOT/Environments/steam.app" &&
+                   -f "$ROOT/Environments/steam.app/Contents/Info.plist" ]] && echo 1 || echo 0; }
+
+  rm -f "$ROOT/copier.pid"
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" PATH="$STUBS:$PATH" \
+    GAMEBEYOND_TEST_COPIER_PID="$ROOT/copier.pid" \
+    "$FIXTURE_REPO/bin/gamebeyond" move-env "$APPLE" > "$ROOT/cancel.out" 2>&1 &
+  MOVER=$!
+  wait_for_copier
+  kill -TERM "$MOVER"
+  wait "$MOVER"
+  check "cancelling a copy stops the copier" "0" "$(copier_running)"
+  check "and removes the half-made copy" "0" "$(staging_left)"
+  check_true "and says so" "$(tail -1 "$ROOT/cancel.out" | grep -c 'cancelled; steam is unchanged')"
+  check "the environment is where it was" "1" "$(still_home)"
+  # The app no longer reading: the next progress line cannot be written.
+  rm -f "$ROOT/copier.pid"
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" PATH="$STUBS:$PATH" \
+    GAMEBEYOND_TEST_COPIER_PID="$ROOT/copier.pid" \
+    "$FIXTURE_REPO/bin/gamebeyond" move-env "$APPLE" 2>/dev/null | head -1 >/dev/null
+  check "a closed output stops the copy too" "0" "$(copier_running)"
+  check "and leaves no half-made copy" "0" "$(staging_left)"
+  check "the environment is still where it was" "1" "$(still_home)"
+  # The rename after the copy failing must not lose anything.
+  MOVE_OUT=$(PATH="$STUBS:$PATH" GAMEBEYOND_TEST_FAIL_MV=.moving- run move-env "$APPLE")
+  check "a failed final rename says why, last" "error: moving failed; steam is unchanged" \
+    "$(tail -1 <<<"$MOVE_OUT")"
+  check "and leaves the environment where it was" "1" "$(still_home)"
+  check "with nothing on the disk" "0" "$(find "$APPLE" -maxdepth 1 -name '*steam*' | grep -c .)"
+  # A move that was killed outright leaves its staging folder for the next.
+  mkdir -p "$APPLE/.steam.app.moving-99999/Contents"
+  check_true "moves an environment to another disk" "$(run move-env "$APPLE" | grep -c 'Moved to')"
+  check_true "its files are there, with a link in its place" \
+    "$([[ -L "$ROOT/Environments/steam.app" && -f "$APPLE/steam.app/Contents/Info.plist" ]] && echo 1)"
+  check "an earlier move's leftover staging folder is gone" "0" "$(staging_left)"
+  check "and so is the original" "0" "$(find "$ROOT/Environments" -maxdepth 1 -name '.removing-*' | grep -c .)"
+  check_true "moves back from the disk" "$(run move-env "$ROOT/Environments" | grep -c 'Moved to')"
+  check "a plain folder again" "1" "$(still_home)"
+  check "nothing left on the disk" "0" "$(find "$APPLE" -maxdepth 1 -name '*steam*' | grep -c .)"
+  check_true "a new game can be made straight onto the disk" \
+    "$(run new-env 'Disk Game' --in "$APPLE" | tail -1 | grep -c '^disk-game$')"
+  check_true "kept there, by name" \
+    "$([[ -f "$APPLE/disk-game.app/Contents/Info.plist" ]] && run environments | grep -c '^disk-game|Disk Game|stopped|')"
+  check_true "an exFAT disk is refused" \
+    "$(run move-env "$ROOT/GBEXFAT" | grep -c 'formatted exfat')"
+  check_true "for a new game too" "$(run new-env 'Fat Game' --in "$ROOT/GBEXFAT" | grep -c 'formatted exfat')"
+  check "before anything is made" "0" "$([[ -e "$ROOT/Environments/fat-game.app" ]] && echo 1 || echo 0)"
+  check "the environment refused stays home" "1" "$(still_home)"
+  # A cancel while the original is deleted: the move is done by then and
+  # stays done, so it succeeds and says the old copy goes later.
+  python3 -c 'import os, sys; [open(os.path.join(sys.argv[1], f"f{n}"), "w").close() for n in range(10000)]' \
+    "$(mkdir -p "$ROOT/Environments/steam.app/Contents/Bulk" && echo "$ROOT/Environments/steam.app/Contents/Bulk")"
+  # The command given, cancelled once, as the app does, while it deletes the
+  # old copy.
+  cancel_late() {
+    GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
+      "$FIXTURE_REPO/bin/gamebeyond" "$@" > "$ROOT/late.out" 2>&1 &
+    MOVER=$!
+    for _ in {1..1200}; do
+      grep -q '^Removing the old copy...$' "$ROOT/late.out" 2>/dev/null && break
+      sleep 0.05
+    done
+    kill -TERM "$MOVER" 2>/dev/null
+    wait "$MOVER"
+  }
+  cancel_late move-env "$APPLE"
+  check "a cancel while the original is deleted still succeeds" "0" "$?"
+  check_true "says it is removing the old copy" "$(grep -c '^Removing the old copy...$' "$ROOT/late.out")"
+  check_true "and that the move is done, last" "$(tail -1 "$ROOT/late.out" | grep -c '^Moved to .*steam.app; the old copy will be cleared later.$')"
+  check_true "the environment is moved all the same" \
+    "$([[ -L "$ROOT/Environments/steam.app" && -f "$APPLE/steam.app/Contents/Info.plist" ]] && echo 1)"
+  # Partly deleted, it must never pass for a complete original to put back.
+  check "what is left is named for removal" "0:1" \
+    "$(find "$ROOT/Environments" -maxdepth 1 -name '.steam.app.original-*' | grep -c .):$(find "$ROOT/Environments" -maxdepth 1 -name '.removing-steam-*' | grep -c .)"
+  # A new game cancelled the same way carries on, and is kept.
+  python3 -c 'import os, sys; [open(os.path.join(sys.argv[1], f"f{n}"), "w").close() for n in range(10000)]' \
+    "$(mkdir -p "$ROOT/Environments/.base.app/Contents/Bulk" && echo "$ROOT/Environments/.base.app/Contents/Bulk")"
+  cancel_late new-env 'Late Game' --in "$APPLE"
+  check "a new game cancelled while its old copy is deleted succeeds" "0" "$?"
+  check "and prints its id, last" "late-game" "$(tail -1 "$ROOT/late.out")"
+  check_true "having said the old copy goes later" "$(grep -c 'the old copy will be cleared later' "$ROOT/late.out")"
+  check_true "kept on the disk, with its link" \
+    "$([[ -L "$ROOT/Environments/late-game.app" && -f "$APPLE/late-game.app/Contents/Info.plist" ]] && echo 1)"
+  check "with no original left to put back" "0" \
+    "$(find "$ROOT/Environments" -maxdepth 1 -name '.late-game.app.original-*' | grep -c .)"
+  rm -rf "$ROOT/Environments/.base.app/Contents/Bulk"
+  # Back again: the old copy is on the disk now, which nothing links to.
+  cancel_late move-env "$ROOT/Environments"
+  check "moving back, cancelled the same way, succeeds too" "0" "$?"
+  check_true "and is home" "$(still_home)"
+  check_true "leaving the old copy on the disk" \
+    "$(find "$APPLE" -maxdepth 1 -name '.removing-steam-*' | grep -c .)"
+  run new-env 'Sweeper' >/dev/null
+  check "which the next sweep clears, with the earlier one" "0" \
+    "$(find "$ROOT/Environments" "$APPLE" -maxdepth 1 -name '.removing-*' -o -maxdepth 1 -name '.*.original-*' | grep -c .)"
+  # A launcher cancelled the same way stays placed, and is not installed.
+  mkdir -p "$ROOT/Environments/artifacts"
+  printf 'MZ\n' > "$ROOT/Environments/artifacts/SteamSetup.exe"
+  cancel_late install-client steam --in "$APPLE"
+  check "a launcher cancelled while its old copy is deleted stops" "1" "$?"
+  check_true "saying so, last" "$(tail -1 "$ROOT/late.out" | grep -c '^error: installing Steam was cancelled')"
+  check "before its installer runs" "0" "$(grep -c '^Running the\|^Downloading' "$ROOT/late.out")"
+  check_true "kept on the disk, with its link" \
+    "$([[ -L "$ROOT/Environments/steam.app" && -f "$APPLE/steam.app/Contents/Info.plist" ]] && echo 1)"
+  # Killed from one disk to another once the link points at the new copy:
+  # the old one, recorded before, goes with the next sweep.
+  LINK_STUBS="$ROOT/link-stubs"
+  mkdir -p "$LINK_STUBS"
+  printf '#!/bin/sh\n/bin/ln "$@" || exit\ncase "$*" in *"/Environments/hop-game.app") kill -9 $PPID ;; esac\n' \
+    > "$LINK_STUBS/ln"
+  chmod +x "$LINK_STUBS/ln"
+  mkdir -p "$ROOT/hop"
+  run new-env 'Hop Game' --in "$ROOT/hop" >/dev/null
+  PATH="$LINK_STUBS:$PATH" run_env hop-game move-env "$APPLE" >/dev/null 2>&1
+  check "a move killed once the link points at the new copy" "$(cd "$APPLE" && pwd -P)/hop-game.app" \
+    "$(readlink "$ROOT/Environments/hop-game.app")"
+  check_true "leaves the old copy recorded" "$(grep -c "/hop/hop-game.app$" "$ROOT/Environments/.leftovers")"
+  run new-env 'Hop Sweeper' >/dev/null
+  check "which the next sweep deletes" "0" "$([[ -e "$ROOT/hop/hop-game.app" ]] && echo 1 || echo 0)"
+  check_true "keeping the new one" "$(run environments | grep -c '^hop-game|Hop Game|stopped|')"
+else
+  printf '  skipped: hdiutil could not make a disk image here\n'
+fi
+
+printf 'desktop\n'
+# A launcher keeps a fixed Windows desktop for its login and browser windows;
+# a game of your own gets none, so it goes full screen at the Mac's resolution.
+new_fixture
+run_env mygame new-env 'My Game' >/dev/null
+check "a game of your own starts with no Windows desktop" "off" \
+  "$(run_env my-game status | awk '/^desktop/ {print $2}')"
+check "a launcher starts with the fixed desktop" "1280x800" \
+  "$(run status | awk '/^desktop/ {print $2}')"
+check "a game of your own starts on DXVK for Direct3D 9-11" '{"d3d10": "dxvk", "d3d11": "dxvk", "d3d9": "dxvk"}' \
+  "$(run_env my-game status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"], sort_keys=True))')"
+# Steam's browser helper draws through D3D11/DXGI and stops responding under
+# DXVK, so a launcher keeps WineD3D.
+check "a launcher stays on WineD3D" "{}" \
+  "$(run status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"]))')"
+desktop_for() {
+  GAMEBEYOND_SCREEN="$1" bash -c 'source "$2"; default_desktop' _ "$1" "$FIXTURE_REPO/bin/gamebeyond"
+}
+check "fits 16:10 under a 16-inch MacBook's usable area" "1560x975" "$(desktop_for 1728x1003)"
+check "is limited by width on a narrow screen" "1280x800" "$(desktop_for 1280x2000)"
+check "falls back when the screen cannot be read" "1280x800" "$(desktop_for garbage)"
+new_fixture
+check "reports the configured size" "1280x800" "$(run status | awk '/^desktop/ {print $2}')"
+run desktop 1920x1200 >/dev/null
+check "sets a new size" "1920x1200" "$(run status | awk '/^desktop/ {print $2}')"
+check "keeps explorer as the program" "/windows/explorer.exe" "$(plist_value 'Program Name and Path')"
+check_true "keeps Steam's arguments" "$(plist_value 'Program Flags' | grep -c -- '-no-cef-sandbox')"
+run desktop off >/dev/null
+check "off reports off" "off" "$(run status | awk '/^desktop/ {print $2}')"
+check_true "off runs Steam directly" \
+  "$(plist_value 'Program Name and Path' | grep -ci 'Steam/Steam.exe')"
+check_true "off keeps Steam's arguments" "$(plist_value 'Program Flags' | grep -c -- '-no-cef-sandbox')"
+run desktop 1600x1000 >/dev/null
+check "a size restores the desktop" "/windows/explorer.exe" "$(plist_value 'Program Name and Path')"
+check_true "rejects a non-size" "$(run desktop nonsense | grep -c 'error:')"
+check_true "rejects an implausible size" "$(run desktop 9x9 | grep -c 'error:')"
+check "a rejected size changes nothing" "1600x1000" "$(run status | awk '/^desktop/ {print $2}')"
+
+printf 'windows version\n'
+new_fixture
+check "defaults to Windows 10" "win10" "$(status_field windows)"
+run windows win7 >/dev/null
+check "reports the version it was set to" "win7" "$(status_field windows)"
+# Setting it twice must not leave two Version entries behind.
+run windows winxp >/dev/null
+check "replaces rather than appends" "1" \
+  "$(grep -c '"Version"=' "$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/user.reg")"
+check_true "rejects a version Wine does not know" \
+  "$(run windows win95 | grep -c 'error:')"
+
+printf 'd3dmetal\n'
+new_fixture
+D3DM_SOURCE="$ROOT/D3DMetal/4.0-test"
+ENGINE_LIB="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/lib"
+# An updated Steam, which is when D3DMetal applies.
+STEAM_DIR="$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam"
+mkdir -p "$STEAM_DIR/bin/cef"
+mkdir -p "$D3DM_SOURCE/external" "$D3DM_SOURCE/wine/x86_64-windows"
+printf 'apple\n' > "$D3DM_SOURCE/external/libd3dshared.dylib"
+mkdir -p "$ROOT/D3DMetal/3.0/wine" && printf 'old\n' > "$ROOT/D3DMetal/3.0/external.txt"
+BEFORE=$(cd "$ENGINE_LIB" && find . -type f | sort | xargs shasum)
+# What launch exports, from the runtime's own function rather than a process.
+launch_env() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=steam bash -c \
+    'source "$1"; prepare_gamebeyond_environment; env' _ "$FIXTURE_REPO/bin/gamebeyond"
+}
+check "is off for a new environment" "off" "$(status_field d3dmetal)"
+check "reports the copy that on would use" "4.0-test" "$(status_field d3dmetalAvailable)"
+check "launch leaves Wine's own modules alone while off" "0" \
+  "$(launch_env | grep -c '^GAMEBEYOND_DLLPATH_FIRST=')"
+check_true "refuses without a D3DMetal of the user's" \
+  "$(mv "$ROOT/D3DMetal" "$ROOT/D3DMetal.hidden"; run d3dmetal on | grep -c 'error:';
+     mv "$ROOT/D3DMetal.hidden" "$ROOT/D3DMetal")"
+run d3dmetal on >/dev/null
+# 3.0 has no libd3dshared, so it is not a usable copy whatever its version.
+check "takes the newest usable copy" "4.0-test" "$(status_field d3dmetal)"
+check "searches it ahead of the engine" "$D3DM_SOURCE/wine" \
+  "$(launch_env | sed -n 's/^GAMEBEYOND_DLLPATH_FIRST=//p')"
+check "loads Apple's libd3dshared" "$D3DM_SOURCE/external/libd3dshared.dylib" \
+  "$(launch_env | sed -n 's/^CX_APPLEGPTK_LIBD3DSHARED_PATH=//p')"
+check "selects the D3DMetal backend" "d3dmetal" \
+  "$(launch_env | sed -n 's/^CX_ACTIVE_GRAPHICS_BACKEND=//p')"
+check "excludes no program outside Rockstar" "0" \
+  "$(launch_env | grep -c '^GAMEBEYOND_DLLPATH_FIRST_EXCLUDE=')"
+check "never writes into the engine" "$BEFORE" \
+  "$(cd "$ENGINE_LIB" && find . -type f | sort | xargs shasum)"
+# Steam's first-run updater hangs under D3DMetal; it has no bin/cef until then.
+rm -rf "$STEAM_DIR/bin/cef"
+check "is skipped until Steam has updated once" "0" \
+  "$(launch_env | grep -c '^CX_ACTIVE_GRAPHICS_BACKEND=')"
+mkdir -p "$STEAM_DIR/bin/cef"
+check "and used once it has" "d3dmetal" \
+  "$(launch_env | sed -n 's/^CX_ACTIVE_GRAPHICS_BACKEND=//p')"
+# DLSS: Apple ships the piece as nvngx-on-metalfx; games load nvngx.
+SYSTEM_REG="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/system.reg"
+check "DLSS is off for a new environment" "off" "$(status_field dlss)"
+check "and not on offer from a copy without the piece" "False" "$(status_field dlssAvailable)"
+check_true "which refuses to turn it on" "$(run dlss on | grep -c 'error:')"
+mkdir -p "$D3DM_SOURCE/wine/x86_64-unix"
+: > "$D3DM_SOURCE/wine/x86_64-windows/nvngx-on-metalfx.dll"
+: > "$D3DM_SOURCE/wine/x86_64-unix/nvngx-on-metalfx.so"
+check "is on offer once the copy has it" "True" "$(status_field dlssAvailable)"
+check "launch leaves MetalFX alone while off" "0" "$(launch_env | grep -c '^D3DM_ENABLE_METALFX=')"
+printf '\n[Software\\\\Nvidia Corporation\\\\Global\\\\NGXCore] 1\n#time=1\n' >> "$SYSTEM_REG"
+run dlss on >/dev/null
+check "turns on" "on" "$(status_field dlss)"
+check "tells games where nvngx is, in the key already there" "1" \
+  "$(grep -ic 'NGXCore\]' "$SYSTEM_REG")"
+check_true "as a registry path" "$(grep -c '^"FullPath"="C:\\\\windows\\\\system32"$' "$SYSTEM_REG")"
+check "launch turns MetalFX on" "1" "$(launch_env | sed -n 's/^D3DM_ENABLE_METALFX=//p')"
+check_true "under the name games load" \
+  "$([[ -e "$D3DM_SOURCE/wine/x86_64-windows/nvngx.dll" && -e "$D3DM_SOURCE/wine/x86_64-unix/nvngx.so" ]] && echo 1)"
+run dlss off >/dev/null
+check "turns off" "off" "$(status_field dlss)"
+check "launch no longer turns MetalFX on" "0" "$(launch_env | grep -c '^D3DM_ENABLE_METALFX=')"
+check_true "rejects anything but on or off" "$(run dlss maybe | grep -c 'error:')"
+mv "$D3DM_SOURCE" "$D3DM_SOURCE.gone"
+check_true "launch refuses a copy that has gone missing" \
+  "$(launch_env 2>&1 | grep -c 'error:')"
+mv "$D3DM_SOURCE.gone" "$D3DM_SOURCE"
+run d3dmetal off >/dev/null
+check "turns off" "off" "$(status_field d3dmetal)"
+check "launch no longer selects it" "0" "$(launch_env | grep -c '^CX_ACTIVE_GRAPHICS_BACKEND=')"
+check_true "rejects anything but on or off" "$(run d3dmetal maybe | grep -c 'error:')"
+
+printf 'launch options\n'
+new_fixture
+check "a game has none by default" "" "$(run launch-options 620 --show)"
+run launch-options 620 -vulkan -novid >/dev/null
+check "keeps what was set" "-vulkan -novid" "$(run launch-options 620 --show)"
+check "per game" "" "$(run launch-options 400 --show)"
+run launch-options 620 >/dev/null
+check "no options clears them" "" "$(run launch-options 620 --show)"
+check_true "and removes the key" \
+  "$(plist_value 'GameBeyond Launch Options 620' >/dev/null || echo 1)"
+check_true "rejects an app id that is not a number" \
+  "$(run launch-options abc -vulkan | grep -c 'error:')"
+check_true "play passes them after -applaunch" \
+  "$(awk '/^play_game\(\)/,/^}/' "$FIXTURE_REPO/lib/steam.sh" |
+     grep -c 'applaunch "$appid" ${options\[@\]+"${options\[@\]}"}')"
+
+printf 'retina\n'
+new_fixture
+USER_REG="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/user.reg"
+check "is off for a new environment" "off" "$(status_field retina)"
+run retina on >/dev/null
+check "turns on" "on" "$(status_field retina)"
+check_true "where the Mac driver reads it" \
+  "$(awk '/^\[Software\\\\Wine\\\\Mac Driver\]/{f=1; next} /^\[/{f=0} f' "$USER_REG" |
+     grep -c '^"RetinaMode"="y"$')"
+run retina on >/dev/null
+check "replaces rather than appends" "1" "$(grep -c '"RetinaMode"=' "$USER_REG")"
+run retina off >/dev/null
+check "turns off" "off" "$(status_field retina)"
+check "leaves the Windows version alone" "win10" "$(status_field windows)"
+check_true "rejects anything else" "$(run retina maybe | grep -c 'error:')"
+
+printf 'renderers\n'
+new_fixture
+RENDERERS_JSON=$(run renderers --json)
+check "reports the descriptor's default renderer per API" "wined3d" \
+  "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["defaultRenderer"]["d3d11"])' \
+      <<<"$RENDERERS_JSON")"
+check_true "lists a supported payload renderer with its DLL overrides" \
+  "$(python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+cells=[c for c in d["apis"]["d3d11"] if c["id"]=="dxvk"]
+print(1 if cells and cells[0]["status"]=="supported" else 0)' <<<"$RENDERERS_JSON")"
+check_true "carries an unavailable cell with its reason rather than omitting it" \
+  "$(python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+cells=[c for c in d["apis"]["d3d12"] if c["id"]=="dxvk"]
+print(1 if cells and cells[0]["status"]=="unavailable" and cells[0]["reason"] else 0)' \
+      <<<"$RENDERERS_JSON")"
+check_true "surfaces known_issues as a caveat, not a block" \
+  "$(python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+cells=[c for c in d["apis"]["d3d12"] if c["id"]=="vkd3d"]
+print(1 if cells and cells[0]["status"]=="supported" and cells[0]["knownIssues"] else 0)' \
+      <<<"$RENDERERS_JSON")"
+check "a modern prefix reports both bitnesses" "[32, 64]" \
+  "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["bitnesses"])' <<<"$RENDERERS_JSON")"
+check_true "renderers prints a human table too" \
+  "$(run renderers | grep -c 'select with:')"
+
+check "selecting a renderer reports the api's WINEDLLOVERRIDES fragment" \
+  "WINEDLLOVERRIDES=d3d11,d3d10core,dxgi=n" "$(run renderer d3d11 dxvk)"
+check "status --json then reports it active" "dxvk" \
+  "$(run status --json |
+     python3 -c 'import json,sys; print(json.load(sys.stdin)["activeRenderers"]["d3d11"])')"
+check_true "an unavailable cell is rejected with its reason" \
+  "$(run renderer d3d12 dxvk | grep -c 'no 32-bit Direct3D 12 runtime exists\|no DXVK Direct3D 12 payload')"
+check "selecting the default renderer removes the selection" "WINEDLLOVERRIDES=" \
+  "$(run renderer d3d11 default)"
+check "and status no longer reports it active" "0" \
+  "$(run status --json | python3 -c 'import json,sys; print(1 if "d3d11" in json.load(sys.stdin)["activeRenderers"] else 0)')"
+# Naming the default is removing the selection, not pinning it past an engine
+# that later changes its default.
+run renderer d3d11 dxvk >/dev/null
+check "naming the default renderer removes the selection too" "WINEDLLOVERRIDES=" \
+  "$(run renderer d3d11 wined3d | tail -1)"
+check "and records no choice" "0" \
+  "$(run status --json | python3 -c 'import json,sys; print(1 if "d3d11" in json.load(sys.stdin)["activeRenderers"] else 0)')"
+check_true "the listing names each renderer" "$(run renderers | grep -c '^d3d11  *dxvk ')"
+check_true "rejects an unknown api" "$(run renderer d3d8 dxvk | grep -c 'error:')"
+
+# Overrides must reach the engine on launch, joined with ';' onto the
+# existing WINEDLLOVERRIDES, never replacing it.
+run renderer d3d11 dxvk >/dev/null
+make_steam_cef "$ROOT"
+export GAMEBEYOND_TEST_LOG="$ROOT/renderer-launch.log"
+: > "$GAMEBEYOND_TEST_LOG"
+run launch >/dev/null
+for _ in {1..40}; do
+  grep -q 'explorer.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
+  sleep 0.05
+done
+check_true "a launch records when the game was last played" \
+  "$(run environments | awk -F'|' '$1=="steam" && $5 ~ /^[0-9]+$/ {print 1}')"
+check_true "the selected renderer's override fragment reaches the launched engine" \
+  "$(grep -c 'd3d11,d3d10core,dxgi=n' "$GAMEBEYOND_TEST_LOG")"
+check_true "joined onto the base WINEDLLOVERRIDES rather than replacing it" \
+  "$(grep -c 'winemenubuilder.exe=d;.*d3d11,d3d10core,dxgi=n' "$GAMEBEYOND_TEST_LOG")"
+unset GAMEBEYOND_TEST_LOG
+
+check_true "refuses to select a renderer while the environment is running" \
+  "$(export GAMEBEYOND_TEST_SERVER_PID="$ROOT/renderer.pid"
+     GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
+       "$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/wineserver" \
+       --serve >/dev/null 2>&1 &
+     for _ in {1..40}; do [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break; sleep 0.05; done
+     OUT=$(run renderer d3d11 dxvk)
+     kill "$(cat "$GAMEBEYOND_TEST_SERVER_PID")" 2>/dev/null || true
+     grep -c 'stop the environment first' <<<"$OUT")"
+
+printf 'legacy 32-bit Windows XP profile\n'
+new_fixture
+run new-env 'Legacy Game' --profile winxp32 >/dev/null
+LEGACY32="$ROOT/Environments/legacy-game.app"
+check "reports the winxp32 profile" "winxp32" \
+  "$(run_env legacy-game status --json |
+     python3 -c 'import json,sys; print(json.load(sys.stdin)["profile"])')"
+check_true "seeds and preserves the 32-bit registry marker" \
+  "$(grep -c '#arch=win32' "$LEGACY32/Contents/SharedSupport/prefix/system.reg")"
+check_true "caches a separate base for the profile" \
+  "$(grep -c '#arch=win32' "$ROOT/Environments/.base-winxp32.app/Contents/SharedSupport/prefix/system.reg")"
+check "leaves the modern base untouched" "0" \
+  "$(grep -c '#arch=win32' "$ROOT/Environments/.base.app/Contents/SharedSupport/prefix/system.reg")"
+check "a winxp32 prefix hosts only 32-bit renderers" "[32]" \
+  "$(run_env legacy-game renderers --json |
+     python3 -c 'import json,sys; print(json.load(sys.stdin)["bitnesses"])')"
+run new-env 'Other Legacy' --profile winxp32 >/dev/null
+check_true "a second winxp32 environment clones the cached base rather than rebuilding it" \
+  "$([[ -d "$ROOT/Environments/other-legacy.app" ]] && echo 1 || echo 0)"
+check_true "rejects an unknown profile" \
+  "$(run new-env 'Bad Profile' --profile win95 | grep -c 'error:')"
+
+printf 'msync\n'
+new_fixture
+check "is on for a new environment" "True" "$(status_field msync)"
+run msync off >/dev/null
+check "turns off" "False" "$(status_field msync)"
+run msync on >/dev/null
+check "turns back on" "True" "$(status_field msync)"
+check_true "rejects anything else" "$(run msync maybe | grep -c 'error:')"
+
+printf 'home folder access\n'
+new_fixture
+PROFILE="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/drive_c/users/tester"
+# Wine links the profile's folders at the real ones when it creates the prefix,
+# so a new environment must come up with them closed. The property-list keys
+# the legacy launcher read mean nothing to our engine: writing them reported
+# "off" while the whole home folder stayed readable.
+check "a new environment comes up closed" "off" "$(status_field homeAccess)"
+check_true "with real directories rather than links out of the prefix" \
+  "$([[ -d "$PROFILE/Desktop" && ! -L "$PROFILE/Desktop" && \
+       -d "$PROFILE/Documents" && ! -L "$PROFILE/Documents" ]] && echo 1 || echo 0)"
+run home-access on >/dev/null
+check "turning it on reports on" "on" "$(status_field homeAccess)"
+check_true "and links an empty folder at the real one" \
+  "$([[ -L "$PROFILE/Desktop" ]] && echo 1 || echo 0)"
+run home-access off >/dev/null
+check "turning it off reports off" "off" "$(status_field homeAccess)"
+check_true "replaces the escaping links with directories inside the prefix" \
+  "$([[ -d "$PROFILE/Desktop" && ! -L "$PROFILE/Desktop" ]] && echo 1 || echo 0)"
+check_true "leaves the user's real folders alone" \
+  "$([[ -d "$HOME/Desktop" && -d "$HOME/Documents" ]] && echo 1 || echo 0)"
+# Files the prefix already holds must never be hidden behind a new link.
+printf 'save\n' > "$PROFILE/Documents/save.dat"
+run home-access on >/dev/null
+check "keeps a folder that has contents" "save" "$(cat "$PROFILE/Documents/save.dat")"
+check_true "and does not link over it" \
+  "$([[ ! -L "$PROFILE/Documents" ]] && echo 1 || echo 0)"
+# Z: maps the whole filesystem, so it is as open as the profile links were:
+# closed means gone too.
+DRIVES="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/dosdevices"
+run home-access off >/dev/null
+check_true "off drops Wine's root drive" "$([[ ! -e "$DRIVES/z:" ]] && echo 1 || echo 0)"
+check_true "and keeps C:" "$([[ -L "$DRIVES/c:" ]] && echo 1 || echo 0)"
+run home-access on >/dev/null
+check "on brings the root drive back" "/" "$(readlink "$DRIVES/z:")"
+run home-access off >/dev/null
+ln -sfn "$ROOT" "$DRIVES/z:"
+run home-access off >/dev/null
+check_true "a Z: someone pointed elsewhere is left alone" \
+  "$([[ -L "$DRIVES/z:" ]] && echo 1 || echo 0)"
+rm -f "$DRIVES/z:"
+check_true "winetricks gets the root drive back only while it runs" \
+  "$(awk '/^run_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
+     grep -c 'apply_root_drive on\|apply_root_drive off' | grep -c '^2$')"
+check_true "rejects anything but on or off" "$(run home-access maybe | grep -c 'error:')"
+# Applied after the prefix exists, not before: earlier there are no profile
+# folders to act on, and the environment came up exposing the home folder.
+check_true "is applied after the prefix is initialised" \
+  "$(awk '/^build_base_env/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
+     grep -n 'wineboot --init\|set_home_access off' | tail -1 | grep -c 'set_home_access')"
+
+printf 'installed components\n'
+new_fixture
+TRICKS_LOG="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/winetricks.log"
+components_field() {
+  run status --json | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin)["installedComponents"]))'
+}
+check "a new environment has none" "" "$(components_field)"
+# winetricks appends a verb to its log only once that verb installed.
+printf 'vcrun2005\nd3dx9_26\nd3dx9_43\nxact_x64\n' > "$TRICKS_LOG"
+check "reports a single-verb recipe" "vcrun2005" "$(components_field)"
+# xact_x64 is logged but xact is not: a partial recipe is not installed.
+printf 'd3dcompiler_43\nxinput\n' >> "$TRICKS_LOG"
+check "needs every verb of a recipe" "vcrun2005" "$(components_field)"
+printf 'xact\ncorefonts\n' >> "$TRICKS_LOG"
+check "reports a recipe once all of it is in" "vcrun2005,directx-legacy,corefonts" \
+  "$(components_field)"
+check_true "rejects an unknown component" "$(run component nope | grep -c 'error:')"
+
+check "Steam's installer runs silently" "/S" \
+  "$(bash -c 'source "$1"; client_installer_args steam' _ "$FIXTURE_REPO/bin/gamebeyond")"
+check "other installers stay interactive" "" \
+  "$(bash -c 'source "$1"; client_installer_args rockstar' _ "$FIXTURE_REPO/bin/gamebeyond")"
+check_true "install-client passes them to the installer" \
+  "$(awk '/^install_client\(\)/,/^}/' "$FIXTURE_REPO/lib/steam.sh" | grep -c 'client_installer_args')"
+
+printf 'd3dmetal defaults\n'
+new_fixture
+mkdir -p "$ROOT/D3DMetal/4.0-test/external" "$ROOT/D3DMetal/4.0-test/wine"
+: > "$ROOT/D3DMetal/4.0-test/external/libd3dshared.dylib"
+run_env mygame new-env 'My Game' >/dev/null
+check "a game of your own starts on D3DMetal when there is a copy" "4.0-test" \
+  "$(run_env my-game status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["d3dmetal"])')"
+# A native DXVK for 10/11 would override D3DMetal; Direct3D 9 is not D3DMetal's.
+check "and keeps DXVK for Direct3D 9 only" '{"d3d9": "dxvk"}' \
+  "$(run_env my-game status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"], sort_keys=True))')"
+run remove-env steam >/dev/null
+run create >/dev/null
+check "Steam starts on D3DMetal when there is a copy" "4.0-test" "$(status_field d3dmetal)"
+
+printf 'graphics\n'
+new_fixture
+mkdir -p "$ROOT/D3DMetal/4.0-test/external" "$ROOT/D3DMetal/4.0-test/wine"
+: > "$ROOT/D3DMetal/4.0-test/external/libd3dshared.dylib"
+run remove-env steam >/dev/null
+run create >/dev/null
+STEAM_DIR="$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam"
+PAYLOADS="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/share/gamebeyond/renderers"
+GAME_DIR="$STEAM_DIR/steamapps/common/Portal 2"
+mkdir -p "$STEAM_DIR/bin/cef" "$GAME_DIR/bin" "$GAME_DIR/tools" \
+  "$PAYLOADS/dxvk/x86_64-windows" "$PAYLOADS/dxvk/i386-windows"
+: > "$STEAM_DIR/steam.exe"
+printf '"AppState"\n{\n\t"appid"\t\t"620"\n\t"name"\t\t"Portal 2"\n\t"installdir"\t\t"Portal 2"\n}\n' \
+  > "$STEAM_DIR/steamapps/appmanifest_620.acf"
+for dll in d3d9 d3d10 d3d10core d3d11 dxgi; do
+  printf '64 %s\n' "$dll" > "$PAYLOADS/dxvk/x86_64-windows/$dll.dll"
+  printf '32 %s\n' "$dll" > "$PAYLOADS/dxvk/i386-windows/$dll.dll"
+done
+# The least of a Windows program that says which processor it is for.
+windows_program() {
+  python3 -c 'import struct, sys
+open(sys.argv[1], "wb").write(b"MZ" + bytes(58) + struct.pack("<I", 64) + b"PE\0\0" + struct.pack("<H", int(sys.argv[2], 16)))' "$1" "$2"
+}
+windows_program "$GAME_DIR/bin/Portal2.exe" 8664
+windows_program "$GAME_DIR/tools/Old.exe" 014c
+graphics_field() {
+  run graphics --json | python3 -c 'import json,sys; print(json.dumps(eval("json.load(sys.stdin)" + sys.argv[1]), sort_keys=True))' "$1"
+}
+check "a launcher offers Automatic and Built-in" '["auto", "builtin"]' \
+  "$(graphics_field '["environment"]["available"]')"
+check "Automatic means D3DMetal when there is a copy" '"d3dmetal"' \
+  "$(graphics_field '["environment"]["effective"]')"
+check "a game also offers the engine's own renderers" '["auto", "dxvk", "builtin"]' \
+  "$(graphics_field '["gameAvailable"]')"
+run graphics builtin >/dev/null
+check "Built-in turns D3DMetal off for the launcher" "off" "$(status_field d3dmetal)"
+check "and reads back as the choice" '"builtin"' "$(graphics_field '["environment"]["choice"]')"
+check "a game no longer offers Built-in, which Automatic now is" '["auto", "dxvk"]' \
+  "$(graphics_field '["gameAvailable"]')"
+run graphics auto >/dev/null
+check "Automatic turns it back on" "4.0-test" "$(status_field d3dmetal)"
+check_true "rejects a renderer a launcher cannot run on" "$(run graphics dxvk | grep -c 'error:')"
+
+run graphics dxvk --game 620 >/dev/null
+check "places the renderer beside a 64-bit program" "64 d3d11" "$(cat "$GAME_DIR/bin/d3d11.dll")"
+check "and the 32-bit one beside a 32-bit program" "32 d3d9" "$(cat "$GAME_DIR/tools/d3d9.dll")"
+check "records the game's choice" '{"620": {"choice": "dxvk"}}' "$(graphics_field '["games"]')"
+check_true "launch lets a placed renderer win over the built-in one" \
+  "$(launch_env | grep '^WINEDLLOVERRIDES=' | grep -c 'd3d11,dxgi=n,b')"
+check "and keeps Vulkan for it" "0" "$(launch_env | grep -c '^CX_LIBVULKAN=libvulkan.1.dylib')"
+check "without taking the game off D3DMetal by name" "0" \
+  "$(launch_env | grep -c '^GAMEBEYOND_DLLPATH_FIRST_EXCLUDE=')"
+run graphics builtin --game 620 >/dev/null
+check "another choice takes the placed files away" "0" \
+  "$(find "$GAME_DIR" -name '*.dll' | wc -l | tr -d ' ')"
+check "Built-in keeps the game's programs off D3DMetal" "old.exe:portal2.exe" \
+  "$(launch_env | sed -n 's/^GAMEBEYOND_DLLPATH_FIRST_EXCLUDE=//p')"
+check "and needs no override" "0" "$(launch_env | grep '^WINEDLLOVERRIDES=' | grep -c 'n,b')"
+run graphics auto --game 620 >/dev/null
+check "Automatic forgets the game's choice" '{}' "$(graphics_field '["games"]')"
+check "and excludes nothing" "0" "$(launch_env | grep -c '^GAMEBEYOND_DLLPATH_FIRST_EXCLUDE=')"
+check "D3DMetal alone launches without Vulkan" "1" "$(launch_env | grep -c '^CX_LIBVULKAN=libvulkan.1.dylib')"
+printf 'mod\n' > "$GAME_DIR/bin/dxgi.dll"
+check_true "refuses a game that ships one of these DLLs itself" \
+  "$(run graphics dxvk --game 620 | grep -c 'error:')"
+check "and leaves that DLL alone" "mod" "$(cat "$GAME_DIR/bin/dxgi.dll")"
+check "placing nothing anywhere" "1" "$(find "$GAME_DIR" -name '*.dll' | wc -l | tr -d ' ')"
+check_true "rejects a game that is not installed" "$(run graphics dxvk --game 999 | grep -c 'error:')"
+check "launch asks Metal for frame timings" "1" \
+  "$(launch_env | sed -n 's/^MTL_HUD_LOG_ENABLED=//p')"
+check "with the overlay it needs for that fully transparent" "0" \
+  "$(launch_env | sed -n 's/^MTL_HUD_OPACITY=//p')"
+
+run_env mygame new-env 'My Game' >/dev/null
+own_graphics() {
+  run_env my-game graphics --json | python3 -c 'import json,sys; print(json.dumps(eval("json.load(sys.stdin)" + sys.argv[1]), sort_keys=True))' "$1"
+}
+own_renderers() {
+  run_env my-game status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"], sort_keys=True))'
+}
+check "a game of your own offers every renderer for itself" '["auto", "dxvk", "builtin"]' \
+  "$(own_graphics '["environment"]["available"]')"
+check "and has no games inside to choose for" '[]' "$(own_graphics '["gameAvailable"]')"
+run_env my-game graphics dxvk >/dev/null
+check "DXVK serves Direct3D 9 to 11" '{"d3d10": "dxvk", "d3d11": "dxvk", "d3d9": "dxvk"}' "$(own_renderers)"
+check "with D3DMetal out of its way" "off" \
+  "$(run_env my-game status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["d3dmetal"])')"
+check "and reads back" '"dxvk"' "$(own_graphics '["environment"]["choice"]')"
+run_env my-game graphics builtin >/dev/null
+check "Built-in selects nothing" '{}' "$(own_renderers)"
+run_env my-game graphics auto >/dev/null
+check "Automatic returns to D3DMetal with DXVK for Direct3D 9" '{"d3d9": "dxvk"}' "$(own_renderers)"
+check "Automatic is the default, not a stored choice" '"auto"' "$(own_graphics '["environment"]["choice"]')"
+check_true "rejects a choice that does not exist" "$(run_env my-game graphics fastest | grep -c 'error:')"
+
+printf 'performance\n'
+LOG_DIR="$ROOT/Environments/steam.app/Contents/SharedSupport/Logs"
+mkdir -p "$LOG_DIR"
+check "reports nothing measured without a log" '{"seconds": 0}' "$(run performance --since 0 --json)"
+hud_line() {
+  printf '2026-11-14 18:%s.100 wine[%s:7a] metal-HUD: 100,356.09,1830.58,%s\n' "$1" "$2" "$3"
+}
+{
+  hud_line 51:03 900 '16.67,0.50,16.67,0.60'
+  hud_line 51:04 901 '50.00,45.00,50.00,47.00'
+  hud_line 51:05 901 '50.00,46.00,50.00,46.00'
+  hud_line 51:06 901 '40.00,35.00,60.00,57.00'
+  printf 'wine: unrelated line\n'
+} > "$LOG_DIR/GameBeyondEngine.log"
+check "takes the process that drew longest, and names the graphics card as the limit" \
+  '{"fps": 20.0, "frameMs": 50.0, "gpuMs": 46.0, "limit": "gpu", "seconds": 3}' \
+  "$(run performance --since 0 --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))')"
+{
+  hud_line 51:04 901 '50.00,5.00,50.00,7.00'
+  hud_line 51:05 901 '50.00,6.00,50.00,6.00'
+} > "$LOG_DIR/GameBeyondEngine.log"
+check "slow with an idle graphics card is the processor's side" "cpu" \
+  "$(run performance --since 0 --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["limit"])')"
+check "ignores what came before the session" '{"seconds": 0}' \
+  "$(run performance --since 4102444800 --json)"
+check_true "rejects a time that is not a number" "$(run performance --since yesterday --json | grep -c 'error:')"
+
+printf 'environment leftovers\n'
+new_fixture
+LEFTOVER="$ROOT/Environments/rockstar.app"
+# The app's status poll can write an icon into an environment mid-removal,
+# leaving a folder that is not an environment. It must not pass for one.
+mkdir -p "$LEFTOVER/Contents/Resources" && printf 'icon\n' > "$LEFTOVER/Contents/Resources/GameIcon.ico"
+GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=rockstar bash -c \
+  'source "$1"; ensure_environment' _ "$FIXTURE_REPO/bin/gamebeyond" >/dev/null 2>&1
+check_true "a leftover folder becomes a real environment" \
+  "$([[ -f "$LEFTOVER/Contents/Info.plist" ]] && echo 1 || echo 0)"
+check_true "without the debris" \
+  "$([[ ! -e "$LEFTOVER/Contents/Resources/GameIcon.ico" ]] && echo 1 || echo 0)"
+run remove-env rockstar >/dev/null
+check_true "removal leaves nothing behind" \
+  "$([[ -z "$(ls -A "$ROOT/Environments" | grep -i rockstar)" ]] && echo 1 || echo 0)"
+
+printf 'client environments\n'
+new_fixture
+CLIENTS=$(run clients)
+check_true "lists clients as id|name|state" "$(grep -c '^steam|Steam|' <<<"$CLIENTS")"
+check "lists clients alphabetically by name" "$(cut -d'|' -f2 <<<"$CLIENTS" | sort -f)" \
+  "$(cut -d'|' -f2 <<<"$CLIENTS")"
+check "reports a client with no environment as available" "available" \
+  "$(grep '^rockstar|' <<<"$CLIENTS" | cut -d'|' -f3)"
+check "reports a client present in its environment as installed" "installed" \
+  "$(grep '^steam|' <<<"$CLIENTS" | cut -d'|' -f3)"
+check_true "Battle.net targets the installed client rather than its updater stub" \
+  "$(awk -F'|' '$1 == "battlenet" { print $5 }' < <(bash -c 'source "$0"; client_catalog' "$FIXTURE_REPO/bin/gamebeyond") |
+     grep -c 'Battle.net/Battle.net.exe$')"
+check "Battle.net disables only its embedded browser GPU process" "--disable-gpu" \
+  "$(bash -c 'source "$0"; client_launch_flags battlenet' "$FIXTURE_REPO/bin/gamebeyond")"
+# Exercise the real command path too: catalog lookup must replace a stale or
+# default target, persist the flag through desktop settings, and pass it to
+# Wine without inheriting Steam's unrelated Chromium workarounds.
+run_env battlenet create >/dev/null
+BATTLENET="$ROOT/Environments/battlenet.app"
+mkdir -p "$BATTLENET/Contents/drive_c/Program Files (x86)/Battle.net"
+: > "$BATTLENET/Contents/drive_c/Program Files (x86)/Battle.net/Battle.net.exe"
+export GAMEBEYOND_TEST_LOG="$ROOT/battlenet-launch.log"
+: > "$GAMEBEYOND_TEST_LOG"
+run_env battlenet launch >/dev/null
+for _ in {1..40}; do
+  grep -q 'Battle.net.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
+  sleep 0.05
+done
+check_true "Battle.net launch uses its real client with the CEF GPU workaround" \
+  "$(grep -c 'Battle.net\\Battle.net.exe --disable-gpu' "$GAMEBEYOND_TEST_LOG")"
+check "Battle.net launch does not inherit Steam-only flags" "0" \
+  "$(grep -c -- '-no-cef-sandbox\|-cef-single-process\|-noverifyfiles' "$GAMEBEYOND_TEST_LOG")"
+run_env battlenet desktop off >/dev/null
+check "desktop off preserves Battle.net's client flag" "--disable-gpu" \
+  "$(plutil -extract 'Program Flags' raw "$BATTLENET/Contents/Info.plist")"
+run_env battlenet desktop 1600x900 >/dev/null
+check_true "a desktop size preserves Battle.net's client flag" \
+  "$(plutil -extract 'Program Flags' raw "$BATTLENET/Contents/Info.plist" | grep -c -- '--disable-gpu$')"
+run_env battlenet remove-env battlenet >/dev/null
+# An interrupted install leaves an environment with nothing in it. That must
+# not count as installed, and must not be thrown away either. Rockstar's
+# installer unpacks its support files and only then fetches the launcher, so
+# hide the executable rather than the directory to reproduce it.
+mv "$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam/steam.exe" \
+   "$ROOT/Environments/steam.app/Contents/drive_c/steam.exe.hidden"
+check "a populated directory with no launcher is incomplete" "incomplete" \
+  "$(run clients | grep '^steam|' | cut -d'|' -f3)"
+check_true "keeps the incomplete environment" \
+  "$([[ -d "$ROOT/Environments/steam.app" ]] && echo 1 || echo 0)"
+check "still lists it as an environment" "steam" \
+  "$(run environments | head -1 | cut -d'|' -f1)"
+mv "$ROOT/Environments/steam.app/Contents/drive_c/steam.exe.hidden" \
+   "$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam/steam.exe"
+check "recovers once the client is present again" "installed" \
+  "$(run clients | grep '^steam|' | cut -d'|' -f3)"
+check_true "refuses to remove a client that is not installed" \
+  "$(run remove-client rockstar | grep -c 'error:')"
+check_true "refuses an unknown client" "$(run remove-client nope | grep -c 'error:')"
+mkdir -p "$ROOT/Environments/"$'bad\nid.app'
+check "hides malformed environment directory names" "0" \
+  "$(run environments | grep -c 'bad')"
+
+printf 'named environments\n'
+new_fixture
+# The fixture's Steam executable is empty: playable, but carrying no icon.
+check "lists environments as id|name|state|icon|lastPlayed|playable" "steam|Steam|stopped|||yes" \
+  "$(run environments | head -1)"
+check "the Steam UI fix is found in whichever cef folder Steam uses" "True" \
+  "$(mkdir -p "$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam/bin/cef/cef.win7x64" &&
+     : > "$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam/bin/cef/cef.win7x64/steamwebhelper_real.exe" &&
+     status_field steamUIFix)"
+check_true "the icon extractor refuses a non-executable without leaving a file" \
+  "$(python3 "$FIXTURE_REPO/lib/pe-icon.py" "$ROOT/Environments/steam.app/Contents/Info.plist" "$ROOT/no.ico" 2>/dev/null; \
+     [[ $? -ne 0 && ! -e "$ROOT/no.ico" ]] && echo 1 || echo 0)"
+check_true "refuses a name with nothing usable in it" \
+  "$(run new-env '///' | grep -c 'error:')"
+check_true "refuses a name that clashes with a known client" \
+  "$(run new-env 'Steam' | grep -c 'error:')"
+# Names are typed by people; the directory has to be something else.
+check "flattens a typed name into an id" "diablo-ii-resurrected" \
+  "$(bash -c 'source "$0"; environment_id "Diablo II: Resurrected"' "$FIXTURE_REPO/bin/gamebeyond")"
+# Byte by byte in ASCII, as the app does: under a UTF-8 locale tr would
+# lowercase İ to i and the Kelvin sign to k, and the two would disagree.
+check "a capital outside ASCII is a separator, whatever the locale" "stanbul-elvin" \
+  "$(LC_ALL=en_US.UTF-8 bash -c 'source "$0"; environment_id "$1"' "$FIXTURE_REPO/bin/gamebeyond" $'İstanbul \xe2\x84\xaaelvin')"
+run new-env 'Diablo II' >/dev/null
+check_true "keeps the typed name for the app to show" \
+  "$(run environments | grep -c '^diablo-ii|Diablo II|')"
+check_true "refuses a name that is already taken" \
+  "$(run new-env 'Diablo II' | grep -c 'already exists')"
+# `new-env` prints progress before the id, and the app parses the last line.
+check "prints the id on its final line" "some-game" \
+  "$(run new-env 'Some Game' | tail -1)"
+
+printf 'program icons\n'
+new_fixture
+STEAM_APP="$ROOT/Environments/steam.app"
+GAME_FOLDER="$STEAM_APP/Contents/drive_c/Program Files/Rockstar Games/Red Dead Redemption 2"
+mkdir -p "$GAME_FOLDER"
+make_icon_exe "$GAME_FOLDER/RDR2.exe" first-image
+touch -t 202001010000 "$GAME_FOLDER/RDR2.exe"
+export GAMEBEYOND_TEST_LOG="$ROOT/icon.log"
+: > "$GAMEBEYOND_TEST_LOG"
+GAME_ICON=$(run exe-icon 'C:\Program Files\Rockstar Games\Red Dead Redemption 2\RDR2.exe')
+check_true "prints one icon kept in the environment, by the program's Windows path" \
+  "$([[ "$GAME_ICON" == "$STEAM_APP/Contents/Resources/Icons/"*.ico && $(wc -l <<<"$GAME_ICON") -eq 1 ]] && echo 1)"
+check "an .ico of the program's own image" "first-image" "$(tail -c 11 "$GAME_ICON" 2>/dev/null)"
+check "the same icon by its Unix path" "$GAME_ICON" "$(run exe-icon "$GAME_FOLDER/RDR2.exe")"
+check "and in any letter case of the drive" "$GAME_ICON" \
+  "$(run exe-icon 'c:\Program Files\Rockstar Games\Red Dead Redemption 2\RDR2.exe')"
+touch -t 202101010000 "$GAME_ICON"
+run exe-icon "$GAME_FOLDER/RDR2.exe" >/dev/null
+check "an icon newer than its program is kept" "202101010000" "$(stat -f %Sm -t %Y%m%d%H%M "$GAME_ICON")"
+make_icon_exe "$GAME_FOLDER/RDR2.exe" second-image
+run exe-icon "$GAME_FOLDER/RDR2.exe" >/dev/null
+check "a program updated since is extracted again" "second-image" "$(tail -c 12 "$GAME_ICON")"
+check "another program gets another icon" "1" \
+  "$(make_icon_exe "$STEAM_APP/Contents/drive_c/other.exe"; run exe-icon 'C:\other.exe' | grep -vc "^$GAME_ICON$")"
+# Any drive the prefix maps.
+mkdir -p "$ROOT/Library Disk"
+make_icon_exe "$ROOT/Library Disk/Game.exe"
+ln -s "$ROOT/Library Disk" "$STEAM_APP/Contents/SharedSupport/prefix/dosdevices/e:"
+check_true "a program on another mapped drive has one too" \
+  "$(run exe-icon 'E:\Game.exe' | grep -c "^$STEAM_APP/Contents/Resources/Icons/.*\.ico$")"
+check "nothing for a drive the prefix does not map" "" "$(run exe-icon 'Q:\Game.exe')"
+check "nothing for a program that is not there" "" "$(run exe-icon 'C:\Missing\Game.exe')"
+check "nor one outside its drive" "" \
+  "$(make_icon_exe "$STEAM_APP/Contents/SharedSupport/prefix/outside.exe"; run exe-icon 'C:\..\outside.exe')"
+check "nor a Unix path outside the environment" "" "$(run exe-icon "$ROOT/Library Disk/Game.exe")"
+check "nor a link inside it" "" \
+  "$(ln -s "$ROOT/Library Disk/Game.exe" "$STEAM_APP/Contents/drive_c/linked.exe"; run exe-icon 'C:\linked.exe')"
+check "nor a program without an icon" "" "$(run exe-icon 'C:\Program Files (x86)\Steam\Steam.exe')"
+check "and each of those exits 0" "0" \
+  "$(run exe-icon 'C:\Missing\Game.exe' >/dev/null; echo $?)"
+check "no Wine is started for any of it" "0" "$(grep -c . "$GAMEBEYOND_TEST_LOG")"
+# Cut short, as mid-download: nothing is kept, so a later call reads it again
+# even when the finished program is no newer than that first call.
+printf 'MZ' > "$STEAM_APP/Contents/drive_c/partial.exe"
+touch -t 202001010000 "$STEAM_APP/Contents/drive_c/partial.exe"
+ICONS_BEFORE=$(ls "$STEAM_APP/Contents/Resources/Icons" | wc -l)
+check "nothing for a program cut short" "" "$(run exe-icon 'C:\partial.exe')"
+check "which exits 75, to be asked again" "75" "$(run exe-icon 'C:\partial.exe' >/dev/null; echo $?)"
+check "and nothing kept for it" "$ICONS_BEFORE" "$(ls "$STEAM_APP/Contents/Resources/Icons" | wc -l)"
+# The listing reads the launch program's icon the same way, and still lists.
+run program "$STEAM_APP/Contents/drive_c/partial.exe" >/dev/null
+check "a launch program cut short still lists, with no icon" "0:steam|Steam|stopped||" \
+  "$(LISTING=$(run environments); echo "$?:$(grep '^steam|' <<<"$LISTING" | cut -d'|' -f1-4)|")"
+make_icon_exe "$STEAM_APP/Contents/drive_c/partial.exe" whole-image
+touch -t 202001010000 "$STEAM_APP/Contents/drive_c/partial.exe"
+check_true "its icon once it is whole" \
+  "$(run exe-icon 'C:\partial.exe' | xargs tail -c 11 | grep -c 'whole-image')"
+# Read in full and carrying none: an empty icon is kept, not read again.
+printf 'plain text\n' > "$STEAM_APP/Contents/drive_c/plain.exe"
+check "nothing for a file that is no executable" "" "$(run exe-icon 'C:\plain.exe')"
+check "which keeps an empty icon" "1" \
+  "$(find "$STEAM_APP/Contents/Resources/Icons" -name '*.ico' -empty | grep -c .)"
+# While running: the stand-in maps code from the environment's engine.
+printf '#include <unistd.h>\nint main(void){for(;;)pause();}\n' | cc -x c -o "$STEAM_APP/Contents/SharedSupport/gamebeyond-engine/bin/standin" -
+"$STEAM_APP/Contents/SharedSupport/gamebeyond-engine/bin/standin" &
+RUNNING_PID=$!
+sleep 0.2
+check "works while the environment is running" "True $GAME_ICON" \
+  "$(status_field running) $(run exe-icon "$GAME_FOLDER/RDR2.exe")"
+kill -9 "$RUNNING_PID" 2>/dev/null
+wait "$RUNNING_PID" 2>/dev/null
+# The game's own launch program goes through the same extraction.
+run program "$GAME_FOLDER/RDR2.exe" >/dev/null
+check "the environment's own icon still comes from its program" "$STEAM_APP/Contents/Resources/GameIcon.ico" \
+  "$(status_field icon)"
+mkdir -p "$ROOT/disk"
+run move-env "$ROOT/disk" >/dev/null
+check "a moved environment keeps its icons' names" "${GAME_ICON##*/}" "$(run exe-icon "$GAME_FOLDER/RDR2.exe" | sed 's|.*/||')"
+mv "$ROOT/disk" "$ROOT/unplugged"
+check "an offline environment prints nothing" "" "$(run exe-icon 'C:\other.exe')"
+check "and exits 0" "0" "$(run exe-icon 'C:\other.exe' >/dev/null; echo $?)"
+unset GAMEBEYOND_TEST_LOG
+
+printf 'custom launch executable\n'
+new_fixture
+run new-env 'Custom Game' >/dev/null
+CUSTOM_PLIST="$ROOT/Environments/custom-game.app/Contents/Info.plist"
+mkdir -p "$ROOT/Environments/custom-game.app/Contents/drive_c/Games/Custom Game"
+CUSTOM_EXE="$ROOT/Environments/custom-game.app/Contents/drive_c/Games/Custom Game/game.exe"
+printf 'windows executable fixture\n' > "$CUSTOM_EXE"
+run_env custom-game program "$CUSTOM_EXE" >/dev/null
+check "stores a custom launch executable relative to C" "Games/Custom Game/game.exe" \
+  "$(plutil -extract 'GameBeyond Launch Executable' raw "$CUSTOM_PLIST")"
+# A game of your own starts with no Windows desktop, so the executable is the
+# program itself rather than an argument to explorer's desktop.
+check "points the environment at the custom executable" "/Games/Custom Game/game.exe" \
+  "$(plutil -extract 'Program Name and Path' raw "$CUSTOM_PLIST")"
+run_env custom-game desktop off >/dev/null
+check "native-window mode keeps the custom executable" "/Games/Custom Game/game.exe" \
+  "$(plutil -extract 'Program Name and Path' raw "$CUSTOM_PLIST")"
+run_env custom-game desktop 1600x1000 >/dev/null
+check_true "resizing keeps the custom executable" \
+  "$(plutil -extract 'Program Flags' raw "$CUSTOM_PLIST" | grep -c 'Custom Game\\game.exe')"
+printf 'outside\n' > "$ROOT/outside.exe"
+check_true "rejects a launch executable outside the environment" \
+  "$(run_env custom-game program "$ROOT/outside.exe" | grep -c 'error:')"
+check_true "rejects something Windows cannot start" \
+  "$(printf x > "$ROOT/Environments/custom-game.app/Contents/drive_c/readme.txt";
+     run_env custom-game program \
+       "$ROOT/Environments/custom-game.app/Contents/drive_c/readme.txt" | grep -c 'error:')"
+# A game may start from a script or its installer's shortcut, or need
+# arguments; the fixture's wine records the argv it was given.
+CUSTOM_C="$ROOT/Environments/custom-game.app/Contents/drive_c"
+# One line per start, each argument in brackets.
+launched_with() {
+  export GAMEBEYOND_TEST_ARGV_LOG="$ROOT/custom-launch.argv"
+  : > "$GAMEBEYOND_TEST_ARGV_LOG"
+  run_env custom-game launch >/dev/null
+  for _ in {1..40}; do
+    [[ -s "$GAMEBEYOND_TEST_ARGV_LOG" ]] && break
+    sleep 0.05
+  done
+  cat "$GAMEBEYOND_TEST_ARGV_LOG"
+}
+run_env custom-game desktop off >/dev/null
+run_env custom-game launch-arguments -windowed -skipintro >/dev/null
+check "keeps a game's launch arguments" "-windowed -skipintro" \
+  "$(run_env custom-game launch-arguments --show)"
+check "and starts the game with them, one argument each" \
+  '[C:\Games\Custom Game\game.exe][-windowed][-skipintro]' "$(launched_with)"
+run_env custom-game launch-arguments >/dev/null
+check "no arguments clears them" "" "$(run_env custom-game launch-arguments --show)"
+run_env custom-game launch-arguments ' ' >/dev/null
+check "arguments that are only a space start it with none" \
+  '[C:\Games\Custom Game\game.exe]' "$(launched_with)"
+run_env custom-game launch-arguments >/dev/null
+printf 'script\n' > "$CUSTOM_C/Games/Custom Game/start.bat"
+run_env custom-game program "$CUSTOM_C/Games/Custom Game/start.bat" >/dev/null
+check "a script starts through cmd, called so brackets keep its quotes" \
+  '[cmd.exe][/c][call][C:\Games\Custom Game\start.bat]' "$(launched_with)"
+printf 'shortcut\n' > "$CUSTOM_C/Games/Custom Game/Game.lnk"
+run_env custom-game program "$CUSTOM_C/Games/Custom Game/Game.lnk" >/dev/null
+check "a shortcut is resolved by start" \
+  '[start.exe][/wait][C:\Games\Custom Game\Game.lnk]' "$(launched_with)"
+
+printf 'disc images\n'
+new_fixture
+# Games still ship as ISOs, and mounting one by hand to hunt for setup.exe is
+# work the app can do.
+check_true "mounts a disc image rather than handing it to Wine" \
+  "$(grep -c 'run_iso_installer' "$FIXTURE_REPO/lib/steam.sh")"
+check_true "recognises the usual image extensions" \
+  "$(grep -c 'iso|\*.dmg|\*.img|\*.cdr' "$FIXTURE_REPO/lib/steam.sh")"
+check_true "unmounts even when no installer is found" \
+  "$(awk '/^run_iso_installer/,/^}/' "$FIXTURE_REPO/lib/steam.sh" | grep -c 'detach_environment_disc')"
+check_true "remembers a disc image for later launches" \
+  "$(awk '/^run_iso_installer/,/^}/' "$FIXTURE_REPO/lib/steam.sh" | grep -c 'remember_environment_disc')"
+check_true "maps mounted media to Wine drive D" \
+  "$(awk '/^mount_environment_disc/,/^}/' "$FIXTURE_REPO/lib/steam.sh" | grep -c 'DOSDEVICES/d:')"
+check_true "launch remounts the remembered disc" \
+  "$(awk '/^  launch\)/,/^    ;;/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'mount_remembered_disc')"
+check_true "direct game launch also remounts the disc" \
+  "$(awk '/^play_game/,/^}/' "$FIXTURE_REPO/lib/steam.sh" | grep -c 'mount_remembered_disc')"
+plutil -replace 'GameBeyond Disc Image' -string '/tmp/game.iso' \
+  "$ROOT/Environments/steam.app/Contents/Info.plist"
+run disc eject >/dev/null
+check "eject keeps the selected image" "/tmp/game.iso" \
+  "$(plist_value 'GameBeyond Disc Image')"
+run disc clear >/dev/null
+check "clear forgets the selected image" "1" \
+  "$(plist_value 'GameBeyond Disc Image' >/dev/null 2>&1 || echo 1)"
+check_true "mount has a clear error when no image is selected" \
+  "$(run disc mount | grep -c 'no CD/DVD image is selected')"
+
+printf 'installer validation\n'
+new_fixture
+# An installer of your own starts from a folder inside the environment that
+# mirrors its Mac folder, real folders holding links to the files, so one that
+# unpacks beside itself or into a folder beside it lands in the environment,
+# not in the Mac folder it was downloaded to.
+mkdir -p "$ROOT/Downloads/Game Disc/Data/Maps"
+printf 'MZ\n' > "$ROOT/Downloads/Game Disc/Setup.exe"
+printf 'cab\n' > "$ROOT/Downloads/Game Disc/data1.cab"
+printf 'map\n' > "$ROOT/Downloads/Game Disc/Data/Maps/one.map"
+: > "$ROOT/Downloads/Game Disc/.DS_Store"
+export GAMEBEYOND_TEST_LOG="$ROOT/installer.log"
+export GAMEBEYOND_TEST_ARGV_LOG="$ROOT/installer.argv"
+: > "$GAMEBEYOND_TEST_LOG"
+run home-access off >/dev/null
+INSTALLER_HOME="$ROOT/Environments/steam.app/Contents/drive_c/Games/steam"
+link_folder() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV="${2:-steam}" bash -c \
+    'source "$1"; '"$1" _ "$FIXTURE_REPO/bin/gamebeyond"
+}
+mac_folder() { (cd "$ROOT/Downloads/Game Disc" && find . | sort | tr '\n' ' '); }
+MAC_BEFORE=$(mac_folder)
+check "names the folder after the environment" "steam" \
+  "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"')"
+check "links the installer and the files beside it, at any depth" "./Data/Maps/one.map ./Setup.exe ./data1.cab" \
+  "$(cd "$INSTALLER_HOME" && find . -type l | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+check "a folder beside it is a real folder, not a link to the Mac's" "./Data ./Data/Maps" \
+  "$(cd "$INSTALLER_HOME" && find . -mindepth 1 -type d | sort | tr '\n' ' ' | sed 's/ $//')"
+check "files in it read through" "map" "$(cat "$INSTALLER_HOME/Data/Maps/one.map")"
+check "leaves out dot-files" "0" "$([[ -e "$INSTALLER_HOME/.DS_Store" ]] && echo 1 || echo 0)"
+# What an installer writes, into its folder or one beside it.
+mkdir "$INSTALLER_HOME/Unpacked"
+printf 'save\n' > "$INSTALLER_HOME/Data/Maps/two.map"
+check "a file written into a folder beside it stays in the environment" "$MAC_BEFORE" "$(mac_folder)"
+link_folder clear_installer_folder
+check "afterwards the links go and what was unpacked stays" "./Data/Maps/two.map" \
+  "$(cd "$INSTALLER_HOME" && find . -type f -o -type l | sort | tr '\n' ' ' | sed 's/ $//')"
+check "an empty folder the installer made stays too" "1" \
+  "$([[ -d "$INSTALLER_HOME/Unpacked" ]] && echo 1 || echo 0)"
+check "and so does no record" "0" \
+  "$([[ -e "$ROOT/Environments/steam.app/Contents/SharedSupport/installer-folder" ]] && echo 1 || echo 0)"
+check "the Mac folder is as it was" "$MAC_BEFORE" "$(mac_folder)"
+rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games"
+# A patch runs in the game it patches: the game's own folders, empty ones
+# such as Saves too, are not the mirror's to remove.
+mkdir -p "$INSTALLER_HOME/Saves" "$ROOT/Patch"
+printf 'game\n' > "$INSTALLER_HOME/game.exe"
+printf 'MZ\n' > "$ROOT/Patch/Patch.exe"
+check "a patch runs in the game's own folder" "steam" \
+  "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Patch"')"
+link_folder clear_installer_folder
+check "and leaves the game's folders as they were, empty ones too" "./Saves ./game.exe" \
+  "$(cd "$INSTALLER_HOME" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games"
+# A mirrored folder swapped for a link to one outside: what the record names
+# there now is not the mirror's, though it has the same names.
+link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' >/dev/null
+mkdir -p "$ROOT/Outside/Maps"
+ln -s "$ROOT/elsewhere" "$ROOT/Outside/Maps/one.map"
+rm -rf "$INSTALLER_HOME/Data"
+ln -s "$ROOT/Outside" "$INSTALLER_HOME/Data"
+link_folder clear_installer_folder
+check "cleanup does not follow a mirrored folder swapped for a link" "./Maps ./Maps/one.map" \
+  "$(cd "$ROOT/Outside" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+check "and still clears the rest" "0" "$([[ -L "$INSTALLER_HOME/Setup.exe" ]] && echo 1 || echo 0)"
+rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games" "$ROOT/Outside"
+# A build that fails partway leaves nothing: here a folder of the game's that
+# cannot be written to, after two links and a folder of its own are made.
+mkdir -p "$INSTALLER_HOME/Data/Maps" "$ROOT/Downloads/Game Disc/Extras"
+printf 'read\n' > "$ROOT/Downloads/Game Disc/Extras/readme.txt"
+chmod 555 "$INSTALLER_HOME/Data/Maps"
+FAILED_LINK=$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' 2>&1)
+check "a build that fails says so, last" "error: could not prepare a folder for the installer in steam" \
+  "$(tail -1 <<<"$FAILED_LINK")"
+check "and undoes what it made" "./Data ./Data/Maps" \
+  "$(cd "$INSTALLER_HOME" && find . -mindepth 1 | sort | tr '\n' ' ' | sed 's/ $//')"
+check "with no record left" "0" \
+  "$([[ -e "$ROOT/Environments/steam.app/Contents/SharedSupport/installer-folder" ]] && echo 1 || echo 0)"
+chmod 755 "$INSTALLER_HOME/Data/Maps"
+rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games" "$ROOT/Downloads/Game Disc/Extras"
+# A folder beside the installer that cannot be read is left out, not fatal.
+mkdir -p "$ROOT/Downloads/Game Disc/Locked"
+chmod 000 "$ROOT/Downloads/Game Disc/Locked"
+check "an unreadable folder beside it does not stop the mirror" "steam" \
+  "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"')"
+check "and is left out" "0" "$([[ -e "$INSTALLER_HOME/Locked" ]] && echo 1 || echo 0)"
+link_folder clear_installer_folder
+chmod 755 "$ROOT/Downloads/Game Disc/Locked"
+rmdir "$ROOT/Downloads/Game Disc/Locked"
+# Too many entries: the files beside the installer only, said in one line.
+LIMITED=$(GAMEBEYOND_TEST_MIRROR_LIMIT=3 link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' 2>&1)
+check "a folder with too much in it is mirrored at its top only" "./Setup.exe ./data1.cab" \
+  "$(cd "$INSTALLER_HOME" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+check "and says so in one line" "1" "$(grep -c 'holds too much to mirror' <<<"$LIMITED")"
+link_folder clear_installer_folder
+# A home folder is too broad to walk at all.
+mkdir -p "$ROOT/Home/Documents"
+printf 'MZ\n' > "$ROOT/Home/Setup.exe"
+printf 'private\n' > "$ROOT/Home/Documents/letter.txt"
+HOME_LINK=$(HOME="$ROOT/Home" link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Home"' 2>&1)
+check "an installer in the home folder gets only the files beside it" "./Setup.exe" \
+  "$(cd "$INSTALLER_HOME" && find . -mindepth 1 | tr '\n' ' ' | sed 's/ $//')"
+check "said in one line" "1" "$(grep -c 'holds too much to mirror' <<<"$HOME_LINK")"
+link_folder clear_installer_folder
+# Never into GameBeyond's data or an environment, wherever it is kept: an
+# installer beside the folder holding them sees neither.
+OUTER=$(mktemp -d)
+TMPDIRS+=("$OUTER")
+OUTER_DATA="$OUTER/Support/GameBeyond"
+make_fixture "$OUTER_DATA"
+printf 'MZ\n' > "$OUTER/Setup.exe"
+mkdir -p "$OUTER/Kept"
+GAMEBEYOND_ROOT="$OUTER_DATA" GAMEBEYOND_DATA="$OUTER_DATA" GAMEBEYOND_ENV=rockstar \
+  "$FIXTURE_REPO/bin/gamebeyond" create >/dev/null 2>&1
+GAMEBEYOND_ROOT="$OUTER_DATA" GAMEBEYOND_DATA="$OUTER_DATA" GAMEBEYOND_ENV=rockstar \
+  "$FIXTURE_REPO/bin/gamebeyond" move-env "$OUTER/Kept" >/dev/null 2>&1
+GAMEBEYOND_ROOT="$OUTER_DATA" GAMEBEYOND_DATA="$OUTER_DATA" bash -c \
+  'source "$1"; link_installer_folder "$2"' _ "$FIXTURE_REPO/bin/gamebeyond" "$OUTER" >/dev/null 2>&1
+check "the mirror leaves out GameBeyond's data and every environment" "./Kept ./Setup.exe ./Support" \
+  "$(cd "$OUTER_DATA/Environments/steam.app/Contents/drive_c/Games/steam" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+# A self-extractor left its own setup.exe behind; the installer picked now is
+# the one that must run, from a folder of its own.
+mkdir -p "$INSTALLER_HOME"
+printf 'old\n' > "$INSTALLER_HOME/setup.exe"
+: > "$GAMEBEYOND_TEST_ARGV_LOG"
+run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" >/dev/null
+check "a leftover of the same name gets a folder of its own" \
+  '[start][/d][C:\Games\steam 2][/wait][C:\Games\steam 2\Setup.exe]' "$(cat "$GAMEBEYOND_TEST_ARGV_LOG")"
+check "which goes afterwards, leaving the leftover alone" "setup.exe" \
+  "$(ls "$ROOT/Environments/steam.app/Contents/drive_c/Games/"*)"
+rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games"
+: > "$GAMEBEYOND_TEST_LOG"
+run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" >/dev/null
+check_true "starts it from that folder, by its path there" \
+  "$(grep -c 'start /d C:\\Games\\steam /wait C:\\Games\\steam\\Setup.exe' "$GAMEBEYOND_TEST_LOG")"
+check "a setup program that unpacks nothing leaves no folder" "0" \
+  "$([[ -e "$ROOT/Environments/steam.app/Contents/drive_c/Games" ]] && echo 1 || echo 0)"
+check "and nothing is written beside the installer" "$MAC_BEFORE" "$(mac_folder)"
+INSTALL_STATUS=$(GAMEBEYOND_TEST_START_STATUS=3 run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" >/dev/null; echo $?)
+check "an installer that fails passes its exit status on" "3" "$INSTALL_STATUS"
+# 3010 reaches Unix as its low byte, 194, as the fixture's exit does too.
+INSTALL_STATUS=$(GAMEBEYOND_TEST_START_STATUS=3010 run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" >/dev/null; echo $?)
+check "one that only asks for a restart succeeds" "0" "$INSTALL_STATUS"
+INSTALL_STATUS=$(GAMEBEYOND_TEST_START_STATUS=1641 run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" >/dev/null; echo $?)
+check "as does one that started a restart" "0" "$INSTALL_STATUS"
+check "and its links still go" "0" \
+  "$([[ -e "$ROOT/Environments/steam.app/Contents/drive_c/Games" ]] && echo 1 || echo 0)"
+# A name Windows keeps for a device, or one too long to build paths under,
+# still makes a folder.
+run new-env 'Con' >/dev/null
+check "a name Windows keeps for a device is changed" "Game Con" \
+  "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' con)"
+run new-env 'CONIN$' >/dev/null
+run new-env 'Com0' >/dev/null
+check "so is a console or port 0 name" "Game CONIN$ Game Com0" \
+  "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' conin) $(
+     link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' com0)"
+LONG_ID=$(run new-env "$(printf 'Longname%.0s' {1..40})" | tail -1)
+LONG_FOLDER=$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' "$LONG_ID")
+check_true "a long name is shortened" "$(( ${#LONG_FOLDER} == 64 ))"
+check_true "and the installer is there" \
+  "$([[ -L "$ROOT/Environments/$LONG_ID.app/Contents/drive_c/Games/$LONG_FOLDER/Setup.exe" ]] && echo 1)"
+# A folder such as Downloads holds thousands of files.
+mkdir -p "$ROOT/Busy"
+(cd "$ROOT/Busy" && for number in $(seq 3000); do : > "file$number"; done)
+printf 'MZ\n' > "$ROOT/Busy/Setup.exe"
+LINK_START=$(python3 -c 'import time; print(time.time())')
+link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Busy"' >/dev/null
+check_true "links a 3000-file folder in under two seconds" \
+  "$(python3 -c 'import sys, time; print(1 if time.time() - float(sys.argv[1]) < 2 else 0)' "$LINK_START")"
+link_folder clear_installer_folder
+unset GAMEBEYOND_TEST_ARGV_LOG
+unset GAMEBEYOND_TEST_LOG
+new_fixture
+# Handed anything that is not a readable file, Wine opens a file browser rather
+# than reporting a problem: a stray window with no explanation.
+check_true "rejects a missing installer" \
+  "$(run run-installer /nope/missing.exe | grep -c 'error:')"
+check_true "rejects a directory" "$(run run-installer "$ROOT" | grep -c 'error:')"
+check_true "rejects an empty path" "$(run run-installer '' 2>&1 | grep -c 'error:')"
+# A `while read` loop ends on a failing read, which clears the variables it was
+# assigning; that emptied the installer path and produced exactly that window.
+check_true "looks the installer up without a clearing read loop" \
+  "$(grep -c 'read -r _ _ url file _ <' "$FIXTURE_REPO/lib/steam.sh")"
+
+printf 'no legacy surface\n'
+# The product rule is that GameBeyondEngine is the only engine. These assert the
+# code for the others is gone, not merely unreachable from the UI: a dormant
+# path is one a later change can wire back up by accident.
+RUNTIME_CODE=$(cat "$FIXTURE_REPO/bin/gamebeyond" "$FIXTURE_REPO"/lib/*.sh |
+  grep -v '^[[:space:]]*#')
+for word in cxbottle CROSSOVER crossover_bottle launch_crossover set_runner \
+  runner_mode LAUNCHER WSS- Sikarugir SIKARUGIR TEMPLATE_URL ensure_template \
+  ensure_engine set_backend install_d3d9 D9VK_ROOT ENGINE_DLL_ROOT \
+  migrate_wrapper register_wrapper lsregister; do
+  check "no $word remains in the runtime" "0" "$(grep -c -- "$word" <<<"$RUNTIME_CODE")"
+done
+for command in runner crossover-windows crossover-dinput crossover-open \
+  backend backend9 migrate; do
+  check_true "the $command command is gone" \
+    "$(run "$command" wined3d 2>&1 | grep -c 'unknown command')"
+done
+check "the app has no engine-selection call" "0" \
+  "$(grep -rc 'setRunner\|"runner"\|crossover' "$FIXTURE_REPO/app/Sources" | grep -v ':0$' | grep -c .)"
+check "no renderer payload config is shipped" "0" \
+  "$([[ -e "$FIXTURE_REPO/compat/dxvk.conf" ]] && echo 1 || echo 0)"
+
+printf 'shell portability\n'
+# macOS ships bash 3.2. A bash 4 expansion parses in a newer shell and then
+# fails the moment it runs, which is how installing a client silently did
+# nothing at all.
+for script in "$FIXTURE_REPO"/bin/gamebeyond "$FIXTURE_REPO"/lib/*.sh; do
+  check_true "$(basename "$script") parses under the system bash" \
+    "$(/bin/bash -n "$script" 2>/dev/null && echo 1 || echo 0)"
+done
+# Comments may name the construct; code must not use it.
+check "uses no bash 4 case expansion" "0" \
+  "$(cat "$FIXTURE_REPO"/lib/*.sh "$FIXTURE_REPO"/bin/gamebeyond \
+     | grep -v '^[[:space:]]*#' | grep -c '\${[a-z_]*,,}')"
+
+printf 'process checks\n'
+new_fixture
+# `ps | grep -q` under `pipefail` reports failure even on a match, because grep
+# exits early and SIGPIPEs ps. That made steam_running answer "no" while Steam
+# was plainly running, so `play` waited its full timeout and gave up.
+cat > "$ROOT/pipefail-probe.sh" <<'PROBE'
+#!/bin/bash
+set -euo pipefail
+check_piped() { ps -Ao args= | grep -q "launchd"; }
+check_captured() {
+  local processes
+  processes=$(ps -Ao args=)
+  grep -q "launchd" <<<"$processes"
+}
+check_piped && echo "piped=found" || echo "piped=missed"
+check_captured && echo "captured=found" || echo "captured=missed"
+PROBE
+chmod +x "$ROOT/pipefail-probe.sh"
+PROBE_OUT=$("$ROOT/pipefail-probe.sh")
+check "the piped form is the trap this guards against" "piped=missed" \
+  "$(grep -o 'piped=[a-z]*' <<<"$PROBE_OUT")"
+check "the captured form used by steam_running is reliable" "captured=found" \
+  "$(grep -o 'captured=[a-z]*' <<<"$PROBE_OUT")"
+check_true "steam_running does not use a bare grep -q pipeline" \
+  "$(awk '/^steam_running\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'processes=')"
+# Windows paths are case-insensitive, and Steam started as steam.exe was
+# reported as not running, so play waited three minutes and gave up.
+STANDIN=$(command -v sleep)
+(exec -a 'C:\Program Files (x86)\Steam\steam.exe -no-cef-sandbox' "$STANDIN" 30) &
+LOWER_STEAM=$!
+sleep 0.2
+check "recognises Steam whatever the case of its file name" "running" \
+  "$(bash -c 'source "$1"; steam_running && echo running || echo stopped' _ "$FIXTURE_REPO/bin/gamebeyond")"
+kill "$LOWER_STEAM" 2>/dev/null || true
+check "environment_running uses no grep pipeline either" "0" \
+  "$(awk '/^environment_processes\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'grep')"
+# Detection matches the whole command line, because missing a live Wine server
+# would let an environment be deleted from under a running game. Killing is
+# narrower: a path match alone would also hit a copy running into it.
+check_true "restricts what it signals to Wine processes" \
+  "$(awk '/^signal_unsupported_environment\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
+     grep -c '\*wine\*')"
+
+printf 'packaging\n'
+# gamebeyond sources lib/*.sh, so a bundle without them runs nothing.
+BUNDLE_RUNTIME="$FIXTURE_REPO/app/build/GameBeyond.app/Contents/Resources/runtime"
+if [[ -d "$BUNDLE_RUNTIME" ]]; then
+  for part in "$FIXTURE_REPO"/lib/*.sh; do
+    check_true "the bundle ships $(basename "$part")" \
+      "$([[ -f "$BUNDLE_RUNTIME/lib/$(basename "$part")" ]] && echo 1 || echo 0)"
+  done
+  check_true "the bundled runtime answers help" \
+    "$("$BUNDLE_RUNTIME/bin/gamebeyond" help 2>&1 | grep -c 'Usage: gamebeyond')"
+  # Not a named file: lib/renderers.sh was retired and later reused, so what
+  # matters is that a stale bundle carries nothing the runtime no longer has.
+  check "the bundle carries no library the runtime lacks" "" \
+    "$(cd "$BUNDLE_RUNTIME/lib" && for part in *.sh; do
+         [[ -f "$FIXTURE_REPO/lib/$part" ]] || printf '%s ' "$part"; done)"
+fi
+
+printf 'core library (swift)\n'
+if SWIFT_OUTPUT=$(cd "$FIXTURE_REPO/app" && swift run -c release GameBeyondCoreTests 2>&1); then
+  swift_line=$(grep -E '^[0-9]+ passed' <<<"$SWIFT_OUTPUT")
+  passed=$((passed + ${swift_line%% *}))
+  printf '  %s\n' "$swift_line"
+else
+  grep -E '^  FAIL|^[0-9]+ passed' <<<"$SWIFT_OUTPUT"
+  failed=$((failed + 1))
+fi
+
+printf 'prerequisite reporting\n'
+new_fixture
+EMPTY_HOME=$(mktemp -d)
+TMPDIRS+=("$EMPTY_HOME")
+DOCTOR=$(HOME="$EMPTY_HOME" GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$EMPTY_HOME" \
+  "$FIXTURE_REPO/bin/gamebeyond" doctor 2>&1 || true)
+check_true "reports a missing GameBeyondEngine rather than aborting" \
+  "$(grep -c 'GameBeyondEngine.*not staged' <<<"$DOCTOR")"
+check "does not report the retired template dependency" "0" \
+  "$(grep -c '^template' <<<"$DOCTOR")"
+check_true "reaches the last line of the report" \
+  "$(grep -c 'Steam wrapper' <<<"$DOCTOR")"
+check "reports the staged engine as JSON the app can read" "gamebeyond-engine-test" \
+  "$(run doctor --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["gameBeyondEngine"])')"
+
+printf '\n%d passed, %d failed\n' "$passed" "$failed"
+[[ "$failed" -eq 0 ]]

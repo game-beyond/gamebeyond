@@ -1,0 +1,28 @@
+#!/bin/bash
+# Everything that must pass after a change: tests, shell syntax, and a rebuilt,
+# signed, relinked app bundle. Run this rather than remembering the steps.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+printf '== tests ==\n'
+"$ROOT/tests/run-tests.sh"
+
+printf '\n== shell syntax ==\n'
+# Check under /bin/bash, not whatever bash is on PATH. macOS ships 3.2, and a
+# bash 4 expansion parses fine in a newer shell then kills the script at the
+# moment it runs — which is how an install came to do nothing at all.
+python3 -m py_compile "$ROOT"/lib/*.py || exit 1
+for script in "$ROOT"/bin/gamebeyond "$ROOT"/bin/check "$ROOT"/bin/release "$ROOT"/lib/*.sh \
+              "$ROOT"/tests/*.sh "$ROOT"/app/bin/*; do
+  /bin/bash -n "$script" || { printf 'failed: %s\n' "$script" >&2; exit 1; }
+done
+printf 'ok (%s)\n' "$(/bin/bash --version | head -1)"
+
+printf '\n== app ==\n'
+"$ROOT/app/bin/install-app" >/dev/null
+codesign --verify --deep --strict "$ROOT/app/build/GameBeyond.app"
+printf 'built, signed and linked at /Applications/GameBeyond.app\n'
+
+printf '\n== runtime ==\n'
+"$ROOT/bin/gamebeyond" doctor

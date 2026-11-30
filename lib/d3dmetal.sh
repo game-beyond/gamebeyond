@@ -1,0 +1,115 @@
+# Apple's D3DMetal, for Direct3D 12 games our open renderers cannot run.
+#
+# Never shipped or downloaded by GameBeyond: the user copies the `redist/lib`
+# folder of Apple's "Evaluation environment for Windows games" into
+# $D3DMETAL_ROOT/<version>. Turning it on only records that version for the
+# environment; launch then exports the engine's documented contract
+# (docs/app-integration.md, "User-supplied D3DMetal"), which loads D3DMetal
+# ahead of the engine's own modules without touching the engine or the prefix.
+D3DMETAL_ROOT="$DATA_ROOT/D3DMetal"
+
+# The newest version the user supplied.
+d3dmetal_latest() {
+  [[ -d "$D3DMETAL_ROOT" ]] || return 0
+  find "$D3DMETAL_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null |
+    while IFS= read -r dir; do
+      if [[ -f "$dir/external/libd3dshared.dylib" && -d "$dir/wine" ]]; then basename "$dir"; fi
+    done | sort -V | tail -1
+}
+
+d3dmetal_version() {
+  local version
+  version=$(plutil -extract 'GameBeyond D3DMetal' raw "$PLIST" 2>/dev/null)
+  printf '%s\n' "${version:-off}"
+}
+
+# The part of a copy that turns a game's DLSS into Apple's MetalFX upscaling
+# and frame interpolation (D3DMetal 3 and newer).
+d3dmetal_has_dlss() {
+  [[ -n "$1" && -f "$D3DMETAL_ROOT/$1/wine/x86_64-windows/nvngx-on-metalfx.dll" ]]
+}
+
+dlss() {
+  [[ "$(plutil -extract 'GameBeyond DLSS' raw "$PLIST" 2>/dev/null)" == on ]] &&
+    printf 'on\n' || printf 'off\n'
+}
+
+# Whether turning it on would do anything: this environment's copy when it has
+# one, the copy it would get otherwise.
+dlss_available() {
+  local version
+  version=$(d3dmetal_version)
+  [[ "$version" != off ]] || version=$(d3dmetal_latest)
+  d3dmetal_has_dlss "$version" && printf 'true\n' || printf 'false\n'
+}
+
+set_dlss() {
+  require_wrapper
+  require_stopped
+  case "$1" in
+    on)
+      [[ "$(dlss_available)" == true ]] ||
+        die "DLSS needs Apple's D3DMetal 3 or newer in $D3DMETAL_ROOT"
+      # where a game's DLSS looks for nvngx.dll; Wine has a placeholder there
+      set_reg_value system.reg 'Software\NVIDIA Corporation\Global\NGXCore' \
+        FullPath 'C:\\windows\\system32'
+      plutil -replace 'GameBeyond DLSS' -string on "$PLIST"
+      ;;
+    off) plutil -remove 'GameBeyond DLSS' "$PLIST" 2>/dev/null || true ;;
+    *) die 'dlss must be on or off' ;;
+  esac
+  printf 'DLSS %s; restart the environment to apply it.\n' "$1"
+}
+
+# DXR is Apple's default from M3 on; set so M1/M2 games that require it start.
+# Rosetta then advertises AVX, for games that check cpuid before using it.
+d3dmetal_environment() {
+  local version source
+  version=$(d3dmetal_version)
+  [[ "$version" != off ]] || return 0
+  # Steam's bootstrapper hangs before its first update with D3DMetal loaded;
+  # Steam's UI itself runs fine afterwards (it does not render through it).
+  if [[ -f "$STEAM_ROOT/steam.exe" && ! -d "$STEAM_ROOT/bin/cef" ]]; then
+    printf 'Steam has not updated yet; starting it without D3DMetal this once.\n' >&2
+    return 0
+  fi
+  source="$D3DMETAL_ROOT/$version"
+  [[ -f "$source/external/libd3dshared.dylib" ]] ||
+    die "D3DMetal $version is missing from $D3DMETAL_ROOT; turn it off or copy it back"
+  export GAMEBEYOND_DLLPATH_FIRST="$source/wine"
+  export CX_APPLEGPTK_LIBD3DSHARED_PATH="$source/external/libd3dshared.dylib"
+  export CX_ACTIVE_GRAPHICS_BACKEND=d3dmetal
+  export D3DM_SUPPORT_DXR=1 ROSETTA_ADVERTISE_AVX=1
+  if [[ "$(dlss)" == on ]] && d3dmetal_has_dlss "$version"; then
+    # games load nvngx.dll; Apple ships it under another name (CrossOver renames it)
+    [[ -e "$source/wine/x86_64-windows/nvngx.dll" ]] ||
+      ln -s nvngx-on-metalfx.dll "$source/wine/x86_64-windows/nvngx.dll" 2>/dev/null || true
+    [[ -e "$source/wine/x86_64-unix/nvngx.so" ]] ||
+      ln -s nvngx-on-metalfx.so "$source/wine/x86_64-unix/nvngx.so" 2>/dev/null || true
+    export D3DM_ENABLE_METALFX=1
+  fi
+  # Rockstar's launcher hangs at startup with D3DMetal's dxgi; its games keep it
+  if [[ "$ENV_ID" == rockstar ]]; then
+    export GAMEBEYOND_DLLPATH_FIRST_EXCLUDE=launcher.exe
+  fi
+}
+
+set_d3dmetal() {
+  local version
+  require_wrapper
+  require_stopped
+  case "$1" in
+    on)
+      version=$(d3dmetal_latest)
+      [[ -n "$version" ]] ||
+        die "no D3DMetal found: copy redist/lib from Apple's \"Evaluation environment for Windows games\" to $D3DMETAL_ROOT/<version>"
+      plutil -replace 'GameBeyond D3DMetal' -string "$version" "$PLIST"
+      printf 'D3DMetal %s is on for this environment.\n' "$version"
+      ;;
+    off)
+      plutil -remove 'GameBeyond D3DMetal' "$PLIST" 2>/dev/null || true
+      printf 'D3DMetal is off.\n'
+      ;;
+    *) die 'd3dmetal must be on or off' ;;
+  esac
+}

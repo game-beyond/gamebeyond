@@ -1,0 +1,13 @@
+build/
+.build/
+__pycache__/
+app/Resources/Steam.icns
+*.log
+.DS_Store
+# private working notes, kept in the gamebeyond-notes repository
+/.notes/
+/docs
+/know-how
+/TODO.md
+/site-preview/
+/.playwright-mcp/

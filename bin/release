@@ -1,0 +1,95 @@
+#!/bin/bash
+# Builds the release disk image: bin/release VERSION
+#
+# Ad-hoc signed by default. GAMEBEYOND_SIGN_IDENTITY signs with that Developer
+# ID (hardened runtime, timestamp); GAMEBEYOND_NOTARY_PROFILE as well notarizes
+# and staples the image (a profile saved with `xcrun notarytool
+# store-credentials`). Publishes, tags and pushes nothing: it prints the
+# `gh release create` to run.
+set -euo pipefail
+
+VERSION="${1:-}"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
+  { printf 'usage: bin/release VERSION (such as 1.0.0 or 1.0.0-beta.1)\n' >&2; exit 1; }
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+OUT="$REPO/build/release"
+STAGE="$OUT/stage"
+APP="$STAGE/GameBeyond.app"
+DMG="$OUT/GameBeyond-$VERSION.dmg"
+IDENTITY="${GAMEBEYOND_SIGN_IDENTITY:-}"
+NOTARY_PROFILE="${GAMEBEYOND_NOTARY_PROFILE:-}"
+MOUNT=''
+
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+cleanup() {
+  [[ -z "$MOUNT" ]] || hdiutil detach "$MOUNT" -force -quiet 2>/dev/null || true
+  [[ -z "$MOUNT" ]] || rmdir "$MOUNT" 2>/dev/null || true
+}
+trap cleanup EXIT
+[[ -z "$NOTARY_PROFILE" || -n "$IDENTITY" ]] ||
+  die 'GAMEBEYOND_NOTARY_PROFILE needs GAMEBEYOND_SIGN_IDENTITY: only a Developer ID build can be notarized'
+
+sign() {
+  if [[ -n "$IDENTITY" ]]; then
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$@"
+  else
+    codesign --force --sign - "$@"
+  fi
+}
+
+printf '== build ==\n'
+"$REPO/app/bin/build-app"
+# A copy, so the app/build bundle a running copy may use is never touched.
+rm -rf "$OUT"
+mkdir -p "$STAGE"
+ditto "$REPO/app/build/GameBeyond.app" "$APP"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
+# CFBundleVersion takes numbers only, so the pre-release suffix is dropped.
+plutil -replace CFBundleVersion -string "${VERSION%%-*}" "$APP/Contents/Info.plist"
+
+printf '== sign (%s) ==\n' "${IDENTITY:-ad-hoc}"
+sign --deep "$APP"
+codesign --verify --deep --strict "$APP"
+
+printf '== disk image ==\n'
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -quiet -volname "GameBeyond $VERSION" -srcfolder "$STAGE" \
+  -fs HFS+ -format UDZO -ov "$DMG"
+[[ -z "$IDENTITY" ]] || sign "$DMG"
+
+if [[ -n "$NOTARY_PROFILE" ]]; then
+  printf '== notarize ==\n'
+  xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$DMG"
+  xcrun stapler validate "$DMG"
+fi
+(cd "$OUT" && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256")
+
+printf '== verify ==\n'
+MOUNT=$(mktemp -d "${TMPDIR:-/tmp}/gamebeyond-release.XXXXXX")
+hdiutil attach "$DMG" -readonly -nobrowse -quiet -mountpoint "$MOUNT"
+MOUNTED="$MOUNT/GameBeyond.app"
+[[ -d "$MOUNTED" ]] || die 'the image has no GameBeyond.app'
+[[ "$(readlink "$MOUNT/Applications")" == /Applications ]] || die 'the image has no Applications link'
+[[ "$(plutil -extract CFBundleShortVersionString raw "$MOUNTED/Contents/Info.plist")" == "$VERSION" ]] ||
+  die 'the mounted app has the wrong version'
+for file in bin/gamebeyond lib/engine-release.sh LICENSE compat/LICENSE.notpop \
+            compat/steamwebhelper-wrapper.exe compat/socialclubhelper-wrapper.exe; do
+  [[ -s "$MOUNTED/Contents/Resources/runtime/$file" ]] || die "the mounted app is missing runtime/$file"
+done
+codesign --verify --deep --strict "$MOUNTED"
+if [[ -n "$IDENTITY" ]]; then
+  spctl --assess --type open --context context:primary-signature --verbose "$DMG" ||
+    printf 'warning: Gatekeeper does not accept the image yet (not notarized?)\n' >&2
+fi
+cleanup
+MOUNT=''
+rm -rf "$STAGE"
+
+printf '\nBuilt %s\n' "$DMG"
+cat "$DMG.sha256"
+printf '\nTo publish, after committing and tagging v%s:\n' "$VERSION"
+printf '  gh release create v%s %q %q --title %q --notes-file NOTES.md%s\n' \
+  "$VERSION" "$DMG" "$DMG.sha256" "GameBeyond $VERSION" \
+  "$([[ "$VERSION" == *-* ]] && printf ' --prerelease')"

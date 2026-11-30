@@ -1,0 +1,74 @@
+#!/bin/bash
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+REPO=$(cd "$ROOT/.." && pwd)
+APP="$ROOT/build/GameBeyond.app"
+ICONSET="$ROOT/.build/GameBeyond.iconset"
+SOURCE_ICON="$ROOT/Resources/AppIcon.png"
+
+cd "$ROOT"
+swift build -c release --arch arm64
+BIN_DIR=$(swift build -c release --arch arm64 --show-bin-path)
+
+# Build beside the real bundle and swap at the end. Building in place deletes
+# the bundle a running copy is reading from, and the app then reports its own
+# runtime as missing.
+STAGE="$ROOT/build/.GameBeyond.app.new"
+rm -rf "$STAGE" "$ICONSET"
+mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources" "$ICONSET"
+cp "$ROOT/Info.plist" "$STAGE/Contents/Info.plist"
+cp "$BIN_DIR/GameBeyondApp" \
+  "$STAGE/Contents/MacOS/GameBeyond"
+
+for spec in \
+  '16 icon_16x16.png' '32 icon_16x16@2x.png' \
+  '32 icon_32x32.png' '64 icon_32x32@2x.png' \
+  '128 icon_128x128.png' '256 icon_128x128@2x.png' \
+  '256 icon_256x256.png' '512 icon_256x256@2x.png' \
+  '512 icon_512x512.png' '1024 icon_512x512@2x.png'; do
+  size=${spec%% *}
+  name=${spec#* }
+  sips -z "$size" "$size" "$SOURCE_ICON" --out "$ICONSET/$name" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$STAGE/Contents/Resources/AppIcon.icns"
+cp "$SOURCE_ICON" "$STAGE/Contents/Resources/AppIcon.png"
+# Valve's artwork is never bundled. The app reads it from an installed Steam at
+# runtime and falls back to a symbol, so the bundle stays redistributable.
+# Ship the runtime inside the bundle so the app works wherever it is copied,
+# rather than only from a checkout. Its own paths resolve relative to the
+# script, so Resources/runtime mirrors the repository layout.
+RUNTIME="$STAGE/Contents/Resources/runtime"
+mkdir -p "$RUNTIME/bin" "$RUNTIME/compat" "$RUNTIME/lib"
+cp "$REPO/bin/gamebeyond" "$RUNTIME/bin/gamebeyond"
+chmod +x "$RUNTIME/bin/gamebeyond"
+# gamebeyond sources lib/*.sh, so the bundle is broken without them.
+cp "$REPO"/lib/*.sh "$REPO"/lib/*.py "$RUNTIME/lib/"
+cp "$REPO/compat/steam.cfg" "$REPO/compat/steamwebhelper-wrapper.c" \
+  "$REPO/compat/socialclubhelper-wrapper.c" \
+  "$REPO/compat/LICENSE.notpop" "$RUNTIME/compat/"
+# A binary release carries the MIT notice with it.
+cp "$REPO/LICENSE" "$RUNTIME/LICENSE"
+
+# Compile the launcher UI shims here so users do not need mingw-w64 themselves.
+COMPILER=$(command -v x86_64-w64-mingw32-gcc) || {
+  printf 'error: building GameBeyond requires mingw-w64 for its launcher UI shims\n' >&2
+  exit 1
+}
+"$COMPILER" -O2 -Wall -Wextra -Wpedantic -municode -DUNICODE -D_UNICODE \
+  -static -lshell32 -mwindows \
+  -o "$RUNTIME/compat/steamwebhelper-wrapper.exe" \
+  "$REPO/compat/steamwebhelper-wrapper.c"
+"$COMPILER" -O2 -Wall -Wextra -Wpedantic -municode -DUNICODE -D_UNICODE \
+  -static -mwindows -o "$RUNTIME/compat/socialclubhelper-wrapper.exe" \
+  "$REPO/compat/socialclubhelper-wrapper.c"
+printf 'Bundled the launcher UI shims\n'
+
+codesign --force --deep --sign - "$STAGE"
+
+# Swap only once the new bundle is complete and signed.
+rm -rf "$APP"
+mv "$STAGE" "$APP"
+
+printf 'Built %s\n' "$APP"
+file "$APP/Contents/MacOS/GameBeyond"

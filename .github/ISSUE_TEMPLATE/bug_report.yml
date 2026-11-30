@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in GameBeyond does not work as expected
+labels: [bug]
+body:
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: Name of the game, or "none" if the problem is in the app itself
+    validations:
+      required: true
+  - type: dropdown
+    id: launcher
+    attributes:
+      label: Launcher
+      options:
+        - Steam
+        - Rockstar Games Launcher
+        - Battle.net
+        - Epic Games Store
+        - GOG Galaxy
+        - EA app
+        - Ubisoft Connect
+        - My own installer or disc, Modern
+        - My own installer or disc, Classic (Windows XP)
+        - Not related to a launcher
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model
+      description: Apple menu > About This Mac, e.g. "MacBook Air M2, 16 GB"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "26.1"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: GameBeyond version
+      description: GameBeyond menu > About GameBeyond
+  - type: input
+    id: graphics
+    attributes:
+      label: Graphics setting
+      description: The game's Graphics choice (Automatic, Apple D3DMetal, DXVK, DXMT or Built-in), and whether you added Apple's D3DMetal
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Optional. From Show Logs in the game's settings. Remove anything personal (your name, folder names) first.
+      render: text
