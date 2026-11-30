@@ -23,12 +23,10 @@ Click **Add a Game** and choose **Installer** (an `.exe` or `.msi`) or **Disc
 image** (an `.iso` or `.img`). Give the game a name, then click **Add and
 Install**.
 
-- Leave **Older game (Windows XP)** off for most games. That is the
-  **Modern** profile, a 64-bit Windows 10.
-- Turn it on for games from the Windows XP era that will not start in Modern,
-  typically 32-bit DirectX 9 games. That is the **Classic (Windows XP)**
-  profile. Need for Speed: Underground 2 installed from disc is the reference
-  title.
+- Leave **Older game (Windows XP)** off for most games.
+- Turn it on for games from the Windows XP era, roughly 1998 to 2010, that
+  will not start otherwise. Need for Speed: Underground 2 plays this way from
+  its disc.
 
 The choice is fixed when the game is added. A disc image is mounted as drive
 `D:` every time the game starts.
@@ -74,8 +72,8 @@ Windows files, every game installed in it and their saves.
   the launcher's settings reapplies the fix.
 - **A game will not start or runs badly**: try another Graphics choice. For a
   DirectX 12 game, check that Apple's D3DMetal is added.
-- **Games with kernel-level anti-cheat** (Valorant, Call of Duty and similar)
-  cannot work. Wine cannot run those drivers, and no setting changes that.
+- **Online games with strict anti-cheat** (Valorant, Call of Duty and
+  similar) cannot work. They need real Windows, and no setting changes that.
 - **Anything else**: open an
   [issue](https://github.com/game-beyond/gamebeyond/issues/new/choose) with
   the game, the launcher, your Mac model and macOS version.
