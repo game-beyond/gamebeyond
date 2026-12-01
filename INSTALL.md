@@ -32,10 +32,10 @@ covers adding and playing games.
 
 GameBeyond shows a row at the top of Home for anything that is missing:
 
-- **Windows engine** (about 1.2 GB on disk): click **Download**. This is
-  GameBeyondEngine, the open-source Wine build that runs Windows programs. It
-  is downloaded once for every game, and checked against a checksum built
-  into the app before it is used.
+- **Windows engine** (a 228 MB download, about 1.2 GB on disk): click
+  **Download**. This is GameBeyondEngine, the open-source Wine build that runs
+  Windows programs. It is downloaded once for every game, and checked against
+  a checksum built into the app before it is used.
 - **Rosetta** (free, from Apple): click **Install**. Windows games are Intel
   programs, and Rosetta is what lets an Apple chip run them. Most Macs already
   have it.
@@ -66,8 +66,9 @@ That is the app installed. Next: [add a game](ADDING-GAMES.md).
 
 GameBeyond updates itself. It checks once a day, downloads a new version
 quietly and installs it when you quit GameBeyond. To look now, choose **Check
-for Updates…** in the GameBeyond menu. While a game is running, the update
-waits until it has ended.
+for Updates…** in the GameBeyond menu. If you choose **Install and Relaunch**
+while a game, a launcher or a download is still running, the relaunch waits
+until it has finished; quitting instead asks first, as it would anyway.
 
 To update by hand, download the new `.dmg` from
 [Releases](https://github.com/game-beyond/gamebeyond/releases/latest) and

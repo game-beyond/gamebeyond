@@ -31,8 +31,8 @@ work.
 3. Follow [ADDING-GAMES.md](ADDING-GAMES.md) to add and play a game.
 
 You need a Mac with an Apple chip (M1 or newer), macOS 26 or newer, about
-1.2 GB for GameBeyond itself, then very little per game beyond the game's own
-size.
+1.2 GB for GameBeyond itself; each launcher or game then takes little more than
+its own files.
 
 ## What works
 
