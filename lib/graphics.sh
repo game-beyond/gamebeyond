@@ -132,14 +132,16 @@ game_folder() {
   printf '%s\n' "$STEAM_ROOT/steamapps/common/$directory"
 }
 
-# appid|choice for every game with a choice of its own.
+# appid|choice for every game with a choice of its own. Keys listed from the
+# XML form and read one by one: JSON cannot hold a date or data value, so
+# converting the whole list to it failed on one and lost every choice.
 game_graphics_choices() {
-  plutil -convert json -o - "$PLIST" | /usr/bin/jq -r '
-    "GameBeyond Graphics " as $prefix
-    | to_entries
-    | map(select(.key | test("^GameBeyond Graphics [0-9]+$")))
-    | sort_by(.key)[]
-    | "\(.key | ltrimstr($prefix))|\(.value)"'
+  local listing key choice
+  listing=$(plutil -convert xml1 -o - "$PLIST" 2>/dev/null) || return 0
+  while IFS= read -r key; do
+    choice=$(plutil -extract "$key" raw "$PLIST" 2>/dev/null) || continue
+    printf '%s|%s\n' "${key#GameBeyond Graphics }" "$choice"
+  done < <(sed -n 's|^[[:space:]]<key>\(GameBeyond Graphics [0-9][0-9]*\)</key>$|\1|p' <<<"$listing" | LC_ALL=C sort)
 }
 
 set_game_graphics() {
@@ -193,10 +195,15 @@ copy_game_renderer() {
     done
   done < <(game_program_architectures "$folder")
   [[ ${#copies[@]} -gt 0 ]] || return 1
+  # Recorded before any is copied, so whatever a failed or killed copy placed
+  # is taken away like the rest, not mistaken for the game's own next time.
+  /usr/bin/jq -nc '$ARGS.positional' --args "${targets[@]}" > "$receipt" || return 1
   for ((index = 0; index < ${#copies[@]}; index++)); do
-    /bin/cp "${copies[index]}" "${targets[index]}" || return 1
+    if ! /bin/cp "${copies[index]}" "${targets[index]}"; then
+      /bin/rm -f "${targets[@]}" "$receipt"
+      return 1
+    fi
   done
-  /usr/bin/jq -nc '$ARGS.positional' --args "${targets[@]}" > "$receipt"
 }
 
 # Each directory holding a program of the game, with the architecture its
