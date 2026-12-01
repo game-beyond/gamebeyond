@@ -43,9 +43,10 @@ own installer), choose **Choose a Folder…** and pick a folder on the other
 disk. To move a game later, right-click it and choose **Move…**. A game on
 another disk can only be played while that disk is connected.
 
-Each launcher or game of your own takes about 2 GB on top of the games
-installed in it. On the Mac's own disk much of that is shared with
-GameBeyond's engine; on another disk it is stored in full.
+Besides the engine (about 1.2 GB, once), a game's Windows files take little:
+about 25 MB for the first game and 15 to 45 MB for each further one on the same
+disk. On another disk the first game costs about 1.2 GB and each further one
+about 15 MB. The games themselves come on top.
 
 ## Play
 

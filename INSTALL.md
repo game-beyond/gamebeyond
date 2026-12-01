@@ -8,9 +8,11 @@ covers adding and playing games.
 
 - A Mac with an Apple chip (M1 or newer). Intel Macs are not supported.
 - macOS 26 or newer.
-- About 3 GB free for GameBeyond's own files after your first game, plus about
-  2 GB for each launcher or game of your own you add, plus the games
-  themselves. Games can live on an external drive.
+- About 1.2 GB free for GameBeyond itself (the engine), about 25 MB more for
+  your first game's Windows files, and 15 to 45 MB for each further game on the
+  same disk, plus the games themselves. Games can live on an external drive: the
+  first game there costs about 1.2 GB and each further one about 15 MB, plus
+  the game.
 - Your own game accounts (Steam, Rockstar and so on) or your own game discs.
   GameBeyond contains no games.
 
@@ -22,13 +24,15 @@ covers adding and playing games.
 3. Open GameBeyond from Applications. macOS will refuse the first time,
    because this beta is not signed with an Apple developer certificate.
 4. Open **System Settings › Privacy & Security**, scroll down to the message
-   about GameBeyond and click **Open Anyway**. You only do this once.
+   about GameBeyond and click **Open Anyway**. You only do this once. Per
+   Apple's guide, the button is available for about an hour after the first
+   failed attempt to open the app, and it asks for your login password.
 
 ## 2. Let it fetch what it needs
 
 GameBeyond shows a row at the top of Home for anything that is missing:
 
-- **Windows engine** (about 230 MB): click **Download**. This is
+- **Windows engine** (about 1.2 GB on disk): click **Download**. This is
   GameBeyondEngine, the open-source Wine build that runs Windows programs. It
   is downloaded once for every game, and checked against a checksum built
   into the app before it is used.
@@ -43,11 +47,12 @@ them. It is Apple's software under Apple's own licence, so GameBeyond neither
 includes nor downloads it, and you add your own copy once:
 
 1. On GameBeyond's Home, under **Settings**, find **Apple's D3DMetal** and
-   click **Get from Apple**. Sign in (a free Apple account is enough) and
-   download the Game Porting Toolkit's **Evaluation environment for Windows
-   games**.
-2. Back in GameBeyond, click **Add…** and choose the file you downloaded.
-   GameBeyond copies what it needs out of it.
+   click **Get from Apple**. That opens Apple's direct download, which starts
+   after you sign in (a free Apple account is enough): the Game Porting
+   Toolkit's **Evaluation environment for Windows games**.
+2. Back in GameBeyond, click **Add…** and choose what you downloaded. Either of
+   Apple's two downloads works: the disk image or a folder. GameBeyond copies
+   what it needs out of it.
 
 GameBeyond then uses D3DMetal automatically for every game added from then
 on. For a game added earlier, choose **Apple D3DMetal** in its **Graphics**
@@ -59,8 +64,15 @@ That is the app installed. Next: [add a game](ADDING-GAMES.md).
 
 ## Updating
 
-Download the new version and replace GameBeyond in Applications. Your games,
-saves and settings are not inside the app and stay as they are.
+GameBeyond updates itself. It checks once a day, downloads a new version
+quietly and installs it when you quit GameBeyond. To look now, choose **Check
+for Updates…** in the GameBeyond menu. While a game is running, the update
+waits until it has ended.
+
+To update by hand, download the new `.dmg` from
+[Releases](https://github.com/game-beyond/gamebeyond/releases/latest) and
+replace GameBeyond in Applications. Either way, your games, saves and settings
+are not inside the app and stay as they are.
 
 ## Removing
 

@@ -459,7 +459,7 @@
     <dl class="needs">
       <div><dt>Mac</dt><dd>Apple silicon, M1 or newer</dd></div>
       <div><dt>System</dt><dd>macOS 26 or newer</dd></div>
-      <div><dt>Space</dt><dd>About 3&nbsp;GB, then 2&nbsp;GB per launcher or game of your own, plus the games</dd></div>
+      <div><dt>Space</dt><dd>About 1.2&nbsp;GB for GameBeyond itself, then very little per game beyond the game's own size</dd></div>
       <div><dt>Games</dt><dd>Your own accounts or discs. None are included.</dd></div>
     </dl>
 
@@ -467,11 +467,11 @@
       <span class="phase">Install</span>
       <ol>
         <li><div><h3>Download and open</h3><p>Get it from the <a href="https://github.com/game-beyond/gamebeyond/releases/latest" target="_blank" rel="noopener">releases page</a> and drag it to Applications. macOS blocks the first open because this beta isn't signed yet: in System Settings › Privacy &amp; Security, click <b>Open Anyway</b>. Only once.</p></div></li>
-        <li><div><h3>Let it fetch what it needs</h3><p>One click downloads GameBeyond's Windows engine (about 230&nbsp;MB). If your Mac lacks Apple's Rosetta, a second click installs it.</p></div></li>
+        <li><div><h3>Let it fetch what it needs</h3><p>Click <b>Download</b> to fetch GameBeyond's Windows engine. If your Mac lacks Apple's Rosetta, click <b>Install</b> on its row.</p></div></li>
         <li id="step-3"><div><h3>Add Apple's D3DMetal</h3><p>For many games from recent years. It is Apple's software, so GameBeyond does not include it: you download it from Apple once. Older games can skip this.</p>
           <details class="how" id="add-d3dmetal"><summary>Show me how</summary><ol>
-            <li>On GameBeyond's Home, under Settings, click <b>Get from Apple</b>. Sign in (a free Apple account is enough) and download the Game Porting Toolkit's “Evaluation environment for Windows games”.</li>
-            <li>Back in GameBeyond, click <b>Add…</b> and choose the file you downloaded.</li>
+            <li>On GameBeyond's Home, under Settings, click <b>Get from Apple</b>. Apple's download starts after you sign in (a free Apple account is enough): the Game Porting Toolkit's “Evaluation environment for Windows games”.</li>
+            <li>Back in GameBeyond, click <b>Add…</b> and choose what you downloaded. Either of Apple's two downloads works: the disk image or a folder.</li>
             <li>Games added from then on use it automatically. For one added earlier, choose <b>Apple D3DMetal</b> in its Graphics setting.</li>
           </ol></details>
         </div></li>
@@ -496,11 +496,11 @@
       <h2 id="questions-title">Questions</h2>
     </div>
     <div class="faq">
-      <details><summary>Is it really free?</summary><p>Yes. No price, no account, no ads, no tracking. The app is MIT licensed and its Windows engine is built from Wine's open source (LGPL), with that source published. The one thing it sends is a game's name to Steam's store, to find its cover art; you can turn that off.</p></details>
+      <details><summary>Is it really free?</summary><p>Yes. No price, no account, no ads, no tracking. The app is MIT licensed and its Windows engine is built from Wine's open source (LGPL), with that source published. It makes three kinds of request: a game's name to Steam's store, to find its cover art (you can turn that off); a check for updates once a day, to game-beyond.github.io; and a download of its Windows engine from GitHub.</p></details>
       <details><summary>Do I need to own the games?</summary><p>Yes. GameBeyond contains no games or launchers. It downloads each launcher from its maker, and you sign in with your own account.</p></details>
       <details><summary>Will my game run?</summary><p>Many will, some won't, and online games with strict anti-cheat never will. Trying costs nothing: removing a game deletes everything set up for it.</p></details>
       <details><summary>Does it work on Intel Macs?</summary><p>No. It needs an Apple chip (M1 or newer) and macOS 26 or newer.</p></details>
-      <details><summary>How do I remove it?</summary><p>Remove each game in the app (this also deletes its saves), then delete the app. What's left, such as the engine, is in <code>~/Library/Application Support/GameBeyond</code>; delete that folder too.</p></details>
+      <details><summary>How do I remove it?</summary><p>First connect any disk you moved games to: a game on a disk that isn't connected is kept, and the app names it. Then go to Home, then Settings, and click <b>Remove Everything…</b> to delete every game you added, their saves, the engine and the D3DMetal copy. Last, drag the app to the Bin.</p></details>
       <details><summary>Something is broken. Where do I say so?</summary><p>Open an issue on <a href="https://github.com/game-beyond/gamebeyond/issues" target="_blank" rel="noopener">GitHub</a> with the game's name, your Mac model and what happened. A report that a game works helps just as much.</p></details>
     </div>
   </div>
@@ -511,7 +511,7 @@
     <img class="icon" src="icon.png" alt="" width="72" height="72">
     <div class="head">
       <h2 id="closing-title">Try it with a game you already own</h2>
-      <p>Free, with nothing to sign up for. Delete one folder and nothing is left behind.</p>
+      <p>Free, with nothing to sign up for. One button in the app removes everything it added.</p>
     </div>
     <div class="actions">
       <a class="button primary" href="https://github.com/game-beyond/gamebeyond/releases/latest" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>Download for Mac</a>

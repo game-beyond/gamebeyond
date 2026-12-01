@@ -31,8 +31,8 @@ work.
 3. Follow [ADDING-GAMES.md](ADDING-GAMES.md) to add and play a game.
 
 You need a Mac with an Apple chip (M1 or newer), macOS 26 or newer, about
-3 GB for the first game's Windows files and about 2 GB for each launcher or
-game of your own after that, plus the games themselves.
+1.2 GB for GameBeyond itself, then very little per game beyond the game's own
+size.
 
 ## What works
 
@@ -71,8 +71,11 @@ kinds of report help.
 
 ## Building from source
 
-You need Swift 6.2 with a macOS 26 SDK (Apple's Command Line Tools are
-enough), mingw-w64 (`x86_64-w64-mingw32-gcc`) and Rosetta 2.
+You need macOS 26 and Swift 6.2 (Apple's Command Line Tools are enough; Xcode
+is not required), and mingw-w64 (`brew install mingw-w64`), which
+`app/bin/build-app` uses for the launcher shims. Rosetta 2 is needed to run
+games. The first build needs network: SwiftPM fetches Sparkle as a prebuilt
+binary.
 
 ```sh
 ./bin/gamebeyond doctor         # what is present and what is missing
@@ -87,11 +90,13 @@ that publishes it.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The app bundle holds only this repository's
-code. GameBeyondEngine is LGPL-2.1-or-later Wine plus libraries under their
-own licences, each shipped with its licence text, with the source published
-beside every engine release. Apple's D3DMetal, game launchers and games are
-never shipped; they come from their makers under their terms.
+MIT, see [LICENSE](LICENSE). The app bundle holds this repository's code
+and [Sparkle](https://sparkle-project.org), which updates the app (MIT; its
+notice ships in the bundle as `runtime/LICENSE.sparkle`). GameBeyondEngine is
+LGPL-2.1-or-later Wine plus libraries under their own licences, each shipped
+with its licence text, with the source published beside every engine release.
+Apple's D3DMetal, game launchers and games are never shipped; they come from
+their makers under their terms.
 
 GameBeyond is an independent project, not affiliated with or endorsed by
 Apple, Valve, Rockstar Games or any other company named here.
