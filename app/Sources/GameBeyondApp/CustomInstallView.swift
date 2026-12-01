@@ -15,6 +15,7 @@ struct CustomInstallView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
+            SystemCheckRow(model: model)
             RosettaRow(model: model)
             EngineDownloadRow(model: model)
             VStack(alignment: .leading, spacing: 8) {
@@ -32,7 +33,7 @@ struct CustomInstallView: View {
                     }
                     .padding(Layout.groupPadding)
                 }
-                .disabled(model.system?.blocksInstalls == true)
+                .disabled(model.system?.blocksInstalls ?? true)
             }
 
             if !model.installableClients.isEmpty {
@@ -50,7 +51,7 @@ struct CustomInstallView: View {
                         }
                         .padding(Layout.groupPadding)
                     }
-                    .disabled(model.system?.blocksInstalls == true)
+                    .disabled(model.system?.blocksInstalls ?? true)
                 }
             }
 

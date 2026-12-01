@@ -230,6 +230,8 @@ final class GameBeyondModel: ObservableObject {
     @Published var hasLoaded = false
     /// The machine's readiness, shown on Home.
     @Published var system: SystemReport?
+    /// The runtime's answer did not read as a report: treated as not ready.
+    @Published var systemReportFailed = false
 
     /// Rarely changes, so it is read once rather than on every poll.
     func loadSystemReport() {
@@ -239,6 +241,7 @@ final class GameBeyondModel: ObservableObject {
                 await CommandRunner.run(executable, ["doctor", "--json"]).output
             }.value
             system = SystemReport.parse(output)
+            systemReportFailed = system == nil
         }
     }
 
@@ -481,6 +484,8 @@ final class GameBeyondModel: ObservableObject {
     /// the engine download.
     func progress(in environment: String) -> Double? { progresses[environment] }
     func activity(in environment: String) -> String? { activities[environment] }
+    func clearActivity(in environment: String) { activities.removeValue(forKey: environment) }
+    func isCancellable(_ environment: String) -> Bool { cancellableEnvironments.contains(environment) }
 
     func stopSelected() {
         run(["stop"], label: "Stopping \(selectedName)")

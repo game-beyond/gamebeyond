@@ -25,6 +25,9 @@ extension GameBeyondModel {
             environment: Self.removeEverythingKey,
             completion: { [weak self] removed in
                 guard let self else { return }
+                for key in [Self.engineDownload, Self.rosettaSetup, Self.d3dmetalSetup] {
+                    self.clearActivity(in: key)
+                }
                 if removed {
                     self.changeSelection(to: "steam")
                     self.forgetPreferences()

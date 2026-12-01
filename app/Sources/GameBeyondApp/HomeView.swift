@@ -19,6 +19,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
+                SystemCheckRow(model: model)
                 RosettaRow(model: model)
                 EngineDownloadRow(model: model)
                 if !model.hasLoaded {

@@ -34,7 +34,10 @@ struct EngineDownloadRow: View {
                         } else {
                             ProgressView().controlSize(.small)
                         }
-                        Button("Cancel", role: .destructive) { model.cancel(key) }
+                        // busy for Remove Everything too, which has no Cancel
+                        if model.isCancellable(key) {
+                            Button("Cancel", role: .destructive) { model.cancel(key) }
+                        }
                     } else {
                         Button("Download") { model.downloadEngine() }
                             .buttonStyle(.borderedProminent)
