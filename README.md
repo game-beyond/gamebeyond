@@ -55,6 +55,13 @@ Found a game that works, or one that does not? Open an
 [issue](https://github.com/game-beyond/gamebeyond/issues/new/choose); both
 kinds of report help.
 
+## Tip the developer
+
+GameBeyond is free and stays free. If it gave you a good evening, you can
+[sponsor its developer](https://github.com/sponsors/Gyvastis). A tip supports
+the time spent on GameBeyond's own open-source code; it buys nothing, and
+comes with no support or feature promises.
+
 ## How it works
 
 - `app/` is a native SwiftUI app. It calls `bin/gamebeyond`, a Bash command
