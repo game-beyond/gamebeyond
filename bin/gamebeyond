@@ -62,7 +62,7 @@ WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
 # live beside the script rather than under GAMEBEYOND_ROOT, which points at the
 # data directory under test.
 GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
-for part in settings steam renderers d3dmetal graphics performance location \
+for part in exit settings steam renderers d3dmetal graphics performance location \
   engine-release engine-fetch rosetta compact remove-all; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
@@ -70,20 +70,6 @@ done
 die() {
   printf 'error: %s\n' "$*" >&2
   exit 1
-}
-
-# What has to be undone however the command ends, newest first. The one EXIT
-# trap runs every cleanup, so adding one never drops another, such as the lock
-# finish_command releases. Each is a function name.
-EXIT_CLEANUPS=""
-on_exit() {
-  [[ " $EXIT_CLEANUPS " == *" $1 "* ]] || EXIT_CLEANUPS="$1 $EXIT_CLEANUPS"
-  trap run_exit_cleanups EXIT
-}
-
-run_exit_cleanups() {
-  local cleanup
-  for cleanup in $EXIT_CLEANUPS; do "$cleanup" || true; done
 }
 
 GAMEBEYOND_ENGINE="$WRAPPER/Contents/SharedSupport/gamebeyond-engine"
@@ -260,7 +246,7 @@ sweep_engine_swaps() {
   for path in "$GAMEBEYOND_ENGINES"/.*.incoming.* "$GAMEBEYOND_ENGINES"/.*.previous.*; do
     [[ -e "$path" ]] || continue
     owner=${path##*.}
-    [[ "$owner" =~ ^[0-9]+$ ]] && ! ps -p "$owner" >/dev/null 2>&1 || continue
+    ! owner_alive "$path" "$owner" || continue
     name=${path##*/.}
     name=${name%.*.*}
     if [[ "$path" == *.previous.* && ! -e "$GAMEBEYOND_ENGINES/$name" ]]; then
@@ -312,6 +298,8 @@ stage_gamebeyond_engine() {
     # Swap rather than write in place, so an interrupted restage cannot leave a
     # half-copied engine where a complete one used to be.
     if [[ -d "$target" ]]; then
+      # dated now, so a sweep sees it as this process's, not an older one's
+      touch "$target"
       mv "$target" "$previous"
       mv "$incoming" "$target" || die "could not replace the staged engine: $target"
       printf 'Replaced the previously staged %s.\n' "$name"
@@ -407,6 +395,8 @@ run_gamebeyond_command() (
 run_gamebeyond_wine() (
   prepare_gamebeyond_environment
   require_not_busy
+  # launch waits for this before it says Starting (see launch_gamebeyond)
+  [[ -z "${WINE_STARTED_MARKER:-}" ]] || : > "$WINE_STARTED_MARKER"
   exec "$GAMEBEYOND_ENGINE/bin/wine" "$@"
 )
 
@@ -450,10 +440,27 @@ launch_gamebeyond() {
   args+=("$@")
   log_dir="$WRAPPER/Contents/SharedSupport/Logs"
   mkdir -p "$log_dir"
+  local started="$log_dir/.wine-started.$$" job reason
+  /bin/rm -f "$started"
   (
     cd "$directory"
+    WINE_STARTED_MARKER="$started"
     run_gamebeyond_wine "${args[@]}"
   ) </dev/null >"$log_dir/GameBeyondEngine.log" 2>&1 &
+  job=$!
+  # Wine's own busy check, just before it starts, can still find the
+  # environment taken by a command that began after the one in the
+  # foreground. Waited for, so that refusal reaches the caller rather than
+  # only the log.
+  until [[ -e "$started" ]]; do
+    if ! kill -0 "$job" 2>/dev/null; then
+      [[ -e "$started" ]] && break
+      reason=$(sed -n 's/^error: //p' "$log_dir/GameBeyondEngine.log" | tail -n 1)
+      die "${reason:-GameBeyondEngine did not start; see its log}"
+    fi
+    sleep 0.05
+  done
+  /bin/rm -f "$started"
   # So Home can say when you last played, for games Steam keeps no record of.
   plutil -replace 'GameBeyond Last Played' -integer "$(date +%s)" "$PLIST" 2>/dev/null || true
   printf 'Starting %s with GameBeyond Engine (Beta).\n' "$ENV_ID"
@@ -864,12 +871,23 @@ program_icon() {
   [[ "$status" == 0 || "$status" == 2 ]] || return 75
 }
 
+# Where to keep an icon: PATH in the environment, or, while another command
+# holds it (a move copying it), a place outside, as written into the original
+# it would be lost with it. The listing and exe-icon still answer meanwhile.
+icon_cache() {
+  if environment_busy; then
+    printf '%s/gamebeyond-icons/%s.ico\n' "${TMPDIR:-/tmp}" "$(md5 -qs "$1")"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 # The icon the game's own executable carries, kept beside the environment's
 # metadata. Empty when there is no executable yet or it carries none; one
 # that could not be read is tried again on the next listing.
 environment_icon() {
   program_icon "$WRAPPER/Contents/drive_c/$(current_launch_executable)" \
-    "$WRAPPER/Contents/Resources/GameIcon.ico" || true
+    "$(icon_cache "$WRAPPER/Contents/Resources/GameIcon.ico")" || true
 }
 
 # The icon of any program in the environment, such as each game a launcher
@@ -897,7 +915,7 @@ exe_icon() {
   # A link could lead anywhere; the program itself is what is read.
   [[ "$program" == "$top/"* && -f "$program" && ! -L "$program" ]] || return 0
   # Relative to the environment, so the name survives moving it.
-  program_icon "$program" "$WRAPPER/Contents/Resources/Icons/$(md5 -qs "${program#"$root"/}").ico"
+  program_icon "$program" "$(icon_cache "$WRAPPER/Contents/Resources/Icons/$(md5 -qs "${program#"$root"/}").ico")"
 }
 
 # Whether Play would do something: our engine, and the executable it points at.

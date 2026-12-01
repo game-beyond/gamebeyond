@@ -33,12 +33,14 @@ compact_environment() {
   COMPACTED_BYTES=0
   donor=$(compact_donor "$root") || donor=''
   if [[ -n "$donor" ]]; then
+    refuse_if_started "$root"
     printf 'Sharing the engine with another environment on this disk...\n'
     share_identical_files "$root" "$donor" /dev/null \
       <(list_regular_files "$donor/Contents/SharedSupport/gamebeyond-engine") \
       <(list_regular_files "$engine")
   fi
   if [[ -n "$windows" ]]; then
+    refuse_if_started "$root"
     printf 'Sharing Windows files with the engine...\n'
     share_identical_files "$root" "$donor" <(list_regular_files "$engine") \
       <([[ -z "$donor" ]] || list_regular_files "$donor/Contents/SharedSupport/prefix/drive_c/windows") \
@@ -71,6 +73,15 @@ compact_donor() {
     [[ -n "$other" ]] || other="$real"
   done
   [[ -n "$other" ]] && printf '%s\n' "$other"
+}
+
+# Before replacing files after a walk that can take a while: the selected
+# environment, when ROOT is it, must still not be running. A game started
+# just before compact took the lock passed its busy check unseen.
+refuse_if_started() {
+  [[ "$(cd "$WRAPPER" 2>/dev/null && pwd -P)" == "$1" ]] || return 0
+  ! environment_running ||
+    die "$ENV_ID started while it was being compacted; files shared so far stay as they are, quit it to share the rest"
 }
 
 free_kilobytes() {

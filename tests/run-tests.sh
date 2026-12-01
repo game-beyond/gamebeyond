@@ -165,6 +165,13 @@ cut_swap KILL
 run engine-stage "$REBUILT" >/dev/null 2>&1
 check "the next stage puts back an engine a killed re-stage set aside" "11.0-rebuilt" "$(staged_version)"
 check "and clears what it left" "0" "$(swap_leftovers)"
+sleep 30 &
+SWAP_HOLDER=$!
+mkdir "$ROOT/Engines/.gamebeyond-engine-test.previous.$SWAP_HOLDER"
+touch -t 200001010000 "$ROOT/Engines/.gamebeyond-engine-test.previous.$SWAP_HOLDER"
+run engine-stage "$REBUILT" >/dev/null 2>&1
+check "and what a process whose pid was since reused left" "0" "$(swap_leftovers)"
+kill "$SWAP_HOLDER" 2>/dev/null; wait "$SWAP_HOLDER" 2>/dev/null || true
 check_true "rejects an unknown engine-stage option" \
   "$(run engine-stage "$ROOT/engine-source" --force | grep -c 'error:')"
 # The cached base is matched on the manifest, not the name, so a same-name
@@ -230,6 +237,11 @@ check "a second fetch downloads nothing" "0" \
 check_true "starts over from a partial that cannot be resumed" \
   "$(fetch release.tar.xz "$RELEASE_SHA" | grep -c "staged: $ROOT/Engines/$RELEASE_NAME")"
 check "and leaves no download behind" "0" "$(find "$ROOT/Engines/.downloads" -mindepth 1 | grep -c .)"
+/bin/rm -rf "$ROOT/Engines/$RELEASE_NAME"
+check "a fetch gives back the caller's signal traps" "trap -- 'echo mine' SIGTERM" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENGINE_URL="file://$RELEASE_WORK/release.tar.xz" \
+       GAMEBEYOND_ENGINE_SHA256="$RELEASE_SHA" /bin/bash -c \
+       'source "$1"; trap "echo mine" TERM; fetch_gamebeyond_engine >/dev/null 2>&1; trap -p TERM' _ "$FIXTURE_REPO/bin/gamebeyond")"
 check_true "reports the download size as JSON the app can read" \
   "$(run doctor --json | python3 -c 'import json,sys; print("engineDownloadMegabytes" in json.load(sys.stdin))' |
      grep -c True)"
@@ -644,8 +656,11 @@ cab -d "$CAB_WORK/out" "$CAB_WORK/evil.tar"
 check "a name climbing out moves nothing from outside" "victim" "$(cat "$CAB_WORK/tmp/victim" 2>/dev/null)"
 check "an absolute name neither" "absolute" "$(cat "$CAB_WORK/absolute" 2>/dev/null)"
 check "nor a file reached through a link" "secret" "$(cat "$CAB_WORK/secret/file" 2>/dev/null)"
-check "extracts only the cabinet's own files, never a link" "./Other.txt ./Sub/Good.DLL" \
-  "$(cd "$CAB_WORK/out" && find . -type f -o -type l | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+check "extracts the cabinet's own files" "./Other.txt ./Sub/Good.DLL" \
+  "$(cd "$CAB_WORK/out" && find ./Other.txt ./Sub -type f | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+check "never a link" "0" "$(find "$CAB_WORK/out" -type l | grep -c .)"
+check_true "and says a listed file was not delivered" \
+  "$(cab -d "$CAB_WORK/out2" "$CAB_WORK/evil.tar"; echo "status $?" | grep -c 'status [1-9]')"
 check "leaves no staging behind" "0" "$(find "$CAB_WORK/tmp/inner" -mindepth 1 | grep -c .)"
 rm -rf "$CAB_WORK/out" && mkdir -p "$CAB_WORK/out" "$CAB_WORK/elsewhere"
 ln -s "$CAB_WORK/elsewhere" "$CAB_WORK/out/sub"
@@ -656,6 +671,47 @@ rm -rf "$CAB_WORK/out" && mkdir -p "$CAB_WORK/out"
 cab -L -F '*.dll' -d "$CAB_WORK/out" "$CAB_WORK/evil.tar"
 check "filters without regard to case, and lowercases" "good" "$(cat "$CAB_WORK/out/sub/good.dll" 2>/dev/null)"
 check "and extracts nothing else" "1" "$(find "$CAB_WORK/out" -type f | grep -c .)"
+# Nothing is made outside, not even a folder on the way through a link.
+rm -rf "$CAB_WORK/out" "$CAB_WORK/elsewhere" && mkdir -p "$CAB_WORK/out" "$CAB_WORK/elsewhere"
+ln -s "$CAB_WORK/elsewhere" "$CAB_WORK/out/lnk"
+python3 - "$CAB_WORK" <<'PY'
+import io, sys, tarfile
+work = sys.argv[1]
+def archive(path, entries):
+    with tarfile.open(path, "w") as out:
+        for name, data, mode in entries:
+            info = tarfile.TarInfo(name)
+            if data is None:
+                info.type, info.mode = tarfile.DIRTYPE, mode
+                out.addfile(info)
+            else:
+                info.size = len(data)
+                out.addfile(info, io.BytesIO(data))
+archive(work + "/through.tar", [("lnk/new/f.dll", b"evil\n", 0)])
+# a folder whose mode lets nobody in, and names the listing gets wrong
+archive(work + "/odd.tar", [("Locked/", None, 0o644), ("Locked/inner.dll", b"in\n", 0),
+                            ("C:/drive.dll", b"drive\n", 0), ("\u00dcn\u00ef.dll", b"utf\n", 0)])
+PY
+cab -d "$CAB_WORK/out" "$CAB_WORK/through.tar"
+check "makes no folder through a link in the target" "0" "$(find "$CAB_WORK/elsewhere" -mindepth 1 | grep -c .)"
+rm -rf "$CAB_WORK/out" && mkdir -p "$CAB_WORK/out"
+CAB_STATUS=$(LC_ALL=C TMPDIR="$CAB_WORK/tmp/inner" "$CABEXTRACT" -F '*.dll' -d "$CAB_WORK/out" "$CAB_WORK/odd.tar" >/dev/null 2>&1; echo $?)
+check "delivers what the C locale lists differently, and a name with a drive letter" "0:drive:utf" \
+  "$CAB_STATUS:$(cat "$CAB_WORK/out/drive.dll"):$(cat "$CAB_WORK/out/$(printf '\303\234n\303\257.dll')" 2>/dev/null)"
+check "and leaves no staging behind, even a folder it could not enter" "0" \
+  "$(find "$CAB_WORK/tmp/inner" -mindepth 1 | grep -c .)"
+# Cancelled while it extracts, it leaves nothing either: the second read of
+# the cabinet, a pipe here, waits until it is cancelled.
+mkfifo "$CAB_WORK/slow.cab"
+TMPDIR="$CAB_WORK/tmp/inner" "$CABEXTRACT" -d "$CAB_WORK/out" "$CAB_WORK/slow.cab" >/dev/null 2>&1 &
+CAB_PID=$!
+cat "$CAB_WORK/odd.tar" > "$CAB_WORK/slow.cab"
+for _ in {1..50}; do [[ -n "$(ls "$CAB_WORK/tmp/inner")" ]] && break; sleep 0.1; done
+kill -TERM "$CAB_PID"
+# lets its archive reader go, so the cancel is handled
+/usr/bin/perl -e 'open(my $pipe, "+<", $ARGV[0])' "$CAB_WORK/slow.cab"
+wait "$CAB_PID" 2>/dev/null
+check "a cancel leaves no staging behind" "0" "$(find "$CAB_WORK/tmp/inner" -mindepth 1 | grep -c .)"
 
 printf 'renaming\n'
 new_fixture
@@ -1401,11 +1457,78 @@ for command in 'status' 'status --json' 'environments' 'renderers --json' 'graph
   # shellcheck disable=SC2086
   check "$command still answers" "0" "$(refused $command)"
 done
+# An icon read meanwhile is kept outside: written into the original, it
+# would be lost with it.
+make_icon_exe "$ROOT/Environments/steam.app/Contents/drive_c/game.exe"
+check_true "an icon read meanwhile is kept outside the environment" \
+  "$(run exe-icon 'C:\game.exe' | grep -v "^$ROOT/Environments" | grep -c '\.ico$')"
+check "and nothing is written into it" "0" \
+  "$(run environments >/dev/null; find "$ROOT/Environments/steam.app/Contents/Resources" -name '*.ico' 2>/dev/null | grep -c .)"
+# A lock whose pid now belongs to a process started after it was written,
+# as after a crash or power loss, holds nothing.
+touch -t 200001010000 "$ROOT/Environments/.steam.app.lock"
+check "a lock whose pid was reused holds nothing" "0" "$(refused desktop off)"
+printf '%s\n' "$BUSY_PID" > "$ROOT/Environments/.steam.app.lock"
 kill "$BUSY_PID" 2>/dev/null; wait "$BUSY_PID" 2>/dev/null || true
 run tool winecfg >/dev/null
 check_true "once the command is gone, Wine starts again" "$(grep -c winecfg "$GAMEBEYOND_TEST_LOG")"
 rm -f "$ROOT/Environments/.steam.app.lock"
 unset GAMEBEYOND_TEST_LOG
+
+# A game started just before a move or compact took the lock passed its busy
+# check unseen; it is seen before anything is switched or replaced, so its
+# saves are not lost with the old copy.
+new_fixture
+RACE_STUBS="$ROOT/race-stubs"
+mkdir -p "$RACE_STUBS" "$ROOT/far"
+RACE_FAR=$(cd "$ROOT/far" && pwd -P)
+export GAMEBEYOND_TEST_SERVER_PID="$ROOT/race-server.pid"
+RACE_SERVER="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/wineserver"
+# TOOL starts the environment's stand-in Wine server, once, then does its job
+race_stub() {
+  printf '#!/bin/sh\nif [ ! -s "%s" ]; then "%s" --serve >/dev/null 2>&1 &\n  while [ ! -s "%s" ]; do sleep 0.05; done\nfi\nexec %s "$@"\n' \
+    "$GAMEBEYOND_TEST_SERVER_PID" "$RACE_SERVER" "$GAMEBEYOND_TEST_SERVER_PID" "$2" > "$RACE_STUBS/$1"
+  chmod +x "$RACE_STUBS/$1"
+}
+race_over() { run stop >/dev/null; /bin/rm -f "$GAMEBEYOND_TEST_SERVER_PID" "$RACE_STUBS"/ditto "$RACE_STUBS"/df; }
+# far looks like another disk, so the move copies
+printf '#!/bin/sh\nif [ "$1" = -f ] && [ "$2" = %%d ]; then case "$3" in "%s"*) echo 999; exit 0 ;; esac; fi\nexec /usr/bin/stat "$@"\n' \
+  "$RACE_FAR" > "$RACE_STUBS/stat"
+chmod +x "$RACE_STUBS/stat"
+race_stub ditto /usr/bin/ditto
+RACE_OUT=$(PATH="$RACE_STUBS:$PATH" run move-env "$ROOT/far")
+check_true "a game started during a move's copy stops the move" \
+  "$(grep -c 'steam started while it was being moved, so it was not moved' <<<"$RACE_OUT")"
+check_true "leaving the environment where it was" \
+  "$([[ -d "$ROOT/Environments/steam.app" && ! -L "$ROOT/Environments/steam.app" ]] && echo 1)"
+check "and no copy" "0" "$(find "$ROOT/far" -mindepth 1 -maxdepth 1 | grep -c .)"
+race_over
+RACE_ENGINE="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/lib/wine/x86_64-windows"
+head -c 100000 /dev/urandom > "$RACE_ENGINE/race.dll"
+cp "$RACE_ENGINE/race.dll" "$ROOT/Environments/steam.app/Contents/drive_c/windows/system32/race.dll"
+RACE_INODE=$(stat -f %i "$ROOT/Environments/steam.app/Contents/drive_c/windows/system32/race.dll")
+race_stub df /bin/df
+check_true "a game started during compact's walk stops it" \
+  "$(PATH="$RACE_STUBS:$PATH" run compact | grep -c 'steam started while it was being compacted')"
+check "before it replaces a file" "$RACE_INODE" \
+  "$(stat -f %i "$ROOT/Environments/steam.app/Contents/drive_c/windows/system32/race.dll")"
+race_over
+unset GAMEBEYOND_TEST_SERVER_PID
+# A command that takes the environment between launch's own check and Wine's
+# last one: the refusal reaches the caller, not only the log.
+sleep 30 &
+RACE_HOLDER=$!
+RACE_ENV_SH="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/engine-env.sh"
+cp "$RACE_ENV_SH" "$ROOT/engine-env.saved"
+printf 'printf "%%s\\n" "%s" > "%s"\n' "$RACE_HOLDER" "$ROOT/Environments/.steam.app.lock" >> "$RACE_ENV_SH"
+RACE_OUT=$(run launch; echo "status $?")
+check_true "a launch refused at Wine's own check says so" "$(grep -c 'busy with another command' <<<"$RACE_OUT")"
+check "and fails without saying it is starting" "0:1" \
+  "$(grep -c '^Starting' <<<"$RACE_OUT"):$(grep -c 'status [1-9]' <<<"$RACE_OUT")"
+check "nor recording it as played" "" "$(plutil -extract 'GameBeyond Last Played' raw "$ROOT/Environments/steam.app/Contents/Info.plist" 2>/dev/null)"
+cp "$ROOT/engine-env.saved" "$RACE_ENV_SH"
+kill "$RACE_HOLDER" 2>/dev/null; wait "$RACE_HOLDER" 2>/dev/null || true
+rm -f "$ROOT/Environments/.steam.app.lock"
 
 printf 'desktop\n'
 # A launcher keeps a fixed Windows desktop for its login and browser windows;
@@ -1464,6 +1587,17 @@ check_true "a hive that cannot be written is left whole" "$(cmp -s "$USER_REG" "
 check "with nothing beside it" "0" "$(find "$(dirname "$USER_REG")" -maxdepth 1 -name '.*gamebeyond-new*' | grep -c .)"
 run windows win7 >/dev/null
 check "a hive keeps its mode" "600" "$(stat -f %Lp "$USER_REG")"
+sleep 0 & wait "$!"
+: > "$(dirname "$USER_REG")/.user.reg.gamebeyond-new.$!"
+run windows win10 >/dev/null
+check "a temporary a killed write left is cleared" "0" \
+  "$(find "$(dirname "$USER_REG")" -maxdepth 1 -name '.*gamebeyond-new*' | grep -c .)"
+mv "$USER_REG" "$ROOT/user.reg.real"
+ln -s "$ROOT/user.reg.real" "$USER_REG"
+run windows win81 >/dev/null
+check_true "a linked hive stays linked and is written where it leads" \
+  "$([[ -L "$USER_REG" ]] && grep -c '"Version"="win81"' "$ROOT/user.reg.real")"
+rm "$USER_REG" && mv "$ROOT/user.reg.real" "$USER_REG"
 check_true "rejects a version Wine does not know" \
   "$(run windows win95 | grep -c 'error:')"
 
@@ -1670,6 +1804,9 @@ printf '#!/bin/sh\n[ "$1" = status ] && { printf "{\\"selected\\": {}}\\n{}\\n";
 chmod +x "$RENDERER_TOOL"
 check "an engine status of two documents falls back to none" "{}" \
   "$(run renderers --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["active"]))')"
+printf '#!/bin/sh\n[ "$1" = capabilities ] && { printf "{}\\n{}\\n"; exit 0; }\nexec "$0.real" "$@"\n' > "$RENDERER_TOOL"
+check_true "unreadable capabilities say what is wrong and what to do" \
+  "$(run renderers --json | grep -c 'not one JSON object.*created again')"
 mv "$RENDERER_TOOL.real" "$RENDERER_TOOL"
 
 printf 'legacy 32-bit Windows XP profile\n'
@@ -2553,6 +2690,15 @@ check_true "an exit cleanup added later keeps the lock's" \
 check "and only that one place sets the exit trap" "1" \
   "$(cat "$FIXTURE_REPO/bin/gamebeyond" "$FIXTURE_REPO"/lib/*.sh | grep -v '^[[:space:]]*#' | grep -c 'trap .* EXIT')"
 
+check_true "a subshell's exit cleanup does not run the parent's, releasing its lock" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c \
+       'source "$1"; lock_environment steam; mine() { :; }; ( on_exit mine ); [[ -e "$ENVIRONMENTS/.steam.app.lock" ]] && echo 1' \
+       _ "$FIXTURE_REPO/bin/gamebeyond" 2>/dev/null)"
+check_true "and one cleanup that dies skips no other" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c \
+       'source "$1"; root=$2; first() { : > "$root/first-ran"; }; failing() { die broken; }; on_exit first; on_exit failing' \
+       _ "$FIXTURE_REPO/bin/gamebeyond" "$ROOT" >/dev/null 2>&1; [[ -e "$ROOT/first-ran" ]] && echo 1)"
+
 printf 'packaging\n'
 # gamebeyond sources lib/*.sh, so a bundle without them runs nothing.
 BUNDLE_RUNTIME="$FIXTURE_REPO/app/build/GameBeyond.app/Contents/Resources/runtime"
@@ -2684,11 +2830,18 @@ printf '  removing from %s\n' "$SHARED_ROOT"
 [[ -n "$SHARED_ROOT" && "$SHARED_ROOT" == "$(cd "$SHARED" && pwd -P)" ]] ||
   { printf 'ABORT: remove-all would act on %s, not %s\n' "$SHARED_ROOT" "$SHARED" >&2; exit 1; }
 SHARED_OUT=$(GAMEBEYOND_ROOT="$SHARED" GAMEBEYOND_DATA="$SHARED" "$FIXTURE_REPO/bin/gamebeyond" remove-all --yes 2>&1)
-check "keeps what is not GameBeyond's in a shared data folder" ".hidden-mine Environments Photos notes.txt" \
+check "keeps what is not GameBeyond's in a shared data folder" ".gamebeyond-removing .hidden-mine Environments Photos notes.txt" \
   "$(ls -A "$SHARED" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 check "and in its Environments" "my-list.txt" "$(ls -A "$SHARED/Environments" | tr '\n' ' ' | sed 's/ $//')"
 check "with every file in it" "mine" "$(cat "$SHARED/Photos/one.jpg")"
 check "and names each" "4" "$(grep -c '^Left as it is, not made by GameBeyond: ' <<<"$SHARED_OUT")"
+check "and does not claim everything is gone" "0:1" \
+  "$(grep -c '^Everything GameBeyond' <<<"$SHARED_OUT"):$(grep -c 'stays, holding the files above' <<<"$SHARED_OUT")"
+rm "$SHARED/Environments/my-list.txt"
+mkdir -p "$SHARED/Covers"
+SHARED_OUT=$(GAMEBEYOND_ROOT="$SHARED" GAMEBEYOND_DATA="$SHARED" "$FIXTURE_REPO/bin/gamebeyond" remove-all --yes 2>&1)
+check "a rerun finishes once Environments is gone, covers written again too" ".gamebeyond-removing .hidden-mine Photos notes.txt" \
+  "$(ls -A "$SHARED" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 # Cancelled partway (the app sends SIGTERM on quit), running it again
 # finishes the job: once between two games, once among the rest.
 new_fixture
@@ -2721,15 +2874,15 @@ cancelled_remove_all
 check_true "a cancel among the data folder's files stops it" "$([[ ! -d "$ROOT/Environments/steam.app" && -d "$ROOT/Engines" ]] && echo 1)"
 /bin/rm -r "$KILL_STUBS" "$ROOT/Environments/.discs/zz-kill" "$ROOT/remove-all.pid"
 check_true "running it again finishes the job" \
-  "$(run remove-all --yes | tail -1 | grep -c 'Everything GameBeyond put on this Mac is removed')"
+  "$(run remove-all --yes | tail -1 | grep -c "GameBeyond's files are removed")"
 check "leaving none of GameBeyond's files" ":" \
   "$(ls -A "$ROOT" | grep -xE 'Engines|D3DMetal|Covers|Environments' | tr '\n' ' ' | sed 's/ $//'):$(ls -A "$ROOT/Environments" 2>/dev/null | tr '\n' ' ')"
 NOT_OURS=$(mktemp -d)
 TMPDIRS+=("$NOT_OURS")
 printf 'mine\n' > "$NOT_OURS/document"
-check_true "refuses a data folder that is not GameBeyond's" \
+check_true "a data folder holding nothing of GameBeyond's has nothing to remove" \
   "$(GAMEBEYOND_ROOT="$NOT_OURS" GAMEBEYOND_DATA="$NOT_OURS" "$FIXTURE_REPO/bin/gamebeyond" remove-all --yes 2>&1 |
-     grep -c 'not GameBeyond')"
+     grep -c '^Nothing to remove.$')"
 check_true "and leaves it alone" "$([[ -f "$NOT_OURS/document" ]] && echo 1)"
 # only the read-only check, never remove-all itself, against real folders
 removable_root() {
