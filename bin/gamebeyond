@@ -63,7 +63,7 @@ WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
 # data directory under test.
 GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 for part in settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch rosetta; do
+  engine-release engine-fetch rosetta compact; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -658,6 +658,8 @@ build_base_env() {
   # earlier had nothing to act on and every new environment came up exposing
   # the home folder while reporting "off".
   set_home_access off >/dev/null
+  # Every environment is cloned from here, so each inherits what this shares.
+  compact_environment "$base"
 
   WRAPPER="$previous"
   refresh_env_paths
@@ -694,7 +696,10 @@ create_wrapper() {
   # An APFS clone is instant and shares storage with the base until written to,
   # so a second environment costs neither the download nor the disk again.
   printf 'Creating the environment...\n'
-  cp -c -R "$base" "$WRAPPER" 2>/dev/null || ditto "$base" "$WRAPPER"
+  if ! cp -c -R "$base" "$WRAPPER" 2>/dev/null; then
+    ditto "$base" "$WRAPPER"
+    compact_environment "$WRAPPER"
+  fi
   refresh_env_paths
   install_gamebeyond_engine
   apply_environment_defaults
@@ -1382,6 +1387,8 @@ Commands:
   move-env FOLDER     move this environment's files into FOLDER (another disk
                       too), leaving a link in its place; the Environments
                       folder moves it back
+  compact             let identical files in this environment share disk space
+                      with its engine and other environments on the same disk
   new-env NAME [--profile winxp32] [--in FOLDER]
                       create an empty environment for your own installer,
                       kept in FOLDER when given.
@@ -1503,6 +1510,7 @@ case "$command" in
   exe-icon) [[ $# -eq 2 ]] || die 'exe-icon requires a program path'; exe_icon "$2" ;;
   rename-env) [[ $# -eq 2 ]] || die 'rename-env requires a name'; rename_environment "$2" ;;
   move-env) [[ $# -eq 2 ]] || die 'move-env requires a folder'; move_environment "$2" ;;
+  compact) [[ $# -eq 1 ]] || die 'compact takes no arguments'; compact_current_environment ;;
   new-env)
     [[ $# -ge 2 ]] || die 'new-env requires a name'
     name="$2" profile=modern location=""

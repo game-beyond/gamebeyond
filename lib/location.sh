@@ -8,14 +8,20 @@ environment_offline() {
   [[ -L "${1:-$WRAPPER}" && ! -d "${1:-$WRAPPER}" ]]
 }
 
-# Wine prefixes need symlinks and Unix permissions, which exFAT, FAT and NTFS
-# do not keep.
-require_unix_volume() {
-  local device type
+# The file system a folder is on, such as apfs, hfs or exfat.
+volume_type() {
+  local device
   # mount prints "<device> on <path> (<type>, ...)"; diskutil wants a volume,
   # not any folder on it.
   device=$(df -P "$1" | awk 'NR == 2 { print $1 }')
-  type=$(mount | awk -v device="$device" '$1 == device { sub(/^.*\(/, ""); sub(/,.*/, ""); print; exit }')
+  mount | awk -v device="$device" '$1 == device { sub(/^.*\(/, ""); sub(/,.*/, ""); print; exit }'
+}
+
+# Wine prefixes need symlinks and Unix permissions, which exFAT, FAT and NTFS
+# do not keep.
+require_unix_volume() {
+  local type
+  type=$(volume_type "$1")
   [[ -n "$type" ]] || die "cannot tell what kind of disk $1 is on"
   case "$type" in
     apfs|hfs) ;;
@@ -392,6 +398,10 @@ move_environment() {
       /bin/rm -rf "$staging"
       die "copying failed; $ENV_ID is unchanged"
     fi
+    # The copier is done; its pid may be reused while this runs.
+    COPIER=''
+    # Still staging, so a cancel here leaves the original as it was.
+    compact_environment "$staging"
     copied=1
   fi
 
