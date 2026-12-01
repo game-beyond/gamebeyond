@@ -6,8 +6,11 @@
 #
 # Not shielded from a cancel, which deleting 100 GB would make unresponsive:
 # every step leaves what running it again finishes. A game goes by remove-env,
-# renamed away before it is deleted; Environments, which marks the folder as
-# GameBeyond's, goes last.
+# renamed away before it is deleted, and REMOVAL_MARKER, written before
+# anything goes, marks the folder as GameBeyond's until nothing of it is left:
+# Environments may be gone while your files, or covers the open app wrote
+# again, keep the folder.
+REMOVAL_MARKER='.gamebeyond-removing'
 
 remove_everything() {
   [[ "${1:-}" == --yes && $# -eq 1 ]] ||
@@ -19,6 +22,7 @@ remove_everything() {
   # first, as it may link a copy again: that one is then removed like any other
   sweep_leftovers "$ENVIRONMENTS"
   require_own_links "$root"
+  : > "$root/$REMOVAL_MARKER"
   # what a move left on a disk that is not connected, told before the record goes
   while IFS= read -r line; do
     [[ -z "$line" || -d "$(dirname "/${line#*/}")" ]] ||
@@ -53,7 +57,9 @@ remove_everything() {
     printf '%s is on a disk that is not connected: %s\n' \
       "$(offline_environment_label "$id" "$root")" "$(readlink "$root/Environments/$id.app")"
   done
-  if [[ ${#kept[@]} -eq 0 ]]; then
+  if [[ ${#kept[@]} -eq 0 && -e "$root" ]]; then
+    printf "GameBeyond's files are removed; %s stays, holding the files above that it did not make.\n" "$root"
+  elif [[ ${#kept[@]} -eq 0 ]]; then
     printf 'Everything GameBeyond put on this Mac is removed.\n'
   elif [[ ${#kept[@]} -eq 1 ]]; then
     printf 'Everything else is removed; 1 game on a disk that is not connected was kept.\n'
@@ -64,8 +70,8 @@ remove_everything() {
 
 # The data root's real path, printed only when it is safe to empty: not /, a
 # whole disk, the home folder or above it, nor the folder holding this
-# program, and holding GameBeyond's own folders. Nothing printed when there is
-# no data root at all.
+# program. Nothing printed when there is no data root or nothing of GameBeyond's
+# in it: its own folders, or the marker of a removal cut short.
 removable_data_root() {
   local root home program
   [[ "$DATA_ROOT" == /?* ]] || die "refusing to remove an unclear data folder: '$DATA_ROOT'"
@@ -77,8 +83,7 @@ removable_data_root() {
     die "refusing to remove $root: it is a whole disk"
   [[ "$home/" != "$root/"* && "$program/" != "$root/"* ]] ||
     die "refusing to remove $root: it holds your home folder or GameBeyond itself"
-  [[ -d "$root/Environments" || -d "$root/Engines" ]] ||
-    die "refusing to remove $root: it is not GameBeyond's data folder"
+  [[ -d "$root/Environments" || -d "$root/Engines" || -f "$root/$REMOVAL_MARKER" ]] || return 0
   [[ ! -e "$root/.git" ]] || die "refusing to remove $root: it is a checkout"
   [[ ! -L "$root/Environments" ]] || die "refusing to remove $root: its Environments is a link"
   printf '%s\n' "$root"
@@ -115,7 +120,7 @@ require_nothing_running() {
   done
   for lock in "$ENVIRONMENTS"/.*.lock; do
     holder=$(cat "$lock" 2>/dev/null) || continue
-    if [[ "$holder" =~ ^[0-9]+$ && "$holder" != "$$" ]] && ps -p "$holder" >/dev/null 2>&1; then
+    if [[ "$holder" != "$$" ]] && owner_alive "$lock" "$holder"; then
       id=${lock##*/.}
       running+=" ${id%.app.lock}"
     fi
@@ -166,6 +171,8 @@ remove_data_root_contents() {
         printf 'Left as it is, not made by GameBeyond: %s\n' "$entry"
         continue
       fi
+    elif [[ "$name" == "$REMOVAL_MARKER" ]]; then
+      continue
     elif [[ " $DATA_ROOT_NAMES " != *" $name "* ]]; then
       printf 'Left as it is, not made by GameBeyond: %s\n' "$entry"
       continue
@@ -175,6 +182,9 @@ remove_data_root_contents() {
   done
   [[ "$status" -eq 0 ]] || die "some files in $root could not be removed"
   rmdir "$root/Environments" 2>/dev/null || true
+  # the marker last, and only with the folder: kept, it lets a rerun finish
+  [[ -n "$(ls -A "$root" | grep -vx "$REMOVAL_MARKER")" ]] && return 0
+  /bin/rm -f "$root/$REMOVAL_MARKER"
   if rmdir "$root" 2>/dev/null && [[ -L "$DATA_ROOT" ]]; then
     /bin/rm -f "$DATA_ROOT"
   fi
