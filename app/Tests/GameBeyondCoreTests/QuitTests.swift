@@ -11,20 +11,40 @@ func testQuit(_ t: inout Harness) {
     t.expectEqual(rockstar?.detail, "Quitting GameBeyond ends it. Anything unsaved is lost.",
                   "says what is lost")
 
-    let download = QuitWarning(playing: [], busy: ["Downloading the Windows engine"])
+    let engine = QuitWarning.Work(label: "Downloading the Windows engine", command: "engine-fetch")
+    let move = QuitWarning.Work(label: "Moving Steam", command: "move-env")
+    let removal = QuitWarning.Work(label: "Removing everything", command: "remove-all")
+    let rosetta = QuitWarning.Work(label: "Installing Rosetta", command: "rosetta-install")
+    t.expectEqual(engine.kind, .resumes, "the engine download resumes")
+    t.expectEqual(move.kind, .move, "a move is undone")
+    t.expectEqual(removal.kind, .removeAll, "removing everything stops part way")
+    t.expectEqual(rosetta.kind, .other, "anything else just stops")
+
+    let download = QuitWarning(playing: [], busy: [engine])
     t.expectEqual(download?.message, "Downloading the Windows engine is still running.",
                   "a busy command alone is still a reason to ask")
     t.expectEqual(download?.detail, "Quitting stops it; it picks up where it left off next time.",
-                  "says it resumes")
-    t.expectEqual(QuitWarning(playing: [], busy: ["Moving Steam", "Removing everything"])?.detail,
-                  "Quitting stops them; they pick up where they left off next time.",
+                  "only the engine download promises to resume")
+    t.expectEqual(QuitWarning(playing: [], busy: [move])?.detail,
+                  "Quitting stops it and undoes it; it has to be started again.", "a move is undone")
+    t.expectEqual(QuitWarning(playing: [], busy: [removal])?.detail,
+                  "Quitting stops it part way: some things will already be gone, "
+                  + "and Remove Everything has to be run again to finish.",
+                  "removing everything is named for what it leaves")
+    t.expectEqual(QuitWarning(playing: [], busy: [rosetta])?.detail, "Quitting stops it.",
+                  "anything else promises nothing")
+    let several = QuitWarning(playing: [], busy: [rosetta, move])
+    t.expectEqual(several?.message, "Installing Rosetta and Moving Steam are still running.",
                   "several commands")
+    t.expectEqual(several?.detail, "Quitting stops installing Rosetta. "
+                  + "Quitting stops moving Steam and undoes it; it has to be started again.",
+                  "each says what it leaves")
 
-    let both = QuitWarning(playing: ["Portal 2", "Steam"], busy: ["Downloading the Windows engine"])
+    let both = QuitWarning(playing: ["Portal 2", "Steam"], busy: [engine])
     t.expectEqual(both?.message, "Portal 2 and Steam are still running.", "games come first")
     t.expectEqual(both?.detail,
-                  "Quitting GameBeyond ends them. Anything unsaved is lost. It also stops "
-                  + "downloading the Windows engine, which picks up where it left off next time.",
+                  "Quitting GameBeyond ends them. Anything unsaved is lost. Quitting stops "
+                  + "downloading the Windows engine; it picks up where it left off next time.",
                   "and the command after them")
     t.expectEqual(QuitWarning.list(["A", "B", "C"]), "A, B and C", "lists three")
 

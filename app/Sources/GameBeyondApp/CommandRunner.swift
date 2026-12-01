@@ -49,6 +49,13 @@ final class RunningCommand: @unchecked Sendable {
         }
     }
 
+    /// Whether its process is still going, as quitting waits for it.
+    var isRunning: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return process?.isRunning ?? false
+    }
+
     var wasCancelled: Bool {
         lock.lock()
         defer { lock.unlock() }

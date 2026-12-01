@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor
 final class GameBeyondAppDelegate: NSObject, NSApplicationDelegate {
     private let manager = GameBeyondPaths.manager
+    /// Commands Quit Anyway cancelled, waited for before games are stopped.
+    private var cancelled: [RunningCommand] = []
     /// One window, one model: the quit prompt and updates ask it what runs.
     private(set) lazy var model = GameBeyondModel()
     private lazy var updaterDelegate = UpdaterDelegate(model: model)
@@ -34,7 +36,7 @@ final class GameBeyondAppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Quit Anyway")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
-        model.cancelAllCommands()
+        cancelled = model.cancelAllCommands()
         return .terminateNow
     }
 
@@ -81,6 +83,10 @@ final class GameBeyondAppDelegate: NSObject, NSApplicationDelegate {
 
     private func stopAll() {
         let deadline = Date().addingTimeInterval(Self.shutdownTimeout)
+        // within the same budget, and never past it: no KILL
+        while cancelled.contains(where: \.isRunning) && Date() < deadline {
+            usleep(50_000)
+        }
         // Fall back to the default environment when the list cannot be read, so
         // a failure here still stops the common case.
         let targets = environmentIDs()

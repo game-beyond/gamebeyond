@@ -17,15 +17,26 @@ func testRealDoctor(_ t: inout Harness) {
         let pipe = Pipe()
         process.executableURL = repository.appendingPathComponent("bin/gamebeyond")
         process.arguments = ["doctor", "--json"]
-        var environment = ProcessInfo.processInfo.environment
-        environment["GAMEBEYOND_ROOT"] = fixture.path
-        environment["GAMEBEYOND_DATA"] = fixture.path
-        process.environment = environment
+        // nothing inherited: a developer's GAMEBEYOND_ENGINE_SOURCE or
+        // GAMEBEYOND_ENV would change the answer
+        process.environment = [
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            "HOME": fixture.path,
+            "GAMEBEYOND_ROOT": fixture.path,
+            "GAMEBEYOND_DATA": fixture.path,
+        ]
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         try process.run()
+        // its output is a few lines, well within the pipe's buffer
+        guard exited.wait(timeout: .now() + 30) == .success else {
+            process.terminate()
+            t.expect(false, "doctor --json did not finish within 30 seconds")
+            return
+        }
         let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
         t.expectEqual(process.terminationStatus, 0, "doctor --json succeeds")
         guard let report = SystemReport.parse(output) else {
             t.expect(false, "the app reads the runtime's report: \(output)")

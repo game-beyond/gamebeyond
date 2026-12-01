@@ -128,16 +128,27 @@ final class GameBeyondModel: ObservableObject {
 
     /// What is still running, in words. A stop is left out: quitting stops
     /// everything anyway.
-    var runningWork: [String] {
-        busyEnvironments.filter { activeCommands[$0] != "stop" }
-            .compactMap { busyLabels[$0] }.sorted()
+    var runningWork: [QuitWarning.Work] {
+        busyEnvironments.filter { activeCommands[$0] != "stop" }.sorted()
+            .compactMap { environment in
+                busyLabels[environment].map {
+                    QuitWarning.Work(label: $0, command: activeCommands[environment])
+                }
+            }
     }
 
-    /// Quitting: every command's whole process group, so none outlives the
-    /// app or runs on from a bundle an update has replaced.
-    func cancelAllCommands() {
-        for command in currentCommands.values { command.cancel() }
+    /// Quitting, best effort: TERM to every command's whole process group,
+    /// so none should outlive the app or run on from a bundle an update has
+    /// replaced. A command may ignore it; the caller waits a while for them.
+    func cancelAllCommands() -> [RunningCommand] {
+        let commands = Array(currentCommands.values)
+        for command in commands { command.cancel() }
+        return commands
     }
+
+    /// Nothing can be added while the Mac lacks the engine or Rosetta, or
+    /// while that is not known.
+    var installsBlocked: Bool { system?.blocksInstalls ?? true }
 
     func isRunning(_ environment: String) -> Bool {
         runningEnvironments.contains(environment)
@@ -171,9 +182,10 @@ final class GameBeyondModel: ObservableObject {
     /// because the `@State` macro needs a SwiftUI plugin the Command Line
     /// Tools do not ship.
     @Published var hoveredRow: String?
-    /// The game grid's width, for its column count; here for the same reason.
-    /// One grid shows at a time.
-    @Published var gameGridWidth: CGFloat = 0
+    /// How many columns the game grid fits; here for the same reason. Only
+    /// the count is kept, so resizing redraws only when it changes. One grid
+    /// shows at a time.
+    @Published var gameGridColumns = 1
     /// A downloaded update waiting for games and commands to end, in words.
     @Published var updateWaiting: String?
     /// Home is a place, not a client, so selection tracks it separately.
@@ -232,16 +244,23 @@ final class GameBeyondModel: ObservableObject {
     @Published var system: SystemReport?
     /// The runtime's answer did not read as a report: treated as not ready.
     @Published var systemReportFailed = false
+    @Published var checkingSystem = false
 
     /// Rarely changes, so it is read once rather than on every poll.
+    /// A doctor that hangs is killed past this and counts as a failure.
+    static let systemReportTimeout: Double = 30
+
     func loadSystemReport() {
         let executable = manager
+        checkingSystem = true
         Task {
             let output = await Task.detached(priority: .utility) {
-                await CommandRunner.run(executable, ["doctor", "--json"]).output
+                await CommandRunner.run(executable, ["doctor", "--json"], onProgress: nil,
+                                        timeout: Self.systemReportTimeout).output
             }.value
             system = SystemReport.parse(output)
             systemReportFailed = system == nil
+            checkingSystem = false
         }
     }
 
@@ -500,18 +519,26 @@ final class GameBeyondModel: ObservableObject {
         showingInstaller = true
     }
 
+    /// `launch` under a handle, so quitting cancels it like any command
+    /// rather than stopping the environment before Wine is up.
+    private func launch(in target: String) async -> CommandResult {
+        let handle = RunningCommand()
+        currentCommands[target] = handle
+        defer { currentCommands.removeValue(forKey: target) }
+        return await CommandRunner.run(manager, ["launch"], onProgress: nil, handle: handle,
+                                       environment: target)
+    }
+
     func launchSelected() {
         let target = selected
         guard !isBusy(target), selectedIsInstalled, supported else { return }
         let name = selectedName
         markBusy(target, label: "Opening \(name)")
         setActivity("Opening \(name)…", for: target)
-        let executable = manager
         let paths = processPaths(for: target)
         markUsed(target)
         Task {
-            let result = await CommandRunner.run(
-                executable, ["launch"], environment: target)
+            let result = await launch(in: target)
             guard result.code == 0 else {
                 busyEnvironments.remove(target)
                 refresh()
@@ -961,10 +988,8 @@ final class GameBeyondModel: ObservableObject {
             // again asks its existing instance to show that window.
             markBusy(target, label: "Restoring \(name)")
             setActivity("Restoring \(name)…", for: target)
-            let executable = manager
             Task {
-                let result = await CommandRunner.run(
-                    executable, ["launch"], environment: target)
+                let result = await launch(in: target)
                 guard result.code == 0 else {
                     busyEnvironments.remove(target)
                     setActivity("Failed: " + (result.output.isEmpty
@@ -1091,7 +1116,7 @@ final class GameBeyondModel: ObservableObject {
 
     var canInstallCustom: Bool {
         !newEnvironmentName.trimmingCharacters(in: .whitespaces).isEmpty
-            && newEnvironmentNameProblem == nil
+            && newEnvironmentNameProblem == nil && !installsBlocked
     }
 
     /// The runtime keys environments by the id made from the name, so a name

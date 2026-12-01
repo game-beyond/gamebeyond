@@ -33,7 +33,7 @@ struct CustomInstallView: View {
                     }
                     .padding(Layout.groupPadding)
                 }
-                .disabled(model.system?.blocksInstalls ?? true)
+                .disabled(model.installsBlocked)
             }
 
             if !model.installableClients.isEmpty {
@@ -51,7 +51,7 @@ struct CustomInstallView: View {
                         }
                         .padding(Layout.groupPadding)
                     }
-                    .disabled(model.system?.blocksInstalls ?? true)
+                    .disabled(model.installsBlocked)
                 }
             }
 

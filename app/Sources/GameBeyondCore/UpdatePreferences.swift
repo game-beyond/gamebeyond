@@ -1,7 +1,9 @@
 import Foundation
 
-/// Hidden defaults for testing updates. Neither weakens them: every update
-/// must still carry the EdDSA signature of the key in Info.plist.
+/// Hidden defaults for testing updates. Every update must still carry the
+/// EdDSA signature of the key in Info.plist, so neither can get anything
+/// unsigned installed; but a local process can point the feed at an empty
+/// one and so stop updates arriving.
 public enum UpdatePreferences {
     /// "beta" also offers test releases: `defaults write <bundle id> GameBeyondUpdateChannel beta`
     public static let channelKey = "GameBeyondUpdateChannel"

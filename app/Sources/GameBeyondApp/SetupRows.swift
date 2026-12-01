@@ -111,9 +111,14 @@ struct SystemCheckRow: View {
         if model.systemReportFailed {
             GroupBox {
                 DetailRow(title: "GameBeyond could not check this Mac.", symbol: "exclamationmark.triangle",
-                          detail: "Nothing can be added until it can see Rosetta and its Windows engine.") {
-                    Button("Try Again") { model.loadSystemReport() }
-                        .buttonStyle(.borderedProminent)
+                          detail: model.checkingSystem ? "Checking…"
+                              : "Nothing can be added until it can see Rosetta and its Windows engine.") {
+                    if model.checkingSystem {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Try Again") { model.loadSystemReport() }
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
                 .padding(Layout.groupPadding)
             }

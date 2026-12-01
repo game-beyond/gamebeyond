@@ -83,12 +83,12 @@ struct GameGrid: View {
     private static let spacing: CGFloat = 14
 
     /// As many as the adaptive grid fits across.
-    private var columns: Int {
-        max(1, Int((model.gameGridWidth + Self.spacing) / (Self.minimum + Self.spacing)))
+    private static func columns(width: CGFloat) -> Int {
+        max(1, Int((width + spacing) / (minimum + spacing)))
     }
 
     private var emptySlots: Int {
-        max(0, columns - games.count - (more == nil ? 0 : 1))
+        max(0, model.gameGridColumns - games.count - (more == nil ? 0 : 1))
     }
 
     var body: some View {
@@ -99,7 +99,10 @@ struct GameGrid: View {
             if let more { MoreGamesTile(more: more, model: model) }
             ForEach(0..<emptySlots, id: \.self) { _ in EmptySlot() }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { model.gameGridWidth = $0 }
+        // the count, not the width: called only when it changes
+        .onGeometryChange(for: Int.self) { Self.columns(width: $0.size.width) } action: { columns in
+            if model.gameGridColumns != columns { model.gameGridColumns = columns }
+        }
     }
 }
 
@@ -115,7 +118,8 @@ private struct MoreGamesTile: View {
     let more: MoreGames
     @ObservedObject var model: GameBeyondModel
 
-    private var hovering: Bool { model.hoveredRow == more.title }
+    private var hoverKey: String { "more-games:" + more.title }
+    private var hovering: Bool { model.hoveredRow == hoverKey }
 
     var body: some View {
         Button(action: more.action) {
@@ -145,7 +149,8 @@ private struct MoreGamesTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { model.hoveredRow = $0 ? more.title : nil }
+        .onHover { model.hoveredRow = $0 ? hoverKey : nil }
+        .onDisappear { if hovering { model.hoveredRow = nil } }
     }
 }
 

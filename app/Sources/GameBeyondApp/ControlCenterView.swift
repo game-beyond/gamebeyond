@@ -264,20 +264,22 @@ struct ControlCenterView: View {
                 .disabled(true)
         } else if model.canRetry {
             bigButton("Try Again", symbol: "arrow.clockwise") { model.retry() }
+                .disabled(model.installsBlocked)
         } else if !model.wrapperExists {
             bigButton("Install", symbol: "square.and.arrow.down") {
                 if let client = model.selectedClient { model.install(client) }
             }
-            .disabled(model.selectedClient == nil)
+            .disabled(model.selectedClient == nil || model.installsBlocked)
         } else if model.selectedClient?.state == .incomplete {
             bigButton("Finish Installing", symbol: "arrow.clockwise") {
                 if let client = model.selectedClient { model.install(client) }
             }
+            .disabled(model.installsBlocked)
         } else if !model.selectedIsInstalled {
             bigButton("Install", symbol: "arrow.down.circle") {
                 if let client = model.selectedClient { model.install(client) }
             }
-            .disabled(model.selectedClient == nil)
+            .disabled(model.selectedClient == nil || model.installsBlocked)
         } else if model.selectedNeedsLaunchExecutable {
             bigButton("Choose What Starts the Game", symbol: "scope") {
                 model.chooseLaunchExecutable()
