@@ -234,6 +234,83 @@ check_true "reports the download size as JSON the app can read" \
   "$(run doctor --json | python3 -c 'import json,sys; print("engineDownloadMegabytes" in json.load(sys.stdin))' |
      grep -c True)"
 
+printf 'engine update offer\n'
+new_fixture
+RELEASE_NAME=$(source "$FIXTURE_REPO/lib/engine-release.sh"; printf '%s' "$ENGINE_RELEASE_NAME")
+OFFER_WORK=$(mktemp -d)
+TMPDIRS+=("$OFFER_WORK")
+# Two releases: one an older app was pinned to, and this one's.
+offer_archive() {
+  make_engine_source "$OFFER_WORK/$1" "$1"
+  tar -cJf "$OFFER_WORK/$1.tar.xz" -C "$OFFER_WORK" "$1"
+  shasum -a 256 "$OFFER_WORK/$1.tar.xz" | awk '{print $1}'
+}
+OLDER_SHA=$(offer_archive gamebeyond-engine-0.9)
+PINNED_SHA=$(offer_archive "$RELEASE_NAME")
+older_app_fetch() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
+    GAMEBEYOND_ENGINE_URL="file://$OFFER_WORK/gamebeyond-engine-0.9.tar.xz" /bin/bash -c '
+      source "$1"
+      ENGINE_RELEASE_NAME=gamebeyond-engine-0.9 ENGINE_RELEASE_ASSET=gamebeyond-engine-0.9.tar.xz
+      ENGINE_RELEASE_SHA256="$2"
+      fetch_gamebeyond_engine' _ "$FIXTURE_REPO/bin/gamebeyond" "$OLDER_SHA" 2>&1
+}
+pinned_fetch() {
+  GAMEBEYOND_ENGINE_URL="file://$OFFER_WORK/$RELEASE_NAME.tar.xz" GAMEBEYOND_ENGINE_SHA256="$1" run engine-fetch
+}
+doctor_field() { run doctor --json | /usr/bin/jq -r ".$1"; }
+staged_engines() { ls "$ROOT/Engines" | grep '^gamebeyond-engine-' | paste -sd' ' -; }
+has_base() { [[ -e "$ROOT/Environments/.base.app" ]] && echo 1 || echo 0; }
+engine_of() { /usr/bin/jq -r .name "$ROOT/Environments/$1.app/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json"; }
+check "doctor names the engine this version is pinned to" "$RELEASE_NAME" "$(doctor_field pinnedEngine)"
+mkdir -p "$ROOT/Engines/.downloads" "$ROOT/Engines/my-notes"
+printf 'old\n' > "$ROOT/Engines/.downloads/gamebeyond-engine-0.8.tar.xz.part"
+printf 'mine\n' > "$ROOT/Engines/my-notes/keep"
+older_app_fetch >/dev/null
+check "staging an engine removes those current no longer points to" "gamebeyond-engine-0.9" "$(staged_engines)"
+check "and the base made from the old one" "0" "$(has_base)"
+check "but nothing else of the engines folder" "mine" "$(cat "$ROOT/Engines/my-notes/keep")"
+check "existing games keep their own engine" "gamebeyond-engine-test" "$(engine_of steam)"
+run_env older create >/dev/null
+check "after an app update, the staged engine is not the pinned one: an offer" "gamebeyond-engine-0.9" \
+  "$(doctor_field gameBeyondEngine)"
+pinned_fetch "$(printf '0%.0s' {1..64})" >/dev/null
+check_true "a failed download removes no engine and no base" \
+  "$([[ "$(staged_engines)" == gamebeyond-engine-0.9 && "$(has_base)" == 1 ]] && echo 1)"
+pinned_fetch "$PINNED_SHA" >/dev/null
+check "the download stages the pinned engine, ending the offer" "$RELEASE_NAME" "$(doctor_field gameBeyondEngine)"
+check "with only that engine left" "$RELEASE_NAME" "$(staged_engines)"
+check "and no partial download of another release" "0" "$(ls -A "$ROOT/Engines/.downloads" 2>/dev/null | grep -c .)"
+check "the base goes with the engine it was made from" "0" "$(has_base)"
+check "games keep theirs until they are updated" "gamebeyond-engine-test gamebeyond-engine-0.9" \
+  "$(engine_of steam) $(engine_of older)"
+run_env newer create >/dev/null
+check "new games get the new engine" "$RELEASE_NAME" "$(engine_of newer)"
+# A base being prepared for a new game, under its lock, is left alone.
+make_engine_source "$ROOT/engine-later" gamebeyond-engine-later
+sleep 30 &
+BASE_HOLDER=$!
+printf '%s\n' "$BASE_HOLDER" > "$ROOT/Environments/..base.app.lock"
+run engine-stage "$ROOT/engine-later" >/dev/null
+check_true "a base another command holds is kept" "$([[ -d "$ROOT/Environments/.base.app" ]] && echo 1)"
+kill "$BASE_HOLDER" 2>/dev/null; wait "$BASE_HOLDER" 2>/dev/null
+run engine-stage "$ROOT/engine-later" >/dev/null
+check "and goes once it is free" "0" "$([[ -e "$ROOT/Environments/.base.app" ]] && echo 1 || echo 0)"
+check "the engine just staged is never removed" "gamebeyond-engine-later" \
+  "$(ls "$ROOT/Engines" | grep '^gamebeyond-engine-' | paste -sd' ' -)"
+# A create waits for a base another command is preparing, rather than
+# building over it.
+sleep 30 &
+BASE_HOLDER=$!
+printf '%s\n' "$BASE_HOLDER" > "$ROOT/Environments/..base.app.lock"
+run_env waiting create > "$ROOT/waiting.out" &
+WAITING=$!
+sleep 1.5
+check_true "a create waits while the base is being prepared" "$(kill -0 "$WAITING" 2>/dev/null && echo 1)"
+kill "$BASE_HOLDER" 2>/dev/null; wait "$BASE_HOLDER" 2>/dev/null
+wait "$WAITING"
+check_true "and carries on once it is free" "$(grep -c '^Ready\.$' "$ROOT/waiting.out")"
+
 printf 'fresh environments\n'
 new_fixture
 check_true "create refuses when no engine is staged" \

@@ -594,6 +594,24 @@ t.expectEqual(sized?.engineDownloadPrompt, "GameBeyond needs its Windows engine 
 t.expect(SystemReport.parse(reportJSON.replacingOccurrences(
     of: "\"rosetta\": true", with: "\"rosetta\": true, \"engineDownloadMegabytes\": null")) != nil,
          "reads a size the runtime has not pinned")
+t.expect(SystemReport.parse(reportJSON)?.engineUpdateAvailable == false,
+         "no pinned engine named, no update offered")
+let pinned = SystemReport.parse(reportJSON.replacingOccurrences(
+    of: "\"rosetta\": true",
+    with: "\"rosetta\": true, \"engineDownloadMegabytes\": 228, \"pinnedEngine\": \"gamebeyond-engine-2\""))
+t.expect(pinned?.engineUpdateAvailable == true, "a pinned engine not staged is offered")
+t.expectEqual(pinned?.engineOffer?.title, "A newer Windows engine is available (about 228 MB).",
+              "the offer names the newer engine and its size")
+t.expectEqual(pinned?.engineOffer?.detail,
+              "New games use it; your games keep theirs until you update them.",
+              "and says existing games keep theirs")
+t.expect(pinned?.isReady == true, "the staged engine keeps everything working meanwhile")
+let current = SystemReport.parse(reportJSON.replacingOccurrences(
+    of: "\"rosetta\": true",
+    with: "\"rosetta\": true, \"pinnedEngine\": \"gamebeyond-engine-11.0-cx26.3.0\""))
+t.expect(current?.engineOffer == nil, "the pinned engine staged: nothing to offer")
+t.expectEqual(noBeta?.engineOffer?.detail, "Downloaded once, for every game.",
+              "the first download keeps its own offer")
 let withD3DMetal = SystemReport.parse(reportJSON.replacingOccurrences(
     of: "\"rosetta\": true", with: "\"rosetta\": true, \"d3dmetal\": \"4.0b3\""))
 t.expect(withD3DMetal?.hasD3DMetal == true, "reads the D3DMetal copy the user added")

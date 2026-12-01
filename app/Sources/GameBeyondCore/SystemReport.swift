@@ -31,10 +31,39 @@ public struct SystemReport: Equatable, Sendable, Decodable {
     /// Nothing can be installed or played until the engine is downloaded.
     public var needsEngine: Bool { (gameBeyondEngine ?? "").isEmpty }
 
+    /// The engine this version of GameBeyond is pinned to. Optional so an
+    /// older runtime still decodes; absent means no offer.
+    public let pinnedEngine: String?
+
+    /// After an app update, the engine it is pinned to is not the one staged.
+    /// Until it is downloaded, the staged one keeps serving new games.
+    public var engineUpdateAvailable: Bool {
+        guard !needsEngine, let pinned = pinnedEngine, !pinned.isEmpty else { return false }
+        return pinned != gameBeyondEngine
+    }
+
     /// What the download offer says, with its size when it is known.
     public var engineDownloadPrompt: String {
-        let size = engineDownloadMegabytes.map { " (about \($0) MB)" } ?? ""
-        return "GameBeyond needs its Windows engine\(size)."
+        "GameBeyond needs its Windows engine\(sizeNote)."
+    }
+
+    public struct EngineOffer: Equatable, Sendable {
+        public let title: String
+        public let detail: String
+    }
+
+    /// The download row: the first engine, or a newer one; nil for none.
+    public var engineOffer: EngineOffer? {
+        if needsEngine {
+            return EngineOffer(title: engineDownloadPrompt, detail: "Downloaded once, for every game.")
+        }
+        guard engineUpdateAvailable else { return nil }
+        return EngineOffer(title: "A newer Windows engine is available\(sizeNote).",
+                           detail: "New games use it; your games keep theirs until you update them.")
+    }
+
+    private var sizeNote: String {
+        engineDownloadMegabytes.map { " (about \($0) MB)" } ?? ""
     }
 
     public static func parse(_ output: String) -> SystemReport? {

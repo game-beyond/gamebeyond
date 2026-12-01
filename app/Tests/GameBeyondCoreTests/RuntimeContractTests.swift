@@ -46,6 +46,8 @@ func testRealDoctor(_ t: inout Harness) {
         t.expect(!report.architecture.isEmpty, "reads the architecture")
         t.expect(report.needsEngine, "an empty fixture has no engine")
         t.expect(report.engineDownloadMegabytes ?? 0 > 0, "the pinned download has a size")
+        t.expect(report.pinnedEngine?.hasPrefix("gamebeyond-engine-") == true,
+                 "names the engine it is pinned to")
         t.expect(!report.hasD3DMetal, "and no D3DMetal")
     } catch {
         t.expect(false, "could not run the runtime: \(error)")

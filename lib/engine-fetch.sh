@@ -19,6 +19,32 @@ remove_engine_unpack() {
   /bin/rm -rf "$ENGINE_UNPACK"
 }
 
+# Once a valid engine is staged and current: every other staged engine,
+# partial downloads of other releases and bases made from another engine go.
+# Environments hold their own clones, so nothing points into them. A base a
+# create is preparing or cloning holds its lock and is left for next time.
+remove_superseded_engines() {
+  local current path profile base lock
+  current=$(cd "$GAMEBEYOND_ENGINE_CURRENT" 2>/dev/null && pwd -P) || return 0
+  validate_gamebeyond_engine "$current" || return 0
+  for path in "$GAMEBEYOND_ENGINES"/gamebeyond-engine-*; do
+    [[ -d "$path" && ! -L "$path" && "$(cd "$path" && pwd -P)" != "$current" ]] || continue
+    /bin/rm -rf "$path"
+  done
+  for path in "$ENGINE_DOWNLOADS"/*.part; do
+    [[ -f "$path" && "${path##*/}" != "$ENGINE_RELEASE_ASSET.part" ]] && /bin/rm -f "$path"
+  done
+  for profile in $GAMEBEYOND_PROFILES; do
+    base=$(base_env_for_profile "$profile")
+    [[ -d "$base" ]] && ! base_environment_is_current "$profile" || continue
+    lock=$(base_lock "$base")
+    take_lock "$lock" || continue
+    base_environment_is_current "$profile" || /bin/rm -rf "$base"
+    /bin/rm -f "$lock"
+  done
+  return 0
+}
+
 # Resumes ARCHIVE. A partial that cannot be resumed (the server refuses its
 # range: HTTP 416, curl 33 or 36) would fail the same way on every later
 # fetch, so it goes and the download starts over once.

@@ -323,6 +323,7 @@ stage_gamebeyond_engine() {
   [[ ! -e "$GAMEBEYOND_ENGINE_CURRENT" || -L "$GAMEBEYOND_ENGINE_CURRENT" ]] ||
     die "refusing to replace non-symlink: $GAMEBEYOND_ENGINE_CURRENT"
   ln -sfn "$target" "$GAMEBEYOND_ENGINE_CURRENT"
+  remove_superseded_engines
   printf 'GameBeyondEngine beta staged: %s\n' "$target"
 }
 
@@ -549,6 +550,7 @@ doctor_json() {
   size=$(engine_release_megabytes)
   printf '  "engineDownloadMegabytes": %s,\n' "${size:-null}"
   printf '  "d3dmetal": "%s",\n' "$(d3dmetal_latest)"
+  printf '  "pinnedEngine": "%s",\n' "$ENGINE_RELEASE_NAME"
   printf '  "gameBeyondEngine": "%s"\n' "$beta_name"
   printf '}\n'
 }
@@ -589,6 +591,12 @@ base_env_for_profile() {
     winxp32) printf '%s\n' "$BASE_ENV_WINXP32" ;;
     *) printf '%s\n' "$BASE_ENV" ;;
   esac
+}
+
+# Held while a base is built or cloned, so a newly staged engine's cleanup
+# does not remove it meanwhile. No environment id starts with a dot.
+base_lock() {
+  printf '%s\n' "$ENVIRONMENTS/.$(basename "$1").lock"
 }
 
 current_profile() {
@@ -721,7 +729,7 @@ ensure_environment() {
 }
 
 create_wrapper() {
-  local profile="${1:-modern}" base
+  local profile="${1:-modern}" base lock
   require_gamebeyond_profile "$profile"
   lock_environment "$ENV_ID"
   environment_offline && die "$ENV_ID is on a disk that is not connected: $(readlink "$WRAPPER")"
@@ -731,6 +739,11 @@ create_wrapper() {
   gamebeyond_engine_source >/dev/null 2>&1 ||
     die 'GameBeyondEngine is not staged; run: gamebeyond engine-fetch'
   base=$(base_env_for_profile "$profile")
+  lock=$(base_lock "$base")
+  if ! take_lock "$lock"; then
+    printf 'Waiting for another game to finish preparing Windows...\n'
+    until take_lock "$lock"; do sleep 1; done
+  fi
   if ! base_environment_is_current "$profile"; then
     build_base_env "$profile"
   fi
@@ -745,6 +758,7 @@ create_wrapper() {
     ditto "$base" "$WRAPPER"
     compact_environment "$WRAPPER"
   fi
+  /bin/rm -f "$lock"
   refresh_env_paths
   install_gamebeyond_engine
   apply_environment_defaults
