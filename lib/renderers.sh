@@ -72,6 +72,12 @@ renderer_dll_overrides() {
   printf '%s\n' "$out"
 }
 
+# Whether TEXT is exactly one JSON object: `jq -e .` alone accepts several
+# documents in a row, which --argjson then refuses.
+one_json_object() {
+  /usr/bin/jq -se 'length == 1 and (.[0] | type == "object")' <<<"$1" >/dev/null 2>&1
+}
+
 # The one JSON answer the app needs to build a per-API renderer picker: the
 # environment's own descriptor cells, filtered to the bitness this prefix can
 # actually host, plus which renderer is active per API and whether its files
@@ -81,10 +87,10 @@ renderers_json() {
   local tool prefix caps status bitnesses='[32,64]'
   tool=$(require_renderer_tool)
   prefix=$(environment_prefix)
-  caps=$(run_gamebeyond_command "$tool" capabilities) ||
+  caps=$(run_gamebeyond_command "$tool" capabilities) && one_json_object "$caps" ||
     die 'could not read this environment engine renderer capabilities'
   status=$(run_gamebeyond_command "$tool" status --prefix "$prefix" --json 2>/dev/null) || status='{}'
-  /usr/bin/jq -e . <<<"$status" >/dev/null 2>&1 || status='{}'
+  one_json_object "$status" || status='{}'
   # A win32-only prefix (the "Legacy 32-bit" profile) is marked by Wine's own
   # #arch=win32 in system.reg. Its syswow64 proves nothing: Wine creates it,
   # empty, there too. Mirrors engine-renderer.sh's own prefix_bits().
@@ -142,10 +148,12 @@ print_renderers_human() {
 # rather than the property list, which only tracks the WINEDLLOVERRIDES
 # fragment, not the choice itself.
 active_renderers_json() {
-  local receipt="$1"
-  [[ -f "$receipt" ]] || { printf '{}\n'; return 0; }
-  /usr/bin/jq -c '[(.entries // [])[] | {key: .api, value: .renderer}] | from_entries' "$receipt" 2>/dev/null ||
-    printf '{}\n'
+  local receipt="$1" active
+  # slurped, so a receipt with anything after its object is refused whole
+  # rather than printed in part
+  active=$(/usr/bin/jq -cs 'if length == 1 then .[0] | [(.entries // [])[] | {key: .api, value: .renderer}] | from_entries else error end' \
+    "$receipt" 2>/dev/null) || active='{}'
+  printf '%s\n' "$active"
 }
 
 default_renderer_for() {

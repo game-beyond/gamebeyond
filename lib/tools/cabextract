@@ -50,14 +50,33 @@ for file in "${files[@]}"; do
     printf '%s\n' "$names"
     continue
   fi
-  staging=$(mktemp -d "${TMPDIR:-/tmp}/cabextract.XXXXXX") || exit 1
+  # Whole, once per cabinet: bsdtar extracting single members of an LZX
+  # cabinet wrote corrupt files.
+  staging=$(mktemp -d "${TMPDIR:-/tmp}/cabextract.XXXXXX") && staging=$(cd -P "$staging" && pwd) || exit 1
   "$BSDTAR" -xf "$file" -C "$staging" 2>/dev/null || status=1
+  root=''
+  # Forks only for the names wanted: a cabinet can hold thousands.
   while IFS= read -r name; do
-    [[ -n "$name" && -f "$staging/$name" ]] || continue
+    # A name that is absolute or climbs out is listed, though bsdtar refused
+    # to extract it; what is at its path is not the cabinet's.
+    [[ -n "$name" && "$name" != /* && "/$name/" != */../* ]] || continue
     wanted "$name" || continue
+    source="$staging/$name"
+    [[ -f "$source" && ! -L "$source" ]] || continue
+    # nor is a file a link on its way leads to
+    [[ "$name" != */* || "$(cd -P "${source%/*}" && pwd)/" == "$staging/"* ]] || continue
     target="$name"
     [[ -z "$lowercase" ]] || target=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')
-    mkdir -p "$directory/$(dirname "$target")" && /bin/mv -f "$staging/$name" "$directory/$target" || status=1
+    destination="$directory/$target"
+    mkdir -p "${destination%/*}" || { status=1; continue; }
+    [[ -n "$root" ]] || root=$(cd -P "$directory" && pwd) || { status=1; continue; }
+    # and none goes into a folder, or through a link already in the folder
+    if [[ -L "$destination" || -d "$destination" ]] ||
+      { [[ "$target" == */* ]] && [[ "$(cd -P "${destination%/*}" && pwd)/" != "$root/"* ]]; }; then
+      status=1
+      continue
+    fi
+    /bin/mv -f "$source" "$destination" || status=1
   done <<<"$names"
   /bin/rm -rf "$staging"
 done

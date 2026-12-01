@@ -51,6 +51,7 @@ performance_json() {
       valid = 1; kept = 0
       for (field = 1; field <= fields; field++) {
         if (parts[field] == "") continue
+        # finite numbers only: one nan or inf would poison the medians, and JSON cannot carry either
         if (parts[field] !~ /^[ \t\r]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?[ \t\r]*$/) { valid = 0; break }
         values[++kept] = parts[field] + 0
       }

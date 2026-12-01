@@ -3,6 +3,11 @@
 # then the rest of the data root. A game on a disk that is not connected keeps
 # its link, to be removed once the disk is back, and is named in the report.
 # Nothing outside the data root is deleted but the folders its games link to.
+#
+# Not shielded from a cancel, which deleting 100 GB would make unresponsive:
+# every step leaves what running it again finishes. A game goes by remove-env,
+# renamed away before it is deleted; Environments, which marks the folder as
+# GameBeyond's, goes last.
 
 remove_everything() {
   [[ "${1:-}" == --yes && $# -eq 1 ]] ||
@@ -123,11 +128,28 @@ offline_environment_label() {
   cat "$2/Environments/.$1.name" 2>/dev/null || client_name "$1" 2>/dev/null || printf '%s\n' "$1"
 }
 
-# Every entry in ROOT, then in its Environments, except the links (and names)
-# of the games given. rm -x never crosses into another disk, such as a game's
-# disc image still mounted; a link is removed, never followed.
+# What GameBeyond itself makes in the data root and in its Environments: the
+# runtime (bin/gamebeyond, lib/) and the app's covers. GAMEBEYOND_DATA may be a
+# folder shared with other files, so nothing else there is touched.
+# .DS_Store is Finder's note of how the folder was last shown.
+DATA_ROOT_NAMES='Environments Engines D3DMetal Covers .DS_Store'
+
+# Bases, downloads, mounted discs, the leftover record, locks, kept names and
+# what a move or removal cut short left behind; games go by remove-env.
+gamebeyond_environments_entry() {
+  case "$1" in
+    .base.app|.base-*.app|artifacts|.discs|.leftovers|.leftovers.*|.*.name|\
+    .*.lock|.*.lock.*|.removing-*|.*.app.moving-*|.*.app.original-*|.*.app.ready-*|.DS_Store) return 0 ;;
+  esac
+  return 1
+}
+
+# GameBeyond's entries in ROOT and its Environments, except the links (and
+# names) of the games given; anything else is named and left. rm -x never
+# crosses into another disk, such as a game's disc image still mounted; a link
+# is removed, never followed. ROOT itself goes only once empty.
 remove_data_root_contents() {
-  local root="$1" entry id mount_point keep=" " status=0
+  local root="$1" entry name id mount_point keep=" " status=0
   shift
   for id in "$@"; do keep+=".$id.name $id.app "; done
   for mount_point in "$root/Environments/.discs"/*; do
@@ -137,14 +159,24 @@ remove_data_root_contents() {
     "$root/Environments"/* "$root/Environments"/.[!.]* "$root/Environments"/..?*; do
     [[ -e "$entry" || -L "$entry" ]] || continue
     [[ "$entry" != "$root/Environments" ]] || continue
-    [[ "$entry" != "$root/Environments/"* || "$keep" != *" ${entry##*/} "* ]] || continue
+    name=${entry##*/}
+    if [[ "$entry" == "$root/Environments/"* ]]; then
+      [[ "$keep" != *" $name "* ]] || continue
+      if ! gamebeyond_environments_entry "$name"; then
+        printf 'Left as it is, not made by GameBeyond: %s\n' "$entry"
+        continue
+      fi
+    elif [[ " $DATA_ROOT_NAMES " != *" $name "* ]]; then
+      printf 'Left as it is, not made by GameBeyond: %s\n' "$entry"
+      continue
+    fi
     /bin/rm -rfx -- "$entry" 2>/dev/null || true
     if [[ -e "$entry" || -L "$entry" ]]; then printf 'Could not remove %s\n' "$entry"; status=1; fi
   done
-  if [[ $# -eq 0 && "$status" -eq 0 ]]; then
-    rmdir "$root/Environments" 2>/dev/null || true
-    rmdir "$root" 2>/dev/null || status=1
-    [[ "$status" -ne 0 || ! -L "$DATA_ROOT" ]] || /bin/rm -f "$DATA_ROOT"
-  fi
   [[ "$status" -eq 0 ]] || die "some files in $root could not be removed"
+  rmdir "$root/Environments" 2>/dev/null || true
+  if rmdir "$root" 2>/dev/null && [[ -L "$DATA_ROOT" ]]; then
+    /bin/rm -f "$DATA_ROOT"
+  fi
+  return 0
 }

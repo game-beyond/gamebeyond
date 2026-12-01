@@ -77,11 +77,11 @@ free_kilobytes() {
   df -k "$1" | awk 'NR == 2 { print $4 }'
 }
 
-# size, link count, mode and path of every regular file; symlinks are not
-# followed.
+# size, link count, mode (setuid, setgid and sticky too) and path of every
+# regular file; symlinks are not followed.
 list_regular_files() {
   [[ -d "$1" ]] || return 0
-  find "$1" -type f -exec stat -f '%z%t%l%t%Lp%t%N' {} + 2>/dev/null || true
+  find "$1" -type f -exec stat -f '%z%t%l%t%Mp%Lp%t%N' {} + 2>/dev/null || true
 }
 
 # Pairs each target with its candidate donors of the same size, best first,
@@ -118,11 +118,13 @@ share_identical_files() {
 }
 
 # Clones CANDIDATE beside TARGET, gives it TARGET's MODE and times, and renames
-# it over TARGET only if it then matches TARGET in content and metadata. The
-# rename is atomic: TARGET is at every moment either the old file or the
-# verified clone. Anything unexpected leaves TARGET as it was.
+# it over TARGET only if it then matches TARGET in content and metadata: the
+# whole mode, so a special bit chmod cannot set leaves it alone, and no ACL on
+# either, which the clone would not carry over. The rename is atomic: TARGET
+# is at every moment either the old file or the verified clone. Anything
+# unexpected leaves TARGET as it was.
 share_file() {
-  local target="$1" candidate="$2" mode="$3" temporary metadata
+  local target="$1" candidate="$2" mode="$3" temporary metadata listing
   temporary="${target%/*}/.${target##*/}$COMPACT_SUFFIX"
   [[ -f "$target" && ! -L "$target" && -f "$candidate" && ! -L "$candidate" ]] || return 1
   if [[ -e "$temporary" || -L "$temporary" ]]; then
@@ -132,8 +134,10 @@ share_file() {
   if cp -c "$candidate" "$temporary" 2>/dev/null &&
     chmod "$mode" "$temporary" &&
     touch -r "$target" "$temporary" &&
-    metadata=$(stat -f '%Lp %u %g %f %l %Fm' "$temporary" "$target") &&
+    metadata=$(stat -f '%Mp%Lp %u %g %f %l %Fm' "$temporary" "$target") &&
     [[ "${metadata%%$'\n'*}" == "${metadata#*$'\n'}" ]] &&
+    listing=$(/bin/ls -lde "$temporary" "$target") &&
+    [[ "$listing" != *$'\n '[0-9]*:* ]] &&
     same_extended_attributes "$temporary" "$target" &&
     cmp -s "$temporary" "$target" &&
     mv -f "$temporary" "$target" 2>/dev/null; then

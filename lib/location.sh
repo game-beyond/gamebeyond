@@ -118,11 +118,13 @@ lock_environment() {
   mkdir -p "$ENVIRONMENTS"
   take_lock "$(environment_lock "$1")" || die "$1 is busy with another command"
   LOCKED_ENVIRONMENT="$1"
-  trap finish_command EXIT
+  on_exit finish_command
 }
 
-# Starting a game takes no lock, since it must not hold one while it plays;
-# it only refuses while a command that changes the environment is running.
+# Starting Wine takes no lock, since a game must not hold one while it plays;
+# it only refuses while another command holding the lock is running. So does
+# every command that changes an environment (see the dispatch in
+# bin/gamebeyond); this process's own lock never stops it.
 require_not_busy() {
   local holder
   holder=$(cat "$(environment_lock "$ENV_ID")" 2>/dev/null) || return 0
