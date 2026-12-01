@@ -101,7 +101,9 @@ sub clean {
   return !grep { exists_at("$folder/$_") } @$files;
 }
 
-my $name = usable($label) || usable($fallback);
+# by length, not truth: a name of "0" is a name
+my $name = usable($label);
+$name = usable($fallback) unless length $name;
 my ($candidate, $number) = ($name, 1);
 until (clean("$games/$candidate")) {
   $number++;
