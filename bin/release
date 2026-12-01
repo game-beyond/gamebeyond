@@ -5,31 +5,43 @@
 # ID (hardened runtime, timestamp); GAMEBEYOND_NOTARY_PROFILE as well notarizes
 # and staples the image (a profile saved with `xcrun notarytool
 # store-credentials`). Signs the image for Sparkle with the key in the login
-# Keychain and rewrites site/appcast.xml for it. Publishes, tags and pushes
-# nothing: it prints the `gh release create` to run.
+# Keychain, writes its appcast fragment site/appcast/VERSION.xml and rejoins
+# site/appcast.xml with bin/appcast. Publishes, tags and pushes nothing: it
+# prints the `gh release create` to run.
 set -euo pipefail
 
+die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
 VERSION="${1:-}"
-[[ "$VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-(alpha|beta|rc)\.([0-9]+))?$ ]] ||
+[[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-(alpha|beta|rc)\.([0-9]+))?$ ]] ||
   { printf 'usage: bin/release VERSION (such as 1.0.0 or 1.0.0-beta.1)\n' >&2; exit 1; }
-# Sparkle orders updates by CFBundleVersion: 1.0.0b1 < 1.0.0b2 < 1.0.0fc1 < 1.0.0
-BUILD_VERSION="${BASH_REMATCH[1]}"
-case "${BASH_REMATCH[3]}" in
-  alpha) BUILD_VERSION+="a${BASH_REMATCH[4]}" ;;
-  beta) BUILD_VERSION+="b${BASH_REMATCH[4]}" ;;
-  rc) BUILD_VERSION+="fc${BASH_REMATCH[4]}" ;;
+MAJOR=$((10#${BASH_REMATCH[1]})) MINOR=$((10#${BASH_REMATCH[2]})) PATCH=$((10#${BASH_REMATCH[3]}))
+STAGE_NAME="${BASH_REMATCH[5]}" STAGE_NUMBER=$((10#${BASH_REMATCH[6]:-0}))
+# CFBundleVersion is a plain integer, as Apple documents it, and Sparkle
+# orders updates by it: ((MAJOR*100+MINOR)*100+PATCH)*100 + stage, the stage
+# alpha 10+n, beta 30+n, rc 60+n, final 99. 0.1.0-beta.1 is 10031, 0.1.0 10099.
+case "$STAGE_NAME" in
+  alpha) STAGE_BASE=10 STAGE_LIMIT=19 ;;
+  beta) STAGE_BASE=30 STAGE_LIMIT=29 ;;
+  rc) STAGE_BASE=60 STAGE_LIMIT=38 ;;
+  *) STAGE_BASE=99 STAGE_LIMIT=0 ;;
 esac
+(( MINOR < 100 && PATCH < 100 )) || die 'MINOR and PATCH must be below 100 to fit the build number'
+(( STAGE_NUMBER <= STAGE_LIMIT )) ||
+  die "$STAGE_NAME.$STAGE_NUMBER is past $STAGE_NAME.$STAGE_LIMIT, the last the build number holds"
+BUILD_VERSION=$(( ((MAJOR * 100 + MINOR) * 100 + PATCH) * 100 + STAGE_BASE + STAGE_NUMBER ))
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 OUT="$REPO/build/release"
 STAGE="$OUT/stage"
 APP="$STAGE/GameBeyond.app"
 DMG="$OUT/GameBeyond-$VERSION.dmg"
+FRAGMENT="$REPO/site/appcast/$VERSION.xml"
+FEED_URL='https://game-beyond.github.io/gamebeyond/appcast.xml'
 IDENTITY="${GAMEBEYOND_SIGN_IDENTITY:-}"
 NOTARY_PROFILE="${GAMEBEYOND_NOTARY_PROFILE:-}"
 MOUNT=''
 
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 cleanup() {
   [[ -z "$MOUNT" ]] || hdiutil detach "$MOUNT" -force -quiet 2>/dev/null || true
   [[ -z "$MOUNT" ]] || rmdir "$MOUNT" 2>/dev/null || true
@@ -46,6 +58,24 @@ sign() {
   fi
 }
 
+printf '== checks ==\n'
+# One image per version: a second build has another signature, and if the
+# first was uploaded, every installed copy would reject the update.
+[[ -z "$(git -C "$REPO" status --porcelain)" ]] ||
+  die 'the working tree has changes; commit them first, so the release is what is in git'
+! git -C "$REPO" rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null ||
+  die "tag v$VERSION already exists; a released version is never rebuilt, release a higher one"
+[[ ! -e "$DMG" ]] ||
+  die "$DMG already exists; delete it only if it was never uploaded"
+for fragment in "$REPO"/site/appcast/*.xml; do
+  [[ -e "$fragment" ]] || continue
+  released=$(sed -n 's:.*<sparkle\:version>\([0-9][0-9]*\)</sparkle\:version>.*:\1:p' "$fragment" | head -1)
+  (( BUILD_VERSION > ${released:-0} )) ||
+    die "build $BUILD_VERSION is not above build $released in site/appcast/$(basename "$fragment"); Sparkle would never offer it"
+done
+MINIMUM_SYSTEM=$(plutil -extract LSMinimumSystemVersion raw "$REPO/app/Info.plist")
+printf 'version %s, build %s, macOS %s or later\n' "$VERSION" "$BUILD_VERSION" "$MINIMUM_SYSTEM"
+
 printf '== update signing key ==\n'
 # Sparkle's tools come with the package; the private key stays in the login Keychain.
 swift package --package-path "$REPO/app" resolve
@@ -57,12 +87,18 @@ PUBLIC_KEY=$("$SPARKLE_BIN/generate_keys" -p 2>/dev/null) ||
 
 printf '== build ==\n'
 "$REPO/app/bin/build-app"
-# A copy, so the app/build bundle a running copy may use is never touched.
-rm -rf "$OUT"
+# build-app has just replaced app/build's bundle (whole, so a copy running
+# from it keeps working); the release's own changes go into a copy of it.
+rm -rf "$STAGE"
 mkdir -p "$STAGE"
 ditto "$REPO/app/build/GameBeyond.app" "$APP"
-plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
-plutil -replace CFBundleVersion -string "$BUILD_VERSION" "$APP/Contents/Info.plist"
+PLIST="$APP/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$VERSION" "$PLIST"
+plutil -replace CFBundleVersion -string "$BUILD_VERSION" "$PLIST"
+# only a release updates itself: a developer build carries no feed
+plutil -replace SUFeedURL -string "$FEED_URL" "$PLIST"
+plutil -replace SUEnableAutomaticChecks -bool YES "$PLIST"
+plutil -replace SUAutomaticallyUpdate -bool YES "$PLIST"
 
 printf '== sign (%s) ==\n' "${IDENTITY:-ad-hoc}"
 sign --deep "$APP"
@@ -90,6 +126,8 @@ MOUNTED="$MOUNT/GameBeyond.app"
 [[ "$(readlink "$MOUNT/Applications")" == /Applications ]] || die 'the image has no Applications link'
 [[ "$(plutil -extract CFBundleShortVersionString raw "$MOUNTED/Contents/Info.plist")" == "$VERSION" ]] ||
   die 'the mounted app has the wrong version'
+[[ "$(plutil -extract SUFeedURL raw "$MOUNTED/Contents/Info.plist")" == "$FEED_URL" ]] ||
+  die 'the mounted app has no update feed, so it could never update itself'
 for file in bin/gamebeyond lib/engine-release.sh LICENSE compat/LICENSE.notpop \
             compat/steamwebhelper-wrapper.exe compat/socialclubhelper-wrapper.exe; do
   [[ -s "$MOUNTED/Contents/Resources/runtime/$file" ]] || die "the mounted app is missing runtime/$file"
@@ -110,33 +148,31 @@ printf '== appcast ==\n'
 SIGNATURE=$("$SPARKLE_BIN/sign_update" -p "$DMG") || die 'sign_update could not sign the image'
 "$SPARKLE_BIN/sign_update" --verify "$DMG" "$SIGNATURE" >/dev/null ||
   die 'the image does not verify against its update signature'
-cat > "$REPO/site/appcast.xml" <<EOF
-<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-  <channel>
-    <title>GameBeyond</title>
-    <link>https://game-beyond.github.io/gamebeyond/</link>
+CHANNEL=''
+[[ -z "$STAGE_NAME" ]] || CHANNEL='
+      <sparkle:channel>beta</sparkle:channel>'
+mkdir -p "$(dirname "$FRAGMENT")"
+cat > "$FRAGMENT" <<EOF
     <item>
       <title>GameBeyond $VERSION</title>
       <link>https://github.com/game-beyond/gamebeyond/releases/tag/v$VERSION</link>
       <sparkle:version>$BUILD_VERSION</sparkle:version>
       <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>26.0.0</sparkle:minimumSystemVersion>
+      <sparkle:minimumSystemVersion>$MINIMUM_SYSTEM</sparkle:minimumSystemVersion>$CHANNEL
       <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
       <enclosure url="https://github.com/game-beyond/gamebeyond/releases/download/v$VERSION/$(basename "$DMG")"
                  sparkle:edSignature="$SIGNATURE"
                  length="$(stat -f %z "$DMG")"
                  type="application/octet-stream" />
     </item>
-  </channel>
-</rss>
 EOF
-xmllint --noout "$REPO/site/appcast.xml"
+"$REPO/bin/appcast"
 
 printf '\nBuilt %s\n' "$DMG"
 cat "$DMG.sha256"
 printf '\nTo publish, after committing and tagging v%s:\n' "$VERSION"
 printf '  gh release create v%s %q %q --title %q --notes-file NOTES.md%s\n' \
   "$VERSION" "$DMG" "$DMG.sha256" "GameBeyond $VERSION" \
-  "$([[ "$VERSION" == *-* ]] && printf ' --prerelease')"
-printf 'then commit and push site/appcast.xml, which offers it to installed copies.\n'
+  "$([[ -n "$STAGE_NAME" ]] && printf ' --prerelease')"
+printf 'then commit and push site/appcast/%s.xml and site/appcast.xml, which offer it to installed copies%s.\n' \
+  "$VERSION" "$([[ -n "$STAGE_NAME" ]] && printf ' on the beta channel')"

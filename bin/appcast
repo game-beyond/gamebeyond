@@ -1,0 +1,40 @@
+#!/bin/bash
+# Joins the release fragments in site/appcast/<version>.xml into
+# site/appcast.xml, newest build first: bin/appcast [SITE_FOLDER]
+#
+# Every release stays in the feed, so a Mac left on an older macOS still
+# finds the last build it can run. Pulling a bad release, or promoting a beta
+# (deleting its <sparkle:channel> line), is an edit to its fragment and a
+# rerun of this. bin/release runs it after writing a fragment.
+set -euo pipefail
+
+SITE="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/site}"
+FEED="$SITE/appcast.xml"
+trap 'rm -f "$FEED.new"' EXIT
+
+# a fragment's build number, the integer Sparkle orders updates by
+build_number() {
+  sed -n 's:.*<sparkle\:version>\([0-9][0-9]*\)</sparkle\:version>.*:\1:p' "$1" | head -1
+}
+
+{
+  cat <<'EOF'
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>GameBeyond</title>
+    <link>https://game-beyond.github.io/gamebeyond/</link>
+EOF
+  for fragment in "$SITE"/appcast/*.xml; do
+    [[ -e "$fragment" ]] || continue
+    number=$(build_number "$fragment")
+    [[ -n "$number" ]] || { printf 'error: %s has no <sparkle:version>\n' "$fragment" >&2; exit 1; }
+    printf '%s\t%s\n' "$number" "$fragment"
+  done | sort -rn | cut -f2- | while IFS= read -r fragment; do
+    cat "$fragment"
+  done
+  printf '  </channel>\n</rss>\n'
+} > "$FEED.new"
+xmllint --noout "$FEED.new"
+mv "$FEED.new" "$FEED"
+printf 'Wrote %s: %s items\n' "$FEED" "$(grep -c '<item>' "$FEED" || true)"
