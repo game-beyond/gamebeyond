@@ -33,7 +33,8 @@ public struct QuitWarning: Equatable, Sendable {
         public init(label: String, command: String?) {
             switch command {
             case "engine-fetch": self.init(label: label, kind: .resumes)
-            case "move-env": self.init(label: label, kind: .move)
+            // a cut-short engine update is put back, like a move
+            case "move-env", "engine-update": self.init(label: label, kind: .move)
             case "remove-all": self.init(label: label, kind: .removeAll)
             default: self.init(label: label, kind: .other)
             }

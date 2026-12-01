@@ -410,6 +410,9 @@ let statusJSON = """
   "environments": "/tmp/Environments",
   "supported": true,
   "engine": "gamebeyond-engine-11.0",
+  "engineCurrent": false,
+  "previousEngine": "gamebeyond-engine-10.0",
+  "engineUpdateInterrupted": false,
   "profile": "modern",
   "desktop": "1920x1200",
   "msync": true,
@@ -441,6 +444,9 @@ if let status = EnvironmentStatus.parse(statusJSON) {
                   "reads the installed Windows extras")
     t.expect(status.running, "reads the environment state")
     t.expect(!status.steamRunning, "distinguishes Steam from the environment")
+    t.expect(!status.engineCurrent, "reads an engine older than the staged one")
+    t.expectEqual(status.previousEngine, "gamebeyond-engine-10.0", "reads the engine to go back to")
+    t.expect(!status.engineUpdateInterrupted, "reads an update as not cut short")
 } else {
     t.expect(false, "failed to parse a well-formed status")
 }
@@ -455,6 +461,9 @@ if let preProfile = EnvironmentStatus.parse(preProfileJSON) {
 } else {
     t.expect(false, "a status predating profiles should still decode")
 }
+t.expect(EnvironmentStatus.parse(statusJSON.replacingOccurrences(
+    of: "  \"engineCurrent\": false,\n", with: "")) == nil,
+    "the engine update fields are required: app and runtime ship together")
 t.expect(EnvironmentStatus.parse(statusJSON.replacingOccurrences(
     of: "\"profile\": \"modern\"", with: "\"profile\": \"winxp32\""))?.isLegacyProfile == true,
     "recognises the legacy profile")
@@ -565,6 +574,7 @@ let reportJSON = """
   "architecture": "arm64",
   "freeDisk": "49Gi",
   "rosetta": true,
+  "pinnedEngine": "",
   "gameBeyondEngine": "gamebeyond-engine-11.0-cx26.3.0"
 }
 """
@@ -596,9 +606,11 @@ t.expect(SystemReport.parse(reportJSON.replacingOccurrences(
          "reads a size the runtime has not pinned")
 t.expect(SystemReport.parse(reportJSON)?.engineUpdateAvailable == false,
          "no pinned engine named, no update offered")
+t.expect(SystemReport.parse(reportJSON.replacingOccurrences(of: "  \"pinnedEngine\": \"\",\n", with: "")) == nil,
+         "the pinned engine is required")
 let pinned = SystemReport.parse(reportJSON.replacingOccurrences(
-    of: "\"rosetta\": true",
-    with: "\"rosetta\": true, \"engineDownloadMegabytes\": 228, \"pinnedEngine\": \"gamebeyond-engine-2\""))
+    of: "\"pinnedEngine\": \"\"",
+    with: "\"engineDownloadMegabytes\": 228, \"pinnedEngine\": \"gamebeyond-engine-2\""))
 t.expect(pinned?.engineUpdateAvailable == true, "a pinned engine not staged is offered")
 t.expectEqual(pinned?.engineOffer?.title, "A newer Windows engine is available (about 228 MB).",
               "the offer names the newer engine and its size")
@@ -607,8 +619,7 @@ t.expectEqual(pinned?.engineOffer?.detail,
               "and says existing games keep theirs")
 t.expect(pinned?.isReady == true, "the staged engine keeps everything working meanwhile")
 let current = SystemReport.parse(reportJSON.replacingOccurrences(
-    of: "\"rosetta\": true",
-    with: "\"rosetta\": true, \"pinnedEngine\": \"gamebeyond-engine-11.0-cx26.3.0\""))
+    of: "\"pinnedEngine\": \"\"", with: "\"pinnedEngine\": \"gamebeyond-engine-11.0-cx26.3.0\""))
 t.expect(current?.engineOffer == nil, "the pinned engine staged: nothing to offer")
 t.expectEqual(noBeta?.engineOffer?.detail, "Downloaded once, for every game.",
               "the first download keeps its own offer")
@@ -822,6 +833,7 @@ testLibrary(&t)
 testDisks(&t)
 testArt(&t)
 testQuit(&t)
+testEngineUpdate(&t)
 testRealDoctor(&t)
 
 t.report()

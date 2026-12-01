@@ -104,6 +104,7 @@ extension GameBeyondModel {
             retina = false
             dlss = false
             dlssAvailable = false
+            previousEngine = ""
             installedComponents = []
             steamInstalled = false
             games = []
@@ -120,6 +121,8 @@ extension GameBeyondModel {
         retina = status.drawsAtRetina
         dlss = status.usesDLSS
         dlssAvailable = status.offersDLSS
+        engineOutdated[selected] = status.isSupported && !status.engineCurrent
+        previousEngine = status.previousEngine
         installedComponents = Set(status.installedComponents ?? [])
         // None when it was too slow to answer: the last choices stand.
         if let graphics = details.graphics { graphicsByEnvironment[selected] = graphics }

@@ -31,15 +31,13 @@ public struct SystemReport: Equatable, Sendable, Decodable {
     /// Nothing can be installed or played until the engine is downloaded.
     public var needsEngine: Bool { (gameBeyondEngine ?? "").isEmpty }
 
-    /// The engine this version of GameBeyond is pinned to. Optional so an
-    /// older runtime still decodes; absent means no offer.
-    public let pinnedEngine: String?
+    /// The engine this version of GameBeyond is pinned to.
+    public let pinnedEngine: String
 
     /// After an app update, the engine it is pinned to is not the one staged.
     /// Until it is downloaded, the staged one keeps serving new games.
     public var engineUpdateAvailable: Bool {
-        guard !needsEngine, let pinned = pinnedEngine, !pinned.isEmpty else { return false }
-        return pinned != gameBeyondEngine
+        !needsEngine && !pinnedEngine.isEmpty && pinnedEngine != gameBeyondEngine
     }
 
     /// What the download offer says, with its size when it is known.

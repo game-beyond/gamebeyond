@@ -33,6 +33,13 @@ final class GameBeyondModel: ObservableObject {
     @Published var dlss = false
     /// The user's D3DMetal can do DLSS, so the switch is worth showing.
     @Published var dlssAvailable = false
+    /// Whether each game's engine is older than the staged one, as last read;
+    /// kept while its disk is away, so the page can say why it waits.
+    @Published var engineOutdated: [String: Bool] = [:]
+    /// The selected game's rollback point; empty for none.
+    @Published var previousEngine = ""
+    /// What the last engine update said, per game, when it did not finish.
+    @Published var engineUpdateFailures: [String: String] = [:]
     @Published var installedComponents: Set<String> = []
     @Published var games: [SteamGame] = []
     @Published var showingAllGames = false
@@ -435,7 +442,8 @@ final class GameBeyondModel: ObservableObject {
         retryable: Bool = false,
         environment: String? = nil,
         completion: (@MainActor (Bool) -> Void)? = nil,
-        successMessage: ((String) -> String)? = nil
+        successMessage: ((String) -> String)? = nil,
+        failureOutput: (@MainActor (String) -> Void)? = nil
     ) {
         let environment = environment ?? selected
         guard let command = start(arguments, label: label, reportsProgress: reportsProgress,
@@ -468,6 +476,7 @@ final class GameBeyondModel: ObservableObject {
             } else {
                 setActivity("Failed: " + CommandFailure.explain(result.output, label: label),
                             for: environment)
+                failureOutput?(result.output)
             }
             if retryable, failed {
                 // A client install goes back through install() so its outcome

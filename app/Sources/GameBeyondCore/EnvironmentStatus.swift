@@ -12,6 +12,13 @@ public struct EnvironmentStatus: Equatable, Sendable, Decodable {
     /// other than the selected environment.
     public let environments: String
     public let engine: String
+    /// The environment's engine is the staged one; nothing newer to update to.
+    public let engineCurrent: Bool
+    /// The engine Go Back would bring back; empty without a rollback point.
+    public let previousEngine: String
+    /// An engine update a process left unfinished; the next command finishes
+    /// putting it back.
+    public let engineUpdateInterrupted: Bool
     /// False for an environment an older version created. GameBeyondEngine is
     /// the only engine, so such an environment can only be listed, stopped and
     /// removed — never launched or configured.

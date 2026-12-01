@@ -26,6 +26,9 @@ struct GameSettingsView: View {
     }
 
     @ViewBuilder private var settings: some View {
+        if let row = model.engineUpdateRow {
+            EngineUpdateGroup(model: model, row: row)
+        }
         GroupBox {
             VStack(spacing: 0) {
                 SettingRow("Desktop", symbol: "rectangle.inset.filled",
