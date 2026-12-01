@@ -1635,6 +1635,19 @@ rm -rf "$ROOT/D3DMetal"
 check_true "adds a copy from Apple's disk image" \
   "$(run d3dmetal-import "$ROOT/apple.dmg" | grep -c 'D3DMetal 3.0 added')"
 check "and leaves the image unmounted" "0" "$(mount | grep -c gamebeyond-d3dmetal)"
+# Apple's larger download holds that image inside another.
+mkdir -p "$ROOT/outer"
+cp "$ROOT/apple.dmg" "$ROOT/outer/Evaluation environment for Windows games 3.0.dmg"
+hdiutil create -quiet -srcfolder "$ROOT/outer" -volname Toolkit "$ROOT/toolkit.dmg"
+rm -rf "$ROOT/D3DMetal"
+check_true "adds a copy from the image inside Apple's larger download" \
+  "$(run d3dmetal-import "$ROOT/toolkit.dmg" | grep -c 'D3DMetal 3.0 added')"
+check "and leaves neither image mounted" "0" "$(mount | grep -c gamebeyond-d3dmetal)"
+# A Wine library folder also has external/ beside wine/, but no framework.
+mkdir -p "$ROOT/winelib/lib/external" "$ROOT/winelib/lib/wine"
+: > "$ROOT/winelib/lib/external/libd3dshared.dylib"
+check_true "refuses a folder that only looks like a copy" \
+  "$(run d3dmetal-import "$ROOT/winelib" 2>&1 | grep -c 'no D3DMetal in there')"
 mkdir -p "$ROOT/empty"
 check_true "refuses a folder with no D3DMetal in it" \
   "$(run d3dmetal-import "$ROOT/empty" 2>&1 | grep -c 'no D3DMetal in there')"

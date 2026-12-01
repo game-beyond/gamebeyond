@@ -132,18 +132,41 @@ d3dmetal_find_copy() {
 
 # d3dmetal-import PATH: Apple's downloaded disk image, or a folder holding its
 # redist/lib. Copies the user's own copy into place; nothing is downloaded.
+# Disk images this import has open, innermost last; closed however it ends.
+D3DMETAL_MOUNTS=()
+detach_d3dmetal_images() {
+  local index
+  for (( index = ${#D3DMETAL_MOUNTS[@]} - 1; index >= 0; index-- )); do
+    hdiutil detach "${D3DMETAL_MOUNTS[index]}" -force -quiet 2>/dev/null
+    rmdir "${D3DMETAL_MOUNTS[index]}" 2>/dev/null
+  done
+  return 0
+}
+
+# Opens IMAGE read-only out of sight; D3DMETAL_MOUNTED is where.
+open_d3dmetal_image() {
+  D3DMETAL_MOUNTED=$(mktemp -d "${TMPDIR:-/tmp}/gamebeyond-d3dmetal.XXXXXX")
+  D3DMETAL_MOUNTS+=("$D3DMETAL_MOUNTED")
+  trap detach_d3dmetal_images EXIT
+  hdiutil attach "$1" -readonly -nobrowse -quiet -mountpoint "$D3DMETAL_MOUNTED"
+}
+
 import_d3dmetal() {
-  local source="$1" mount='' copy version target staging
+  local source="$1" copy='' inner version target staging
   [[ -e "$source" ]] || die "not found: $source"
   if [[ -f "$source" ]]; then
-    mount=$(mktemp -d "${TMPDIR:-/tmp}/gamebeyond-d3dmetal.XXXXXX")
-    # shellcheck disable=SC2064
-    trap "hdiutil detach '$mount' -force -quiet 2>/dev/null; rmdir '$mount' 2>/dev/null" EXIT
-    hdiutil attach "$source" -readonly -nobrowse -quiet -mountpoint "$mount" ||
-      die 'that file is not a disk image that can be opened'
-    source="$mount"
+    open_d3dmetal_image "$source" || die 'that file is not a disk image that can be opened'
+    source="$D3DMETAL_MOUNTED"
   fi
-  copy=$(d3dmetal_find_copy "$source") ||
+  copy=$(d3dmetal_find_copy "$source") || copy=''
+  if [[ -z "$copy" ]]; then
+    # Apple's larger "Game Porting Toolkit" download holds the image inside it.
+    inner=$(find "$source" -maxdepth 2 -type f -name 'Evaluation environment*.dmg' 2>/dev/null | head -1)
+    if [[ -n "$inner" ]] && open_d3dmetal_image "$inner"; then
+      copy=$(d3dmetal_find_copy "$D3DMETAL_MOUNTED") || copy=''
+    fi
+  fi
+  [[ -n "$copy" && -d "$copy/external/D3DMetal.framework" ]] ||
     die "no D3DMetal in there: choose Apple's \"Evaluation environment for Windows games\" download"
   version=$(d3dmetal_copy_version "$copy")
   [[ "$version" =~ ^[0-9][0-9A-Za-z.-]*$ ]] || die 'that D3DMetal copy does not say its version'
