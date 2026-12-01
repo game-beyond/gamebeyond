@@ -14,8 +14,8 @@
 COMPACT_SUFFIX='.compacting'
 
 # Compacts the stopped environment at ROOT; callers make sure it is stopped and
-# hold its lock. Donors: another environment on the same disk with the same
-# engine, for the same file at the same place, then the environment's own
+# hold its lock. Donors: another environment on the same disk, for the same
+# file at the same place, then the environment's own
 # engine for its Windows files. In that order, so the Windows files end up
 # sharing the blocks the engine shares with the other environment.
 compact_environment() {
@@ -53,21 +53,24 @@ compact_environment() {
     "$COMPACTED_FILES" $(( COMPACTED_BYTES / 1048576 )) "$freed"
 }
 
-# The first other environment, base ones first, kept on ROOT's disk with the
-# same engine. Any will do: whichever it is, its files are shared already or
-# hold the only copy.
+# Another environment kept on ROOT's disk, base ones first: one with the same
+# engine, or else any. Engines built days apart are mostly the same files, and
+# every file is compared before it is shared.
 compact_donor() {
-  local root="$1" device candidate real
+  local root="$1" device candidate real other=''
   device=$(stat -f %d "$root")
   for candidate in "$ENVIRONMENTS"/.base*.app "$ENVIRONMENTS"/*.app; do
     real=$(cd "$candidate" 2>/dev/null && pwd -P) || continue
     [[ "$real" != "$root" && "$(stat -f %d "$real")" == "$device" ]] || continue
-    cmp -s "$real/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json" \
-      "$root/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json" || continue
-    printf '%s\n' "$real"
-    return 0
+    [[ -f "$real/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json" ]] || continue
+    if cmp -s "$real/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json" \
+      "$root/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json"; then
+      printf '%s\n' "$real"
+      return 0
+    fi
+    [[ -n "$other" ]] || other="$real"
   done
-  return 1
+  [[ -n "$other" ]] && printf '%s\n' "$other"
 }
 
 free_kilobytes() {
