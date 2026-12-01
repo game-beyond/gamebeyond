@@ -4,13 +4,21 @@
 # Ad-hoc signed by default. GAMEBEYOND_SIGN_IDENTITY signs with that Developer
 # ID (hardened runtime, timestamp); GAMEBEYOND_NOTARY_PROFILE as well notarizes
 # and staples the image (a profile saved with `xcrun notarytool
-# store-credentials`). Publishes, tags and pushes nothing: it prints the
-# `gh release create` to run.
+# store-credentials`). Signs the image for Sparkle with the key in the login
+# Keychain and rewrites site/appcast.xml for it. Publishes, tags and pushes
+# nothing: it prints the `gh release create` to run.
 set -euo pipefail
 
 VERSION="${1:-}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
+[[ "$VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-(alpha|beta|rc)\.([0-9]+))?$ ]] ||
   { printf 'usage: bin/release VERSION (such as 1.0.0 or 1.0.0-beta.1)\n' >&2; exit 1; }
+# Sparkle orders updates by CFBundleVersion: 1.0.0b1 < 1.0.0b2 < 1.0.0fc1 < 1.0.0
+BUILD_VERSION="${BASH_REMATCH[1]}"
+case "${BASH_REMATCH[3]}" in
+  alpha) BUILD_VERSION+="a${BASH_REMATCH[4]}" ;;
+  beta) BUILD_VERSION+="b${BASH_REMATCH[4]}" ;;
+  rc) BUILD_VERSION+="fc${BASH_REMATCH[4]}" ;;
+esac
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 OUT="$REPO/build/release"
@@ -38,6 +46,15 @@ sign() {
   fi
 }
 
+printf '== update signing key ==\n'
+# Sparkle's tools come with the package; the private key stays in the login Keychain.
+swift package --package-path "$REPO/app" resolve
+SPARKLE_BIN="$REPO/app/.build/artifacts/sparkle/Sparkle/bin"
+PUBLIC_KEY=$("$SPARKLE_BIN/generate_keys" -p 2>/dev/null) ||
+  die 'no Sparkle signing key in the login Keychain; on the release Mac run app/.build/artifacts/sparkle/Sparkle/bin/generate_keys (or import one with -f)'
+[[ "$PUBLIC_KEY" == "$(plutil -extract SUPublicEDKey raw "$REPO/app/Info.plist")" ]] ||
+  die 'the Keychain signing key does not match SUPublicEDKey in app/Info.plist; installed copies would reject this update'
+
 printf '== build ==\n'
 "$REPO/app/bin/build-app"
 # A copy, so the app/build bundle a running copy may use is never touched.
@@ -45,8 +62,7 @@ rm -rf "$OUT"
 mkdir -p "$STAGE"
 ditto "$REPO/app/build/GameBeyond.app" "$APP"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
-# CFBundleVersion takes numbers only, so the pre-release suffix is dropped.
-plutil -replace CFBundleVersion -string "${VERSION%%-*}" "$APP/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$BUILD_VERSION" "$APP/Contents/Info.plist"
 
 printf '== sign (%s) ==\n' "${IDENTITY:-ad-hoc}"
 sign --deep "$APP"
@@ -78,6 +94,8 @@ for file in bin/gamebeyond lib/engine-release.sh LICENSE compat/LICENSE.notpop \
             compat/steamwebhelper-wrapper.exe compat/socialclubhelper-wrapper.exe; do
   [[ -s "$MOUNTED/Contents/Resources/runtime/$file" ]] || die "the mounted app is missing runtime/$file"
 done
+[[ -x "$MOUNTED/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate" ]] ||
+  die 'the mounted app is missing Sparkle, so it could not update itself'
 codesign --verify --deep --strict "$MOUNTED"
 if [[ -n "$IDENTITY" ]]; then
   spctl --assess --type open --context context:primary-signature --verbose "$DMG" ||
@@ -87,9 +105,38 @@ cleanup
 MOUNT=''
 rm -rf "$STAGE"
 
+printf '== appcast ==\n'
+# signed last: any later change to the image breaks the update signature
+SIGNATURE=$("$SPARKLE_BIN/sign_update" -p "$DMG") || die 'sign_update could not sign the image'
+"$SPARKLE_BIN/sign_update" --verify "$DMG" "$SIGNATURE" >/dev/null ||
+  die 'the image does not verify against its update signature'
+cat > "$REPO/site/appcast.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>GameBeyond</title>
+    <link>https://game-beyond.github.io/gamebeyond/</link>
+    <item>
+      <title>GameBeyond $VERSION</title>
+      <link>https://github.com/game-beyond/gamebeyond/releases/tag/v$VERSION</link>
+      <sparkle:version>$BUILD_VERSION</sparkle:version>
+      <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0.0</sparkle:minimumSystemVersion>
+      <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
+      <enclosure url="https://github.com/game-beyond/gamebeyond/releases/download/v$VERSION/$(basename "$DMG")"
+                 sparkle:edSignature="$SIGNATURE"
+                 length="$(stat -f %z "$DMG")"
+                 type="application/octet-stream" />
+    </item>
+  </channel>
+</rss>
+EOF
+xmllint --noout "$REPO/site/appcast.xml"
+
 printf '\nBuilt %s\n' "$DMG"
 cat "$DMG.sha256"
 printf '\nTo publish, after committing and tagging v%s:\n' "$VERSION"
 printf '  gh release create v%s %q %q --title %q --notes-file NOTES.md%s\n' \
   "$VERSION" "$DMG" "$DMG.sha256" "GameBeyond $VERSION" \
   "$([[ "$VERSION" == *-* ]] && printf ' --prerelease')"
+printf 'then commit and push site/appcast.xml, which offers it to installed copies.\n'

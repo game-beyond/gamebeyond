@@ -20,6 +20,12 @@ mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources" "$ICONSET"
 cp "$ROOT/Info.plist" "$STAGE/Contents/Info.plist"
 cp "$BIN_DIR/GameBeyondApp" \
   "$STAGE/Contents/MacOS/GameBeyond"
+# Sparkle, for self-updates. ditto keeps the framework's symlinks. Its XPC
+# services only serve sandboxed apps, and this one is not.
+mkdir -p "$STAGE/Contents/Frameworks"
+ditto "$BIN_DIR/Sparkle.framework" "$STAGE/Contents/Frameworks/Sparkle.framework"
+rm -rf "$STAGE/Contents/Frameworks/Sparkle.framework/XPCServices" \
+  "$STAGE/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
 
 for spec in \
   '16 icon_16x16.png' '32 icon_16x16@2x.png' \
@@ -50,6 +56,7 @@ cp "$REPO/compat/steam.cfg" "$REPO/compat/steamwebhelper-wrapper.c" \
   "$REPO/compat/LICENSE.notpop" "$RUNTIME/compat/"
 # A binary release carries the MIT notice with it.
 cp "$REPO/LICENSE" "$RUNTIME/LICENSE"
+cp "$ROOT/.build/artifacts/sparkle/Sparkle/LICENSE" "$RUNTIME/LICENSE.sparkle"
 
 # Compile the launcher UI shims here so users do not need mingw-w64 themselves.
 COMPILER=$(command -v x86_64-w64-mingw32-gcc) || {

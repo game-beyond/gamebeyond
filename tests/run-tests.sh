@@ -2350,6 +2350,11 @@ if [[ -d "$BUNDLE_RUNTIME" ]]; then
   done
   check_true "the bundle ships the cabextract stand-in, executable" \
     "$([[ -x "$BUNDLE_RUNTIME/lib/tools/cabextract" ]] && echo 1 || echo 0)"
+  BUNDLE_SPARKLE="$FIXTURE_REPO/app/build/GameBeyond.app/Contents/Frameworks/Sparkle.framework"
+  check_true "the bundle ships Sparkle with its installer, executable" \
+    "$([[ -x "$BUNDLE_SPARKLE/Autoupdate" && -x "$BUNDLE_SPARKLE/Updater.app/Contents/MacOS/Updater" ]] && echo 1 || echo 0)"
+  check_true "the bundle ships Sparkle's licence" \
+    "$([[ -s "$BUNDLE_RUNTIME/LICENSE.sparkle" ]] && echo 1 || echo 0)"
   check_true "the bundled runtime answers help" \
     "$("$BUNDLE_RUNTIME/bin/gamebeyond" help 2>&1 | grep -c 'Usage: gamebeyond')"
   # Not a named file: lib/renderers.sh was retired and later reused, so what
