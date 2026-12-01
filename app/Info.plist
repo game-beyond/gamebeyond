@@ -26,11 +26,12 @@
     <string>26.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>SUFeedURL</key>
-    <string>https://game-beyond.github.io/gamebeyond/appcast.xml</string>
     <key>SUPublicEDKey</key>
     <string>+nY7TJMu3serLcgRagY43whdj2rMTL6jxgMn6ClLxxM=</string>
+    <!-- a developer build never updates itself: bin/release adds the feed and turns these on -->
     <key>SUEnableAutomaticChecks</key>
-    <true/>
+    <false/>
+    <key>SUAutomaticallyUpdate</key>
+    <false/>
 </dict>
 </plist>

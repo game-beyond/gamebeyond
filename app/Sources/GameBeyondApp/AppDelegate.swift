@@ -1,29 +1,42 @@
 import AppKit
 import GameBeyondCore
+import Sparkle
 import SwiftUI
 
+@MainActor
 final class GameBeyondAppDelegate: NSObject, NSApplicationDelegate {
     private let manager = GameBeyondPaths.manager
+    /// One window, one model: the quit prompt and updates ask it what runs.
+    private(set) lazy var model = GameBeyondModel()
+    private lazy var updaterDelegate = UpdaterDelegate(model: model)
+    /// Only a release has a feed; see UpdatePreferences.hasFeed.
+    let updatesEnabled = UpdatePreferences.hasFeed(
+        bundled: Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
+        override: UserDefaults.standard.string(forKey: UpdatePreferences.feedKey))
+    /// Feed, key and daily checks come from Info.plist; bin/release sets them.
+    private(set) lazy var updaterController = SPUStandardUpdaterController(
+        startingUpdater: updatesEnabled, updaterDelegate: updaterDelegate, userDriverDelegate: nil)
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
 
-    /// Quitting stops the whole environment, so closing the window while a game
-    /// is running would end it without warning, losing anything unsaved.
+    /// Quitting stops every game and cancels every command, so it asks first
+    /// while anything runs, and on Quit Anyway cancels the commands before
+    /// `applicationWillTerminate` stops the games.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let game = GameBeyondModel.currentGame() else { return .terminateNow }
+        guard let warning = model.quitWarning() else { return .terminateNow }
 
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "\(game) is still running."
-        alert.informativeText = "Quitting GameBeyond ends the game. Anything unsaved is lost."
+        alert.messageText = warning.message
+        alert.informativeText = warning.detail
         alert.addButton(withTitle: "Quit Anyway")
         alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        model.cancelAllCommands()
+        return .terminateNow
     }
-
-
 
     /// Longest the app will wait for the environment to stop before giving up
     /// and letting termination proceed.
@@ -59,6 +72,7 @@ final class GameBeyondAppDelegate: NSObject, NSApplicationDelegate {
     /// launched, so the sweep never races a game started from the new window.
     func applicationDidFinishLaunching(_ notification: Notification) {
         stopAll()
+        _ = updaterController
     }
 
     func applicationWillTerminate(_ notification: Notification) {

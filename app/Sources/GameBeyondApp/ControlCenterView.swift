@@ -8,7 +8,7 @@ enum Destination: Hashable {
 }
 
 struct ControlCenterView: View {
-    @StateObject private var model = GameBeyondModel()
+    @ObservedObject var model: GameBeyondModel
 
     private var destination: Binding<Destination?> {
         Binding(

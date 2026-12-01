@@ -88,7 +88,11 @@ final class GameBeyondModel: ObservableObject {
     }
     @Published private var progresses: [String: Double] = [:]
     @Published private var cancellableEnvironments: Set<String> = []
+    /// Every running command, cancellable or not: quitting cancels them all.
     private var currentCommands: [String: RunningCommand] = [:]
+    /// What each busy environment is doing, such as "Downloading the Windows
+    /// engine", for the quit prompt. Only read for environments still busy.
+    private var busyLabels: [String: String] = [:]
     /// The runtime command each busy environment is running, such as
     /// "move-env", from its start until its completion has run.
     private(set) var activeCommands: [String: String] = [:]
@@ -116,6 +120,24 @@ final class GameBeyondModel: ObservableObject {
     }
 
     var isAnythingBusy: Bool { !busyEnvironments.isEmpty }
+
+    private func markBusy(_ environment: String, label: String) {
+        busyEnvironments.insert(environment)
+        busyLabels[environment] = label
+    }
+
+    /// What is still running, in words. A stop is left out: quitting stops
+    /// everything anyway.
+    var runningWork: [String] {
+        busyEnvironments.filter { activeCommands[$0] != "stop" }
+            .compactMap { busyLabels[$0] }.sorted()
+    }
+
+    /// Quitting: every command's whole process group, so none outlives the
+    /// app or runs on from a bundle an update has replaced.
+    func cancelAllCommands() {
+        for command in currentCommands.values { command.cancel() }
+    }
 
     func isRunning(_ environment: String) -> Bool {
         runningEnvironments.contains(environment)
@@ -152,6 +174,8 @@ final class GameBeyondModel: ObservableObject {
     /// The game grid's width, for its column count; here for the same reason.
     /// One grid shows at a time.
     @Published var gameGridWidth: CGFloat = 0
+    /// A downloaded update waiting for games and commands to end, in words.
+    @Published var updateWaiting: String?
     /// Home is a place, not a client, so selection tracks it separately.
     @Published var showingHome = true
 
@@ -326,7 +350,7 @@ final class GameBeyondModel: ObservableObject {
     private func start(_ arguments: [String], label: String, reportsProgress: Bool,
                        cancellable: Bool, environment: String) -> Task<CommandOutcome, Never>? {
         guard !isBusy(environment) else { return nil }
-        busyEnvironments.insert(environment)
+        markBusy(environment, label: label)
         activeCommands[environment] = arguments.first
         retries.removeValue(forKey: environment)
         setActivity(label + "…", for: environment)
@@ -350,11 +374,9 @@ final class GameBeyondModel: ObservableObject {
             }
         }
         let onProgress = progress
-        let handle = cancellable ? RunningCommand() : nil
-        if let handle {
-            currentCommands[environment] = handle
-            cancellableEnvironments.insert(environment)
-        }
+        let handle = RunningCommand()
+        currentCommands[environment] = handle
+        if cancellable { cancellableEnvironments.insert(environment) }
         let executable = manager
         return Task {
             let result = await CommandRunner.run(
@@ -369,7 +391,7 @@ final class GameBeyondModel: ObservableObject {
             // By how it ended, not by the button: the runtime exits 0 for a
             // move that got as far as removing the old copy.
             return CommandOutcome(result: result,
-                                  cancelled: handle?.wasCancelled == true && result.code != 0)
+                                  cancelled: handle.wasCancelled && result.code != 0)
         }
     }
 
@@ -476,8 +498,8 @@ final class GameBeyondModel: ObservableObject {
     func launchSelected() {
         let target = selected
         guard !isBusy(target), selectedIsInstalled, supported else { return }
-        busyEnvironments.insert(target)
         let name = selectedName
+        markBusy(target, label: "Opening \(name)")
         setActivity("Opening \(name)…", for: target)
         let executable = manager
         let paths = processPaths(for: target)
@@ -932,7 +954,7 @@ final class GameBeyondModel: ObservableObject {
             // hand-off. macOS activation cannot restore a window that the
             // Windows application itself minimized, but starting the launcher
             // again asks its existing instance to show that window.
-            busyEnvironments.insert(target)
+            markBusy(target, label: "Restoring \(name)")
             setActivity("Restoring \(name)…", for: target)
             let executable = manager
             Task {

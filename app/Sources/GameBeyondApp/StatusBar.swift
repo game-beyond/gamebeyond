@@ -13,6 +13,10 @@ struct StatusBar: View {
         HStack(spacing: 20) {
             ForEach(model.disks) { DiskItem(disk: $0) }
             Spacer(minLength: 8)
+            if let waiting = model.updateWaiting {
+                Label(waiting, systemImage: "arrow.down.circle")
+                    .lineLimit(1)
+            }
             if !model.rosettaReady {
                 Warning(text: "Rosetta is missing")
             }

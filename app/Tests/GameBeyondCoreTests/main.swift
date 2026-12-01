@@ -803,5 +803,6 @@ testGraphics(&t)
 testLibrary(&t)
 testDisks(&t)
 testArt(&t)
+testQuit(&t)
 
 t.report()
