@@ -47,9 +47,10 @@ its own files.
 Many games from recent years use DirectX 12 and need Apple's D3DMetal. It is
 Apple's software under Apple's own licence, so GameBeyond does not include it
 and you add your own copy once
-([INSTALL.md, step 3](INSTALL.md#3-add-apples-d3dmetal)). DLSS (as Apple's
-MetalFX), ray tracing and frame generation are switched on through it but
-have not been tried in a game yet.
+([INSTALL.md, step 3](INSTALL.md#3-add-apples-d3dmetal)). Through it, ray tracing and DLSS (as Apple's MetalFX) work in our tests, HDR
+is accepted by the system and looks right in Red Dead Redemption 2, and frame
+generation produces in-between frames but is unchecked in a game. The tests
+run outside any game: see [tests/graphics-probes](tests/graphics-probes).
 
 Found a game that works, or one that does not? Open an
 [issue](https://github.com/game-beyond/gamebeyond/issues/new/choose); both
