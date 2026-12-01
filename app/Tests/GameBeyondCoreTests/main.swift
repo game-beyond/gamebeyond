@@ -517,6 +517,22 @@ t.expectEqual(
     CommandFailure.explain("   \n\n", label: "Installing Steam"),
     "Installing Steam failed for an unknown reason", "never shows an empty reason")
 
+print("removing everything")
+t.expectEqual(RemoveEverything.outcome("Steam removed.\nEverything GameBeyond put on this Mac is removed.\n"),
+              "Everything was removed.", "says everything went")
+let keptOutput = "Steam removed.\n"
+    + "Second Game is on a disk that is not connected: /Volumes/X/second-game.app\n"
+    + "Far Game is on a disk that is not connected: /Volumes/Y/far-game.app\n"
+    + "Everything else is removed; 2 games on disks that are not connected were kept.\n"
+t.expectEqual(RemoveEverything.left(in: keptOutput).count, 2,
+              "reads each game kept on a disk that is not connected")
+t.expectEqual(RemoveEverything.outcome(keptOutput + "Left as it is: /Volumes/Z/a.app\n"),
+              "Everything else was removed.\n"
+                  + "Second Game is on a disk that is not connected: /Volumes/X/second-game.app\n"
+                  + "Far Game is on a disk that is not connected: /Volumes/Y/far-game.app\n"
+                  + "Left as it is: /Volumes/Z/a.app",
+              "names what was left, and where")
+
 print("progress parsing")
 t.expectEqual(ProgressLine.fraction(in: "######################  79.2%"), 0.792,
               "reads a percentage from curl's bar")
