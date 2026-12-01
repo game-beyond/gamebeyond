@@ -4,6 +4,8 @@
 
 enum { EDGE = 64 };
 
+static int output_hdr;
+
 static void report_output(IDXGISwapChain3 *chain) {
   IDXGIOutput *output = NULL;
   IDXGIOutput6 *output6 = NULL;
@@ -18,7 +20,8 @@ static void report_output(IDXGISwapChain3 *chain) {
     return;
   }
   json_integer("output_color_space", description.ColorSpace);
-  json_bool("output_is_hdr", description.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020);
+  output_hdr = description.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 && description.MaxLuminance > 80;
+  json_bool("output_is_hdr", output_hdr);
   json_number("max_luminance", description.MaxLuminance);
   json_number("min_luminance", description.MinLuminance);
   json_integer("bits_per_color", description.BitsPerColor);
@@ -56,7 +59,7 @@ static int try_color_space(IDXGISwapChain3 *chain, DXGI_COLOR_SPACE_TYPE space, 
   return accepted;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
   static const float pq[4] = {0.75f, 0.75f, 0.75f, 1}, scrgb[4] = {4, 4, 4, 1};
   DXGI_SWAP_CHAIN_DESC1 description = {0};
   WNDCLASSA window_class = {0};
@@ -65,7 +68,7 @@ int main(void) {
   HWND window;
   int hdr10, scrgb_ok = 0;
 
-  begin("hdr");
+  begin("hdr", argc, argv);
   open_device();
   window_class.lpfnWndProc = DefWindowProcA;
   window_class.hInstance = GetModuleHandleA(NULL);
@@ -92,8 +95,8 @@ int main(void) {
   json_bool("hdr10_presented", hdr10);
   DestroyWindow(window);
   if (!hdr10 && !scrgb_ok) unsupported("neither HDR10 nor scRGB is accepted");
+  if (!output_hdr) reported("the swap chain takes HDR colour spaces, but the display reports no HDR, so nothing HDR reached a screen");
   // what reaches the screen cannot be read back from here
-  json_string("note", "accepted and presented; the picture itself is for the eye");
-  works();
+  accepted("HDR colour space supported and set, a frame presented, and the display reports HDR with its luminance; the picture itself is not checked");
   return 0;
 }

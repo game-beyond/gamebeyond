@@ -1,5 +1,14 @@
 // shared by the probes: one JSON line out, a D3D12 device with one command
-// list, buffers, textures and readback. Exit 0 works, 1 failed, 2 not supported.
+// list, buffers, textures and readback.
+//
+// verdicts, strongest first:
+//   works          exercised, output checked against an independent expectation
+//   accepted       the calls succeeded and the output has the right shape;
+//                  correctness not checked
+//   reported       a capability flag only
+//   not supported  absent here
+//   failed         something that should have worked did not
+// exit 0 for the three positive verdicts, 2 for not supported, 1 for failed
 #ifndef GAMEBEYOND_PROBE_H
 #define GAMEBEYOND_PROBE_H
 
@@ -8,31 +17,39 @@
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
 static char json_line[8192];
 static size_t json_length;
-static const char *probe_stage = "start";
+static int json_overflow;
+static const char *probe_name = "unknown", *probe_stage = "start", *probe_path = "";
+// recursive: a verdict holds it to the end, so a watchdog cannot interleave
 static CRITICAL_SECTION json_lock;
 
 static void json_add(const char *format, ...) {
   va_list arguments;
+  int written;
+  EnterCriticalSection(&json_lock);
   va_start(arguments, format);
-  if (json_length < sizeof(json_line))
-    json_length += (size_t)vsnprintf(json_line + json_length, sizeof(json_line) - json_length, format, arguments);
+  written = vsnprintf(json_line + json_length, sizeof(json_line) - json_length, format, arguments);
   va_end(arguments);
-  if (json_length >= sizeof(json_line)) json_length = sizeof(json_line) - 1;
+  if (written < 0 || json_length + (size_t)written >= sizeof(json_line) - 64) json_overflow = 1;
+  else json_length += (size_t)written;
+  LeaveCriticalSection(&json_lock);
 }
 
 static void json_string(const char *key, const char *value) {
-  json_add(",\"%s\":\"", key);
-  for (; *value; value++) {
-    if (*value == '"' || *value == '\\') json_add("\\%c", *value);
-    else if ((unsigned char)*value >= 0x20) json_add("%c", *value);
+  char escaped[1024];
+  size_t length = 0;
+  for (; *value && length < sizeof(escaped) - 3; value++) {
+    if (*value == '"' || *value == '\\') escaped[length++] = '\\';
+    if ((unsigned char)*value >= 0x20) escaped[length++] = *value;
   }
-  json_add("\"");
+  escaped[length] = 0;
+  json_add(",\"%s\":\"%s\"", key, escaped);
 }
 static void json_wide(const char *key, const WCHAR *value) {
   char narrow[512];
@@ -40,21 +57,32 @@ static void json_wide(const char *key, const WCHAR *value) {
   json_string(key, narrow);
 }
 static void json_integer(const char *key, long long value) { json_add(",\"%s\":%lld", key, value); }
-static void json_number(const char *key, double value) { json_add(",\"%s\":%.4f", key, value); }
+// JSON has no nan or infinity
+static void json_number(const char *key, double value) {
+  if (isfinite(value)) json_add(",\"%s\":%.4f", key, value);
+  else json_add(",\"%s\":null", key);
+}
 static void json_bool(const char *key, int value) { json_add(",\"%s\":%s", key, value ? "true" : "false"); }
 static void json_hex(const char *key, unsigned long long value) { json_add(",\"%s\":\"0x%08llx\"", key, value); }
 
 static void finish(const char *verdict, int status) {
   EnterCriticalSection(&json_lock);
-  json_string("verdict", verdict);
-  printf("%s}\n", json_line);
+  if (json_overflow) {
+    printf("{\"probe\":\"%s\",\"verdict\":\"failed\",\"reason\":\"result line too long\"}\n", probe_name);
+  } else {
+    json_string("verdict", verdict);
+    printf("%s}\n", json_line);
+  }
   fflush(stdout);
   // a crash in a driver's own teardown must not change the verdict
   TerminateProcess(GetCurrentProcess(), (UINT)status);
 }
 static void works(void) { finish("works", 0); }
-static void unsupported(const char *why) { json_string("reason", why); finish("not supported", 2); }
+static void accepted(const char *what) { EnterCriticalSection(&json_lock); json_string("proven", what); finish("accepted", 0); }
+static void reported(const char *what) { EnterCriticalSection(&json_lock); json_string("proven", what); finish("reported", 0); }
+static void unsupported(const char *why) { EnterCriticalSection(&json_lock); json_string("reason", why); finish("not supported", 2); }
 static void failed(const char *why) {
+  EnterCriticalSection(&json_lock);
   json_string("stage", probe_stage);
   json_string("reason", why);
   finish("failed", 1);
@@ -72,8 +100,13 @@ static LONG WINAPI crashed(EXCEPTION_POINTERS *exception) {
   return EXCEPTION_EXECUTE_HANDLER;
 }
 
-static void begin(const char *probe) {
+// --path d3dmetal|open: which implementation the runner meant to start
+static void begin(const char *probe, int argc, char **argv) {
+  int index;
   InitializeCriticalSection(&json_lock);
+  probe_name = probe;
+  for (index = 1; index + 1 < argc; index++)
+    if (!strcmp(argv[index], "--path")) probe_path = argv[index + 1];
   json_add("{\"probe\":\"%s\"", probe);
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
   SetUnhandledExceptionFilter(crashed);
@@ -105,7 +138,7 @@ static void open_device(void) {
   CreateFactory create_factory;
   D3D12_COMMAND_QUEUE_DESC queue_description = {D3D12_COMMAND_LIST_TYPE_DIRECT};
   IDXGIAdapter *adapter;
-  DXGI_ADAPTER_DESC description;
+  DXGI_ADAPTER_DESC description = {0};
   LUID luid;
   char path[MAX_PATH];
 
@@ -125,6 +158,11 @@ static void open_device(void) {
     json_wide("adapter", description.Description);
     json_hex("vendor", description.VendorId);
   }
+  // Wine's vkd3d presents the Mac's own GPU; D3DMetal poses as a PC card, so a
+  // silently inert `d3dmetal on` cannot pass under the D3DMetal label
+  json_string("implementation", description.VendorId == 0x106b ? "vkd3d" : description.VendorId ? "d3dmetal" : "unknown");
+  if (!strcmp(probe_path, "d3dmetal") && description.VendorId == 0x106b) failed("D3DMetal was asked for but Wine's vkd3d answered");
+  if (!strcmp(probe_path, "open") && description.VendorId != 0x106b) failed("the open path was asked for but another Direct3D 12 answered");
   check(ID3D12Device_CreateCommandQueue(device, &queue_description, &IID_ID3D12CommandQueue, (void **)&queue), "CreateCommandQueue");
   check(ID3D12Device_CreateCommandAllocator(device, D3D12_COMMAND_LIST_TYPE_DIRECT, &IID_ID3D12CommandAllocator, (void **)&allocator), "CreateCommandAllocator");
   check(ID3D12Device_CreateCommandList(device, 0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, NULL, &IID_ID3D12GraphicsCommandList, (void **)&list), "CreateCommandList");
@@ -245,6 +283,29 @@ static ID3D12RootSignature *make_root_signature(const D3D12_ROOT_SIGNATURE_DESC 
   check(serialize(description, D3D_ROOT_SIGNATURE_VERSION_1, &blob, NULL), "D3D12SerializeRootSignature");
   check(ID3D12Device_CreateRootSignature(device, 0, ID3D10Blob_GetBufferPointer(blob), ID3D10Blob_GetBufferSize(blob), &IID_ID3D12RootSignature, (void **)&signature), "CreateRootSignature");
   return signature;
+}
+
+// a texture holding the given pixels, left in the given state
+static ID3D12Resource *filled_texture(UINT width, UINT height, DXGI_FORMAT format, UINT pixel_bytes, const void *pixels, D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state) {
+  ID3D12Resource *texture = make_texture(width, height, format, flags, D3D12_RESOURCE_STATE_COPY_DEST);
+  ID3D12Resource *upload = make_buffer(ROW_PITCH(width, pixel_bytes) * height, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
+  char *rows = map(upload);
+  UINT row;
+  for (row = 0; row < height; row++)
+    memcpy(rows + row * ROW_PITCH(width, pixel_bytes), (const char *)pixels + row * width * pixel_bytes, width * pixel_bytes);
+  copy_texture(texture, upload, width, height, format, pixel_bytes, 0);
+  transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, state);
+  return texture;
+}
+
+// the whole image back on the CPU, rows ROW_PITCH apart; the texture keeps its state
+static const char *read_texture(ID3D12Resource *texture, UINT width, UINT height, DXGI_FORMAT format, UINT pixel_bytes, D3D12_RESOURCE_STATES state) {
+  ID3D12Resource *readback = make_buffer(ROW_PITCH(width, pixel_bytes) * height, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST);
+  transition(texture, state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+  copy_texture(texture, readback, width, height, format, pixel_bytes, 1);
+  transition(texture, D3D12_RESOURCE_STATE_COPY_SOURCE, state);
+  submit("readback");
+  return map(readback);
 }
 
 #endif

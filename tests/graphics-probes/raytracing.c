@@ -4,7 +4,8 @@
 #include "rayquery_dxil.h"
 
 enum { GRID = 8 };
-static const float triangle[3][3] = {{-0.75f, -0.75f, 0}, {0.75f, -0.75f, 0}, {0, 0.75f, 0}};
+// lopsided, so a mirrored or flipped result cannot pass
+static const float triangle[3][3] = {{-0.75f, -0.75f, 0}, {0.75f, -0.25f, 0}, {-0.25f, 0.75f, 0}};
 
 // the same test on the CPU, so the GPU's answer is compared with a known one
 static int expect_hit(int x, int y) {
@@ -41,7 +42,7 @@ static ID3D12Resource *build(const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE
   return result;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
   D3D12_FEATURE_DATA_D3D12_OPTIONS5 options = {0};
   D3D12_RAYTRACING_GEOMETRY_DESC geometry = {0};
   D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs = {0};
@@ -56,10 +57,10 @@ int main(void) {
   int x, y, hits = 0, wrong = 0;
   HRESULT result;
 
-  begin("raytracing");
+  begin("raytracing", argc, argv);
   open_device();
   result = ID3D12Device_CheckFeatureSupport(device, D3D12_FEATURE_D3D12_OPTIONS5, &options, sizeof(options));
-  json_integer("raytracing_tier", FAILED(result) ? 0 : options.RaytracingTier);
+  json_string("reported_tier", FAILED(result) || !options.RaytracingTier ? "none" : options.RaytracingTier == D3D12_RAYTRACING_TIER_1_0 ? "1.0" : options.RaytracingTier == D3D12_RAYTRACING_TIER_1_1 ? "1.1" : "above 1.1");
   if (FAILED(result) || options.RaytracingTier == D3D12_RAYTRACING_TIER_NOT_SUPPORTED) unsupported("the device reports no ray tracing");
   check(ID3D12Device_QueryInterface(device, &IID_ID3D12Device5, (void **)&device5), "ID3D12Device5");
   check(ID3D12GraphicsCommandList_QueryInterface(list, &IID_ID3D12GraphicsCommandList4, (void **)&list4), "ID3D12GraphicsCommandList4");
@@ -90,8 +91,7 @@ int main(void) {
   top = build(&inputs, "top_level_bytes");
 
   if (options.RaytracingTier < D3D12_RAYTRACING_TIER_1_1) {
-    json_string("reason", "acceleration structures built, but inline rays need tier 1.1");
-    finish("reported available, not exercised", 1);
+    accepted("acceleration structures built; inline rays need tier 1.1, so no ray was traced");
   }
   parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
   parameters[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;

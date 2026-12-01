@@ -60,8 +60,12 @@ static void ngx_open(void) {
   NgxResult result;
 
   probe_stage = "ngx";
-  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\NVIDIA Corporation\\Global\\NGXCore", L"FullPath", RRF_RT_REG_SZ, NULL, folder, &size))
+  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\NVIDIA Corporation\\Global\\NGXCore", L"FullPath", RRF_RT_REG_SZ, NULL, folder, &size)) {
+    // what is left where the key used to point, though a game will not look
+    module = LoadLibraryW(L"C:\\windows\\system32\\nvngx.dll");
+    json_bool("system32_nvngx_has_ngx", module && GetProcAddress(module, "NVSDK_NGX_D3D12_Init_ProjectID"));
     unsupported("no NGXCore FullPath in the registry");
+  }
   json_wide("ngx_folder", folder);
   _snwprintf(path, ARRAYSIZE(path), L"%ls\\nvngx.dll", folder);
   module = LoadLibraryW(path);
@@ -80,19 +84,6 @@ static void ngx_open(void) {
   if (result != NGX_SUCCESS) failed("NVSDK_NGX_D3D12_Init_ProjectID");
   ngx_check(capabilities(&ngx), "NVSDK_NGX_D3D12_GetCapabilityParameters");
   if (!ngx) failed("no capability parameters");
-}
-
-// a texture holding the given pixels, left in the given state
-static ID3D12Resource *filled_texture(UINT width, UINT height, DXGI_FORMAT format, UINT pixel_bytes, const void *pixels, D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state) {
-  ID3D12Resource *texture = make_texture(width, height, format, flags, D3D12_RESOURCE_STATE_COPY_DEST);
-  ID3D12Resource *upload = make_buffer(ROW_PITCH(width, pixel_bytes) * height, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_GENERIC_READ);
-  char *rows = map(upload);
-  UINT row;
-  for (row = 0; row < height; row++)
-    memcpy(rows + row * ROW_PITCH(width, pixel_bytes), (const char *)pixels + row * width * pixel_bytes, width * pixel_bytes);
-  copy_texture(texture, upload, width, height, format, pixel_bytes, 0);
-  transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, state);
-  return texture;
 }
 
 #endif
