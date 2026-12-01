@@ -40,9 +40,9 @@ GameBeyond shows a row at the top of Home for anything that is missing:
 
 ## 3. Add Apple's D3DMetal
 
-Most games from recent years use DirectX 12, and Apple's D3DMetal is what runs
-them. Apple's licence does not let GameBeyond include or download it, so you
-add your own copy once:
+Many games from recent years use DirectX 12, and Apple's D3DMetal is what runs
+them. It is Apple's software under Apple's own licence, so GameBeyond neither
+includes nor downloads it, and you add your own copy once:
 
 1. Sign in at [developer.apple.com/download](https://developer.apple.com/download/)
    (a free Apple account is enough) and download the Game Porting Toolkit's

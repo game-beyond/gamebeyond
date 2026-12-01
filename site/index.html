@@ -371,7 +371,7 @@
       <article class="tile ok">
         <span class="status ok">Works</span>
         <h3>Rockstar Games Launcher</h3>
-        <p>Signs in and plays Red Dead Redemption 2, HDR included.</p>
+        <p>Signs in and plays Red Dead Redemption 2.</p>
         <p class="foot">Needs Apple's D3DMetal, <a href="#step-3">install step 3</a>.</p>
       </article>
       <article class="tile ok">
@@ -403,13 +403,13 @@
       <div class="newest-inner">
         <div class="copy">
           <h3>The newest games need one free piece from Apple</h3>
-          <p>Most games from recent years use DirectX 12, which Apple's D3DMetal runs. It comes with Apple's free <a class="text-link" href="https://developer.apple.com/games/game-porting-toolkit/" target="_blank" rel="noopener">Game Porting Toolkit</a>, and Apple's licence doesn't let GameBeyond include it, so you add your own copy once.</p>
+          <p>Many games from recent years use DirectX 12, and Apple's D3DMetal is the part that runs it. It comes with Apple's free <a class="text-link" href="https://developer.apple.com/games/game-porting-toolkit/" target="_blank" rel="noopener">Game Porting Toolkit</a>. It is Apple's software under Apple's own licence, so GameBeyond does not include it and you add your own copy once.</p>
           <p>It takes a free Apple sign-in and a few minutes in Finder (<a class="text-link" href="#step-3">step 3</a>). Older games don't need it.</p>
         </div>
         <div>
           <p class="extras-title">What it unlocks</p>
           <ul class="extras">
-            <li><span><b>HDR</b><small>Brighter highlights on HDR screens</small></span><span class="status ok">Works</span></li>
+            <li><span><b>HDR</b><small>Brighter highlights on HDR screens. Looks right in Red Dead Redemption 2</small></span><span class="status try">Seems to work</span></li>
             <li><span><b>DLSS, via Apple's MetalFX</b><small>More frames per second</small></span><span class="status try">Not yet tried</span></li>
             <li><span><b>Ray tracing</b><small>Lifelike light and reflections</small></span><span class="status try">Not yet tried</span></li>
             <li><span><b>Frame generation</b><small>Smoother motion</small></span><span class="status try">Not yet tried</span></li>
@@ -468,7 +468,7 @@
       <ol>
         <li><div><h3>Download and open</h3><p>Get it from the <a href="https://github.com/game-beyond/gamebeyond/releases/latest" target="_blank" rel="noopener">releases page</a> and drag it to Applications. macOS blocks the first open because this beta isn't signed yet: in System Settings › Privacy &amp; Security, click <b>Open Anyway</b>. Only once.</p></div></li>
         <li><div><h3>Let it fetch what it needs</h3><p>GameBeyond offers its Windows engine (about 230&nbsp;MB) and Apple's free Command Line Tools. If it says Rosetta is missing, the install guide has the one-line fix.</p></div></li>
-        <li id="step-3"><div><h3>Add Apple's D3DMetal</h3><p>For games from recent years. Apple's licence doesn't let GameBeyond include it, so you download it from Apple once. Older games can skip this.</p>
+        <li id="step-3"><div><h3>Add Apple's D3DMetal</h3><p>For many games from recent years. It is Apple's software, so GameBeyond does not include it: you download it from Apple once. Older games can skip this.</p>
           <details class="how" id="add-d3dmetal"><summary>Show me how</summary><ol>
             <li>Sign in at <a href="https://developer.apple.com/download/" target="_blank" rel="noopener">developer.apple.com/download</a> (a free Apple account is enough) and download the Game Porting Toolkit's “Evaluation environment for Windows games”.</li>
             <li>Open it and copy the contents of its <code>redist/lib</code> folder to <code>~/Library/Application Support/GameBeyond/D3DMetal/3.0/</code>, using its real version number. In Finder, Go › Go to Folder… opens that path.</li>

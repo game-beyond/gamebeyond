@@ -39,13 +39,14 @@ game of your own after that, plus the games themselves.
 | | |
 | --- | --- |
 | Steam | Works. Used daily. |
-| Rockstar Games Launcher | Works. Red Dead Redemption 2 plays, HDR included, with Apple's D3DMetal. |
+| Rockstar Games Launcher | Works. Red Dead Redemption 2 plays with Apple's D3DMetal; HDR looks right. |
 | Your own installers and discs | Works. Old games use the **Older game (Windows XP)** switch; Need for Speed: Underground 2 plays from its disc. |
 | Battle.net, Epic, GOG, EA, Ubisoft | Install, but barely tested. |
 | Online games with strict anti-cheat | Will not work. Valorant, Call of Duty and the like need real Windows. |
 
-Most games from recent years use DirectX 12 and need Apple's D3DMetal. Apple's
-licence does not let GameBeyond include it, so you add your own copy once
+Many games from recent years use DirectX 12 and need Apple's D3DMetal. It is
+Apple's software under Apple's own licence, so GameBeyond does not include it
+and you add your own copy once
 ([INSTALL.md, step 3](INSTALL.md#3-add-apples-d3dmetal)). DLSS (as Apple's
 MetalFX), ray tracing and frame generation are switched on through it but
 have not been tried in a game yet.

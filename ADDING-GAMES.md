@@ -54,7 +54,7 @@ and try another **Graphics** choice; each one says what it is for.
 
 ## Apple's D3DMetal
 
-Most games from recent years use DirectX 12 and need Apple's D3DMetal. If you
+Many games from recent years use DirectX 12 and need Apple's D3DMetal. If you
 have not added it yet, see
 [step 3 of INSTALL.md](INSTALL.md#3-add-apples-d3dmetal). Games added after
 that use it automatically; for one added earlier, choose **Apple D3DMetal** in
