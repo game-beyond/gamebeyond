@@ -135,6 +135,7 @@ struct AppSettings: View {
                 DetailRow(title: "GameBeyond's files", symbol: "folder", detail: nil) {
                     Button("Show Files") { model.revealDataFolder() }
                 }
+                RemoveEverythingRow(model: model)
             }
             .padding(Layout.groupPadding)
         }

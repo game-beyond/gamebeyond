@@ -63,7 +63,7 @@ WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
 # data directory under test.
 GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 for part in settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch rosetta compact; do
+  engine-release engine-fetch rosetta compact remove-all; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -1357,6 +1357,9 @@ Commands:
                       FOLDER (another disk too) when given
   remove-client ID    delete a client's environment and everything in it
   remove-env ID       delete any environment and everything in it
+  remove-all --yes    delete every environment, the engine, your D3DMetal copy
+                      and the rest of GameBeyond's data; games on disks that
+                      are not connected are kept and named
   run-installer PATH  run an arbitrary Windows installer in Steam
   disc PATH|ACTION    select an image, or mount, eject, or clear it
   program PATH        choose what this environment launches: an .exe, a
@@ -1439,6 +1442,7 @@ case "$command" in
     ;;
   remove-client) [[ $# -eq 2 ]] || die 'remove-client requires a client id'; remove_client "$2" ;;
   remove-env) [[ $# -eq 2 ]] || die 'remove-env requires an environment id'; remove_environment "$2" ;;
+  remove-all) remove_everything "${@:2}" ;;
   disc)
     [[ $# -eq 2 ]] || die 'disc requires an image path, mount, eject, or clear'
     require_wrapper

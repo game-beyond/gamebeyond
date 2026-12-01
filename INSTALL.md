@@ -64,13 +64,16 @@ saves and settings are not inside the app and stay as they are.
 
 ## Removing
 
-1. In GameBeyond, right-click each game or launcher and choose **Remove…**.
-   That deletes its Windows files, the games installed in it and their saves.
-   For a game moved to another disk, connect that disk first, or its files
-   there are left as they are.
+1. In GameBeyond, go to Home, then **Settings**, and click **Remove
+   Everything…**. That deletes every game you added, the games installed in
+   them and their saves, the engine, downloaded installers, your D3DMetal copy
+   and GameBeyond's settings. Connect any disk you moved games to first; a
+   game on a disk that is not connected is kept, and GameBeyond names it.
 2. Move GameBeyond from Applications to the Trash.
-3. To delete what is left (the engine, downloaded installers, your D3DMetal
-   copy), delete the folder `~/Library/Application Support/GameBeyond`.
+
+If GameBeyond will not open, delete the folder
+`~/Library/Application Support/GameBeyond` instead. Games you moved to another
+disk are not in it; delete their folders on that disk too.
 
 ## If something goes wrong
 

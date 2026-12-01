@@ -109,9 +109,13 @@ final class GameBeyondModel: ObservableObject {
         retries.removeValue(forKey: selected)?.action()
     }
 
+    /// Removing everything leaves nothing else to be started meanwhile.
     func isBusy(_ environment: String) -> Bool {
         busyEnvironments.contains(environment)
+            || busyEnvironments.contains(Self.removeEverythingKey)
     }
+
+    var isAnythingBusy: Bool { !busyEnvironments.isEmpty }
 
     func isRunning(_ environment: String) -> Bool {
         runningEnvironments.contains(environment)
@@ -186,6 +190,7 @@ final class GameBeyondModel: ObservableObject {
     /// Commands after which sizes are measured again.
     private static let resizingCommands: Set<String> = [
         "install-client", "new-env", "run-installer", "move-env", "remove-env",
+        "remove-all",
     ]
     /// Readings are numbered so a slow one cannot undo a newer one, and the
     /// poll waits while one is still out rather than piling them up behind a
@@ -382,7 +387,8 @@ final class GameBeyondModel: ObservableObject {
         cancellable: Bool = false,
         retryable: Bool = false,
         environment: String? = nil,
-        completion: (@MainActor (Bool) -> Void)? = nil
+        completion: (@MainActor (Bool) -> Void)? = nil,
+        successMessage: ((String) -> String)? = nil
     ) {
         let environment = environment ?? selected
         guard let command = start(arguments, label: label, reportsProgress: reportsProgress,
@@ -411,7 +417,7 @@ final class GameBeyondModel: ObservableObject {
                 case .notInstalled: setActivity(client.name + " was not installed", for: environment)
                 }
             } else if result.code == 0 {
-                setActivity(label + " complete", for: environment)
+                setActivity(successMessage?(result.output) ?? label + " complete", for: environment)
             } else {
                 setActivity("Failed: " + CommandFailure.explain(result.output, label: label),
                             for: environment)
@@ -426,7 +432,8 @@ final class GameBeyondModel: ObservableObject {
                     } else {
                         self.run(arguments, label: label, reportsProgress: reportsProgress,
                                  cancellable: cancellable, retryable: true,
-                                 environment: environment, completion: completion)
+                                 environment: environment, completion: completion,
+                                 successMessage: successMessage)
                     }
                 }
             }
@@ -613,7 +620,7 @@ final class GameBeyondModel: ObservableObject {
 
     /// The one place `selected` changes. Its settings come from its own last
     /// reading or are greyed until one arrives, never the previous game's.
-    private func changeSelection(to id: String) {
+    func changeSelection(to id: String) {
         guard selected != id else { return }
         selected = id
         runningGame = nil
