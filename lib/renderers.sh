@@ -87,8 +87,10 @@ renderers_json() {
   local tool prefix caps status bitnesses='[32,64]'
   tool=$(require_renderer_tool)
   prefix=$(environment_prefix)
-  caps=$(run_gamebeyond_command "$tool" capabilities) && one_json_object "$caps" ||
+  caps=$(run_gamebeyond_command "$tool" capabilities) ||
     die 'could not read this environment engine renderer capabilities'
+  one_json_object "$caps" ||
+    die "this environment's engine lists its renderers in a form GameBeyond cannot read (not one JSON object), so its copy of the engine is damaged; games still start, but choosing renderers needs the environment created again"
   status=$(run_gamebeyond_command "$tool" status --prefix "$prefix" --json 2>/dev/null) || status='{}'
   one_json_object "$status" || status='{}'
   # A win32-only prefix (the "Legacy 32-bit" profile) is marked by Wine's own
