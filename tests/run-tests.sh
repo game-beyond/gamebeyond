@@ -1809,6 +1809,45 @@ check_true "unreadable capabilities say what is wrong and what to do" \
   "$(run renderers --json | grep -c 'not one JSON object.*created again')"
 mv "$RENDERER_TOOL.real" "$RENDERER_TOOL"
 
+# Direct3D 10 and 11 share DLLs, so the engine moves them as one: each API's
+# kept fragment follows what the tool says it moved, so none names DLLs that
+# are gone.
+new_fixture
+run new-env 'Shared Game' >/dev/null
+add_shared_renderers "$ROOT/Environments/shared-game.app/Contents/SharedSupport/gamebeyond-engine"
+SHARED_PLIST="$ROOT/Environments/shared-game.app/Contents/Info.plist"
+kept_fragments() {
+  printf '%s|%s' "$(plutil -extract 'GameBeyond Renderer d3d10' raw "$SHARED_PLIST" 2>/dev/null)" \
+    "$(plutil -extract 'GameBeyond Renderer d3d11' raw "$SHARED_PLIST" 2>/dev/null)"
+}
+shared_launch_overrides() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=shared-game bash -c \
+    'source "$1"; prepare_gamebeyond_environment; printf "%s\n" "$WINEDLLOVERRIDES"' _ "$FIXTURE_REPO/bin/gamebeyond"
+}
+run_env shared-game graphics builtin >/dev/null
+run_env shared-game renderer d3d10 dxvk >/dev/null
+run_env shared-game renderer d3d11 dxmt >/dev/null
+check "moving Direct3D 11 to DXMT takes Direct3D 10's fragment along" \
+  "d3d10core,d3d11,dxgi=n|d3d10core,d3d11,dxgi=n" "$(kept_fragments)"
+run_env shared-game renderer d3d10 dxvk >/dev/null
+check "and the reverse" "d3d10,d3d10core,d3d11,dxgi=n|d3d11,d3d10core,dxgi=n" "$(kept_fragments)"
+SHARED_BEFORE=$(kept_fragments)
+check_true "a change the shared API cannot follow is refused" \
+  "$(run_env shared-game renderer d3d11 eleven | grep -c 'nothing was changed')"
+check "leaving every fragment as it was" "$SHARED_BEFORE" "$(kept_fragments)"
+run_env shared-game renderer d3d11 default >/dev/null
+check "the default for one clears what the tool returned to builtin" "|" "$(kept_fragments)"
+check "so launch names neither" "0" "$(shared_launch_overrides | grep -c 'd3d10\|d3d11')"
+run_env shared-game renderer d3d10 dxmt >/dev/null
+run_env shared-game renderer d3d11 dxmt >/dev/null
+run_env shared-game graphics builtin >/dev/null
+check "Graphics Built-in clears them too" "|" "$(kept_fragments)"
+# An engine printing only the first line moves nothing else: as before.
+run_env shared-game renderer d3d10 dxvk >/dev/null
+GAMEBEYOND_TEST_RENDERER_SINGLE_LINE=1 run_env shared-game renderer d3d11 dxmt >/dev/null
+check "an engine printing one line changes the requested API's only, as before" \
+  "d3d10,d3d10core,d3d11,dxgi=n|d3d10core,d3d11,dxgi=n" "$(kept_fragments)"
+
 printf 'legacy 32-bit Windows XP profile\n'
 new_fixture
 run new-env 'Legacy Game' --profile winxp32 >/dev/null

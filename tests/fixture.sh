@@ -142,20 +142,45 @@ try:
     receipt = json.load(open(receipt_path))
 except Exception:
     receipt = {"schema": 1, "entries": []}
-receipt["entries"] = [e for e in receipt.get("entries", []) if e["api"] != api]
-receipt["entries"].append({
-    "renderer": renderer, "api": api,
-    "bits": sorted(c["bits"] for c in supported),
-    "kind": r["kind"], "files": [],
-})
+def supported_cells(renderer_object, wanted):
+    return [c for c in renderer_object["apis"]
+            if c["api"] == wanted and c["bits"] in bitnesses and c.get("status") == "supported"]
+def fragment(cells):
+    frags = []
+    for c in cells:
+        frag = c.get("dll_overrides", "")
+        if frag and frag not in frags:
+            frags.append(frag)
+    return ";".join(frags)
+# Direct3D 10 and 11 share DLLs, as in the real engine: a payload selected
+# for one of them moves to whatever is selected for the other, or nothing
+# changes. GAMEBEYOND_TEST_RENDERER_SINGLE_LINE prints as engines before that.
+kinds = {x["id"]: x["kind"] for x in d["renderers"]}
+moved = []
+for other in {"d3d10": ["d3d11"], "d3d11": ["d3d10"]}.get(api, []):
+    current = next((e for e in receipt.get("entries", []) if e["api"] == other), None)
+    if current is None or current["renderer"] == renderer or kinds.get(current["renderer"]) != "payload":
+        continue
+    cells_other = supported_cells(r, other)
+    if not cells_other:
+        print("engine-renderer: %s shares DLLs with %s, which is selected as %s here, and %s cannot serve %s; nothing was changed"
+              % (api, other, current["renderer"], renderer, other), file=sys.stderr)
+        sys.exit(1)
+    moved.append((other, cells_other))
+changed = [api] + [other for other, _ in moved]
+receipt["entries"] = [e for e in receipt.get("entries", []) if e["api"] not in changed]
+for name, cells in [(api, supported)] + moved:
+    receipt["entries"].append({
+        "renderer": renderer, "api": name,
+        "bits": sorted(c["bits"] for c in cells),
+        "kind": r["kind"], "files": [],
+    })
 with open(receipt_path, "w") as f:
     json.dump(receipt, f)
-frags = []
-for c in supported:
-    frag = c.get("dll_overrides", "")
-    if frag and frag not in frags:
-        frags.append(frag)
-print("WINEDLLOVERRIDES=%s" % ";".join(frags))
+print("WINEDLLOVERRIDES=%s" % fragment(supported))
+if not os.environ.get("GAMEBEYOND_TEST_RENDERER_SINGLE_LINE"):
+    for other, cells in moved:
+        print("WINEDLLOVERRIDES_%s=%s" % (other, fragment(cells)))
 PY
     ;;
   remove)
@@ -167,11 +192,18 @@ try:
     doc = json.load(open(path))
 except Exception:
     doc = {"schema": 1, "entries": []}
-doc["entries"] = [e for e in doc.get("entries", []) if not (api and e["api"] == api)]
+# its partner in the shared Direct3D 10/11 unit goes back to builtin with it
+unit = {"d3d10": ["d3d10", "d3d11"], "d3d11": ["d3d10", "d3d11"]}.get(api, [api])
+dropped = [e["api"] for e in doc.get("entries", []) if not api or e["api"] in unit]
+doc["entries"] = [e for e in doc.get("entries", []) if e["api"] not in dropped]
 with open(path, "w") as f:
     json.dump(doc, f)
+print("WINEDLLOVERRIDES=")
+if not os.environ.get("GAMEBEYOND_TEST_RENDERER_SINGLE_LINE"):
+    for other in dropped:
+        if other != api:
+            print("WINEDLLOVERRIDES_%s=" % other)
 PY
-    printf 'WINEDLLOVERRIDES=\n'
     ;;
   status)
     [ -n "$PREFIX" ] || die '--prefix is required'
@@ -296,6 +328,30 @@ make_renderer_descriptor() {
   ]
 }
 JSON
+}
+
+# Adds to an engine's descriptor DXMT, a payload for Direct3D 10 and 11 that
+# shares their DLLs as DXVK does, and "eleven", which serves Direct3D 11 only:
+# moving Direct3D 11 onto it cannot take Direct3D 10 along.
+#
+# add_shared_renderers ENGINE
+add_shared_renderers() {
+  python3 - "$1/share/gamebeyond/renderers/renderers.json" <<'PY'
+import json, sys
+path = sys.argv[1]
+descriptor = json.load(open(path))
+def cell(api, bits, overrides):
+    return {"api": api, "bits": bits, "status": "supported",
+            "dlls": ["d3d10core", "d3d11", "dxgi"], "dll_overrides": overrides}
+descriptor["renderers"] += [
+    {"id": "dxmt", "name": "DXMT", "kind": "payload",
+     "apis": [cell(api, bits, "d3d10core,d3d11,dxgi=n") for api in ("d3d10", "d3d11") for bits in (32, 64)]},
+    {"id": "eleven", "name": "Eleven", "kind": "payload",
+     "apis": [cell("d3d11", bits, "d3d11=n") for bits in (32, 64)]
+             + [{"api": "d3d10", "bits": bits, "status": "unavailable", "reason": "no Direct3D 10"} for bits in (32, 64)]},
+]
+json.dump(descriptor, open(path, "w"))
+PY
 }
 
 # A data root with an engine staged and a Steam environment created by the

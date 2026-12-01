@@ -55,12 +55,6 @@ set_renderer_override() {
   fi
 }
 
-clear_renderer_override() {
-  local api="$1" key
-  key=$(renderer_plist_key "$api")
-  plutil -remove "$key" "$PLIST" 2>/dev/null || true
-}
-
 # Every active API's fragment, joined with ';' for WINEDLLOVERRIDES.
 renderer_dll_overrides() {
   local api fragment out=''
@@ -163,8 +157,27 @@ default_renderer_for() {
     /usr/bin/jq -r --arg api "$2" '.default_renderer[$api] // ""' || true
 }
 
+# Records what the tool printed: the requested API's fragment on its first
+# WINEDLLOVERRIDES= line (or none, when it was removed), then a
+# WINEDLLOVERRIDES_<api>= line, possibly empty, for each other API whose
+# selection the change moved with it: APIs sharing DLLs move as one, and a
+# fragment kept for one moved away would name DLLs no longer there. An engine
+# that prints no such lines moved nothing else.
+record_renderer_overrides() {
+  local api="$1" out="$2" fragment="${3-}" line other
+  [[ $# -eq 3 ]] ||
+    fragment=$(printf '%s\n' "$out" | sed -n 's/^WINEDLLOVERRIDES=//p' | head -n 1)
+  set_renderer_override "$api" "$fragment"
+  while IFS= read -r line; do
+    other=${line%%=*}
+    other=${other#WINEDLLOVERRIDES_}
+    known_render_api "$other" || continue
+    set_renderer_override "$other" "${line#*=}"
+  done < <(printf '%s\n' "$out" | sed -n '/^WINEDLLOVERRIDES_[a-z0-9]*=/p')
+}
+
 select_renderer() {
-  local api="$1" id="$2" tool prefix out fragment
+  local api="$1" id="$2" tool prefix out
   require_wrapper
   require_stopped
   known_render_api "$api" || die "renderer api must be one of: $RENDERER_APIS"
@@ -180,8 +193,7 @@ select_renderer() {
   prefix=$(environment_prefix)
   out=$(run_gamebeyond_command "$tool" install --api "$api" --renderer "$id" --prefix "$prefix" 2>&1) ||
     die "could not select $id for $api: $out"
-  fragment=$(printf '%s\n' "$out" | awk -F= '/^WINEDLLOVERRIDES=/{sub(/^WINEDLLOVERRIDES=/, ""); print; exit}')
-  set_renderer_override "$api" "$fragment"
+  record_renderer_overrides "$api" "$out"
   printf '%s\n' "$out"
 }
 
@@ -194,6 +206,6 @@ remove_renderer() {
   prefix=$(environment_prefix)
   out=$(run_gamebeyond_command "$tool" remove --prefix "$prefix" --api "$api" 2>&1) ||
     die "could not remove the renderer for $api: $out"
-  clear_renderer_override "$api"
+  record_renderer_overrides "$api" "$out" ""
   printf '%s\n' "$out"
 }
