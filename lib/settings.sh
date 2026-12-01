@@ -209,7 +209,7 @@ set_reg_value() {
   local reg
   reg="$(environment_prefix)/$1"
   [[ -f "$reg" ]] || die 'the Wine prefix is not initialized yet'
-  /usr/bin/perl -e '
+  /usr/bin/perl -MCwd -MIO::Handle -e '
     my ($path, $key, $name, $value) = @ARGV;
     open(my $in, "<:raw", $path) or die "$path: $!";
     my $text = do { local $/; <$in> };
@@ -239,14 +239,25 @@ set_reg_value() {
       }
       substr($text, $start, $end - $start) = $section;
     }
-    # Written beside it and renamed over it, keeping its mode, so a crash or a
-    # full disk leaves the old hive whole rather than a truncated one.
-    (my $temporary = $path) =~ s{([^/]*)\z}{.$1.gamebeyond-new.$$};
+    # Written beside it, on disk, and renamed over it, keeping its mode, so a
+    # crash or a full disk leaves the old hive whole rather than a truncated
+    # one. A linked hive is written where the link leads, and stays linked.
+    $path = Cwd::realpath($path) if -l $path;
+    (my $directory = $path) =~ s{/[^/]*\z}{};
+    (my $base = $path) =~ s{.*/}{};
+    # what a write killed before its rename left
+    for my $stale (glob("\Q$directory/.$base.gamebeyond-new.\E*")) {
+      my ($owner) = $stale =~ /\.(\d+)\z/;
+      unlink $stale if defined $owner && !kill(0, $owner);
+    }
+    my $temporary = "$directory/.$base.gamebeyond-new.$$";
     $SIG{XFSZ} = "IGNORE";
     my $out;
     my $written = open($out, ">:raw", $temporary)
       && chmod((stat $path)[2] & 07777, $temporary)
       && (print $out $text)
+      && $out->flush
+      && $out->sync
       && close($out)
       && rename($temporary, $path);
     unless ($written) { my $error = $!; unlink $temporary; die "$path: $error\n" }
