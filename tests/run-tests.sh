@@ -311,6 +311,191 @@ kill "$BASE_HOLDER" 2>/dev/null; wait "$BASE_HOLDER" 2>/dev/null
 wait "$WAITING"
 check_true "and carries on once it is free" "$(grep -c '^Ready\.$' "$ROOT/waiting.out")"
 
+printf 'engine updates\n'
+new_fixture
+UPDATE_ENV="$ROOT/Environments/update-game.app"
+UPDATE_SS="$UPDATE_ENV/Contents/SharedSupport"
+UPDATE_POINT="$UPDATE_SS/.engine-update"
+update_run() { run_env update-game "$@"; }
+update_status() { update_run status --json | /usr/bin/jq -r ".$1"; }
+# Everything a rollback restores, by content: the engine, the Windows folder,
+# the hives, the renderer receipt and the renderer keys.
+update_snapshot() {
+  (cd "$UPDATE_SS" &&
+    find gamebeyond-engine prefix/drive_c/windows -type f -exec md5 -r {} + | sort
+    md5 -r prefix/system.reg prefix/user.reg prefix/userdef.reg prefix/.gamebeyond-renderer.json 2>&1
+    for api in d3d9 d3d10 d3d11 d3d12; do
+      printf '%s=%s\n' "$api" "$(plutil -extract "GameBeyond Renderer $api" raw ../Info.plist 2>/dev/null)"
+    done) | md5 -q
+}
+# Everything outside the environment being updated, by name, size and time.
+outside_update() {
+  find "$ROOT" -path "$UPDATE_ENV" -prune -o ! -name '*.lock' -print0 |
+    xargs -0 stat -f '%N %z %m %HT' | sed 's/ [0-9]* [0-9]* Directory$//' | sort | md5 -q
+}
+stage_engine() {
+  make_engine_source "$ROOT/$1" "$1"
+  run engine-stage "$ROOT/$1" >/dev/null
+}
+run new-env 'Update Game' >/dev/null
+run new-env 'Sibling' >/dev/null
+SIBLING_BEFORE=$(find "$ROOT/Environments/sibling.app" -print0 | xargs -0 stat -f '%N %z %m' | md5 -q)
+check "a game of your own starts on DXVK, to be carried across" "d3d9 dxvk|d3d10 dxvk|d3d11 dxvk" \
+  "$(update_status activeRenderers | /usr/bin/jq -r 'to_entries[] | "\(.key) \(.value)"' | paste -sd'|' -)"
+check "a game on the staged engine is current" "true" "$(update_status engineCurrent)"
+check "with no previous engine" "" "$(update_status previousEngine)"
+check_true "an update to the engine it already has is refused" \
+  "$(update_run engine-update | grep -c 'already uses this Windows engine')"
+stage_engine gamebeyond-engine-two
+check "a newer staged engine makes it not current" "false" "$(update_status engineCurrent)"
+check "nor interrupted" "false" "$(update_status engineUpdateInterrupted)"
+BEFORE=$(update_snapshot)
+
+# refusals, each leaving everything as it was
+"$UPDATE_SS/gamebeyond-engine/bin/wineserver" --serve >/dev/null 2>&1 &
+UPDATE_SERVER=$!
+sleep 0.3
+check_true "refused while the game runs" "$(update_run engine-update | grep -c 'stop the environment first')"
+kill "$UPDATE_SERVER" 2>/dev/null; wait "$UPDATE_SERVER" 2>/dev/null
+sleep 30 &
+BUSY_PID=$!
+printf '%s\n' "$BUSY_PID" > "$ROOT/Environments/.update-game.app.lock"
+check_true "refused while another command holds the game" "$(update_run engine-update | grep -c 'busy with another command')"
+kill "$BUSY_PID" 2>/dev/null; wait "$BUSY_PID" 2>/dev/null
+check_true "refused without the space it needs" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=update-game /bin/bash -c '
+       source "$1"; free_kilobytes() { printf "10\n"; }; update_environment_engine' _ "$FIXTURE_REPO/bin/gamebeyond" 2>&1 |
+     grep -c 'not enough space')"
+check "the space asked for on APFS is the margin alone" "204800" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=update-game /bin/bash -c '
+       source "$1"; engine_update_space_needed "$DATA_ROOT/Engines/current"' _ "$FIXTURE_REPO/bin/gamebeyond")"
+check_true "elsewhere it adds the engine and the Windows folder" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=update-game /bin/bash -c '
+       source "$1"; volume_type() { printf "hfs\n"; }; engine_update_space_needed "$DATA_ROOT/Engines/current"' \
+       _ "$FIXTURE_REPO/bin/gamebeyond" | awk '$1 > 204800 { print 1 }')"
+make_engine_source "$ROOT/engine-arm" gamebeyond-engine-arm
+sed -i '' 's/"unix_side":"x86_64-unix"/"unix_side":"arm64-unix"/' "$ROOT/engine-arm/MANIFEST.json"
+GAMEBEYOND_ENGINE_SOURCE="$ROOT/engine-arm" update_run engine-update > "$ROOT/arm.out"
+check_true "refused for an engine of another kind" "$(grep -c 'different kind' "$ROOT/arm.out")"
+check "no refusal changed anything" "$BEFORE" "$(update_snapshot)"
+check "or left a rollback point" "0" "$([[ -e "$UPDATE_POINT" ]] && echo 1 || echo 0)"
+check_true "nothing to go back to before an update" \
+  "$(update_run engine-rollback | grep -c 'no earlier Windows engine')"
+
+# a successful update
+OUTSIDE_BEFORE=$(outside_update)
+export GAMEBEYOND_TEST_RENDERER_LOG="$ROOT/../renderer-$$.log"
+: > "$GAMEBEYOND_TEST_RENDERER_LOG"
+UPDATED=$(update_run engine-update)
+check_true "updates the engine" "$(grep -c '^Updated\.' <<<"$UPDATED")"
+check "the game now runs the staged engine" "gamebeyond-engine-two" "$(update_status engine)"
+check "which is current" "true" "$(update_status engineCurrent)"
+check "keeping the one before to go back to" "gamebeyond-engine-test" "$(update_status previousEngine)"
+check "ran Windows' own update with the new engine" "gamebeyond-engine-two" \
+  "$(cat "$UPDATE_SS/prefix/drive_c/windows/system32/engine.dll")"
+check "the old engine's tool took its renderers out first" "remove remove remove" \
+  "$(awk '{print $1}' "$GAMEBEYOND_TEST_RENDERER_LOG" | grep -v capabilities | head -3 | paste -sd' ' -)"
+check "the new engine's tool put each choice back" "gamebeyond-engine-two" \
+  "$(cat "$UPDATE_SS/prefix/drive_c/windows/system32/gb-dxvk-d3d11.dll")"
+check "and the old payload is gone" "3" "$(ls "$UPDATE_SS/prefix/drive_c/windows/system32" | grep -c '^gb-')"
+check "the choices stand" "d3d9 dxvk|d3d10 dxvk|d3d11 dxvk" \
+  "$(update_status activeRenderers | /usr/bin/jq -r 'to_entries[] | "\(.key) \(.value)"' | paste -sd'|' -)"
+check "with their overrides" "d3d11,d3d10core,dxgi=n" \
+  "$(plutil -extract 'GameBeyond Renderer d3d11' raw "$UPDATE_ENV/Contents/Info.plist")"
+check "Mac folders stay unshared, though Windows' update linked them again" "off" "$(update_status homeAccess)"
+check "nothing outside the game changed" "$OUTSIDE_BEFORE" "$(outside_update)"
+check "another game is untouched" "$SIBLING_BEFORE" \
+  "$(find "$ROOT/Environments/sibling.app" -print0 | xargs -0 stat -f '%N %z %m' | md5 -q)"
+
+# going back restores every part byte for byte
+update_run engine-rollback >/dev/null
+check "going back restores the engine, Windows, hives, receipt and keys" "$BEFORE" "$(update_snapshot)"
+check "and drops the rollback point" "0" "$([[ -e "$UPDATE_POINT" ]] && echo 1 || echo 0)"
+check "the game reports its old engine again" "gamebeyond-engine-test|false|" \
+  "$(update_status engine)|$(update_status engineCurrent)|$(update_status previousEngine)"
+check "nothing outside the game changed either way" "$OUTSIDE_BEFORE" "$(outside_update)"
+
+# Keep, and the next update, drop the rollback point
+update_run engine-update >/dev/null
+update_run engine-keep >/dev/null
+check "keep drops the rollback point" "0|gamebeyond-engine-two" \
+  "$([[ -e "$UPDATE_POINT" ]] && echo 1 || echo 0)|$(update_status engine)"
+check_true "and then there is nothing to keep" "$(update_run engine-keep | grep -c 'nothing to keep')"
+stage_engine gamebeyond-engine-three
+update_run engine-update >/dev/null
+stage_engine gamebeyond-engine-four
+update_run engine-update >/dev/null
+check "the next update replaces the rollback point" "gamebeyond-engine-four|gamebeyond-engine-three" \
+  "$(update_status engine)|$(update_status previousEngine)"
+
+# a choice the new engine does not offer falls back to the default
+make_engine_source "$ROOT/gamebeyond-engine-five" gamebeyond-engine-five
+/usr/bin/jq '(.renderers[] | select(.id == "dxvk") | .apis[] | select(.api == "d3d11")) |= (.status = "unavailable" | .reason = "not built")' \
+  "$ROOT/gamebeyond-engine-five/share/gamebeyond/renderers/renderers.json" > "$ROOT/five.json"
+mv "$ROOT/five.json" "$ROOT/gamebeyond-engine-five/share/gamebeyond/renderers/renderers.json"
+run engine-stage "$ROOT/gamebeyond-engine-five" >/dev/null
+FELL_BACK=$(update_run engine-update)
+check "says which choice the new engine lacks" "1" \
+  "$(grep -c "^The graphics choice DXVK isn't in the new engine, so Update Game uses the default again\.$" <<<"$FELL_BACK")"
+check "and uses the default for it" "d3d9 dxvk|d3d10 dxvk|-" \
+  "$(update_status activeRenderers | /usr/bin/jq -r 'to_entries[] | "\(.key) \(.value)"' | paste -sd'|' -)|$(plutil -extract 'GameBeyond Renderer d3d11' raw "$UPDATE_ENV/Contents/Info.plist" 2>/dev/null || echo -)"
+
+# a failure while switching puts everything back by itself
+FAILED_BEFORE=$(update_snapshot)
+stage_engine gamebeyond-engine-six
+FAILED=$(GAMEBEYOND_TEST_WINEBOOT_STATUS=1 update_run engine-update)
+check_true "a failed update says the game was put back" \
+  "$(grep -c "^The update didn't finish, so Update Game was put back the way it was\. Nothing was lost\.$" <<<"$FAILED")"
+check "and it was, byte for byte" "$FAILED_BEFORE" "$(update_snapshot)"
+check "the rollback point before it was dropped first, as Keep does" "" "$(update_status previousEngine)"
+
+# offline, and removal
+update_run engine-keep >/dev/null
+mkdir -p "$ROOT/disk"
+update_run move-env "$ROOT/disk" >/dev/null
+mv "$ROOT/disk" "$ROOT/unplugged"
+check_true "refused while its disk is not connected" "$(update_run engine-update | grep -c 'not connected')"
+mv "$ROOT/unplugged" "$ROOT/disk"
+update_run engine-update >/dev/null
+check_true "updates a moved game where it is" "$([[ -d "$ROOT/disk/update-game.app/Contents/SharedSupport/.engine-update/engine" ]] && echo 1)"
+update_run remove-env update-game >/dev/null
+check "removing the game removes its rollback point" "0" \
+  "$(find "$ROOT" -name '.engine-update*' 2>/dev/null | grep -c .)"
+unset GAMEBEYOND_TEST_RENDERER_LOG
+rm -f "$ROOT/../renderer-$$.log"
+
+printf 'engine update crashes\n'
+new_fixture
+UPDATE_ENV="$ROOT/Environments/update-game.app"
+UPDATE_SS="$UPDATE_ENV/Contents/SharedSupport"
+UPDATE_POINT="$UPDATE_SS/.engine-update"
+run new-env 'Update Game' >/dev/null
+stage_engine gamebeyond-engine-two
+BEFORE=$(update_snapshot)
+OUTSIDE_BEFORE=$(outside_update)
+# Killed outright at every step, then whatever command comes next puts it
+# right: the game as it was, with no rollback point.
+for step in preparing snapshot new-engine switching renderers-removed engine-set-aside \
+  engine-swapped wineboot settings renderers-installed compacted; do
+  GAMEBEYOND_TEST_CRASH_AT=$step update_run engine-update >/dev/null 2>&1
+  check "killed at $step, the status says the update was cut short" "true" "$(update_status engineUpdateInterrupted)"
+  update_run msync on >/dev/null
+  check "and the next command puts the game back as it was ($step)" "$BEFORE|0" \
+    "$(update_snapshot)|$([[ -e "$UPDATE_POINT" ]] && echo 1 || echo 0)"
+done
+update_run engine-update >/dev/null
+AFTER=$(update_snapshot)
+for step in rolling-back engine-restored windows-restored registry-restored receipt-restored keys-restored; do
+  GAMEBEYOND_TEST_CRASH_AT=$step update_run engine-rollback >/dev/null 2>&1
+  check "killed going back at $step, the status says so" "true" "$(update_status engineUpdateInterrupted)"
+  update_run launch >/dev/null 2>&1
+  check "and launch finishes going back first ($step)" "$BEFORE|0" \
+    "$(update_snapshot)|$([[ -e "$UPDATE_POINT" ]] && echo 1 || echo 0)"
+  update_run engine-update >/dev/null
+  check "after which it updates again ($step)" "$AFTER" "$(update_snapshot)"
+done
+check "nothing outside the game changed through it all" "$OUTSIDE_BEFORE" "$(outside_update)"
+
 printf 'fresh environments\n'
 new_fixture
 check_true "create refuses when no engine is staged" \

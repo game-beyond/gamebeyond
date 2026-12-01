@@ -53,6 +53,21 @@ if [ "${1:-}" = wineboot ] && [ "${2:-}" = --init ]; then
     ln -sfn "$HOME/${pair#*:}" "$profile/${pair%%:*}"
   done
 fi
+# An engine update: Windows' own files and hives rewritten by this engine,
+# the profile folders linked again as real Wine does, and a failure on demand.
+if [ "${1:-}" = wineboot ] && [ "${2:-}" = --update ]; then
+  engine=$(sed -n 's/.*"name":"\([^"]*\)".*/\1/p' "$(dirname "$0")/../MANIFEST.json")
+  printf 'updated by %s\n' "$engine" >> "$WINEPREFIX/system.reg"
+  printf 'updated by %s\n' "$engine" >> "$WINEPREFIX/user.reg"
+  printf '%s\n' "$engine" > "$WINEPREFIX/drive_c/windows/system32/engine.dll"
+  for profile in "$WINEPREFIX"/drive_c/users/*; do
+    [ -d "$profile" ] && [ ! -L "$profile" ] && [ "${profile##*/}" != Public ] || continue
+    for pair in Desktop:Desktop Documents:Documents; do
+      rmdir "$profile/${pair%%:*}" 2>/dev/null && ln -sfn "$HOME/${pair#*:}" "$profile/${pair%%:*}"
+    done
+  done
+  exit "${GAMEBEYOND_TEST_WINEBOOT_STATUS:-0}"
+fi
 if [ "${1:-}" = reg ] && [ "${2:-}" = add ]; then
   exit 0
 fi
@@ -150,6 +165,10 @@ receipt["entries"].append({
 })
 with open(receipt_path, "w") as f:
     json.dump(receipt, f)
+# The payload, as the real tool places it, marked with the engine it came from.
+if r["kind"] == "payload":
+    with open(os.path.join(prefix, "drive_c/windows/system32", "gb-%s-%s.dll" % (renderer, api)), "w") as f:
+        f.write(d["engine"] + "\n")
 frags = []
 for c in supported:
     frag = c.get("dll_overrides", "")
@@ -160,9 +179,11 @@ PY
     ;;
   remove)
     [ -n "$PREFIX" ] || die '--prefix is required'
-    RECEIPT="$PREFIX/.gamebeyond-renderer.json" API="$API" python3 - <<'PY'
-import json, os
+    PREFIX="$PREFIX" RECEIPT="$PREFIX/.gamebeyond-renderer.json" API="$API" python3 - <<'PY'
+import glob, json, os
 path, api = os.environ["RECEIPT"], os.environ["API"]
+for payload in glob.glob(os.path.join(os.environ["PREFIX"], "drive_c/windows/system32", "gb-*-%s.dll" % (api or "*"))):
+    os.remove(payload)
 try:
     doc = json.load(open(path))
 except Exception:
@@ -227,11 +248,11 @@ unset _test_root
 SH
 
   chmod +x "$source/bin/wine" "$source/bin/wineserver" "$source/bin/engine-renderer.sh"
-  printf '{"schema":1,"name":"%s","wine_version":"11.0","target":{"wine_arch_dirs":["i386-windows","x86_64-windows","x86_64-unix"]}}\n' \
+  printf '{"schema":1,"name":"%s","wine_version":"11.0","target":{"unix_side":"x86_64-unix","wine_arch_dirs":["i386-windows","x86_64-windows","x86_64-unix"]}}\n' \
     "$name" > "$source/MANIFEST.json"
   printf 'wine-inf' > "$source/share/wine/wine.inf"
   printf 'license' > "$source/licenses/wine-LICENSE"
-  make_renderer_descriptor "$source"
+  make_renderer_descriptor "$source" "$name"
 }
 
 # Modelled on GameBeyondEngine's real renderers.json: a builtin default per
@@ -240,11 +261,11 @@ SH
 # assert an unavailable cell is rejected with its own reason rather than
 # omitted or accepted.
 make_renderer_descriptor() {
-  local source="$1"
-  cat > "$source/share/gamebeyond/renderers/renderers.json" <<'JSON'
+  local source="$1" name="${2:-gamebeyond-engine-test}"
+  sed "s/@ENGINE@/$name/" > "$source/share/gamebeyond/renderers/renderers.json" <<'JSON'
 {
   "schema": 1,
-  "engine": "gamebeyond-engine-test",
+  "engine": "@ENGINE@",
   "default_renderer": {"d3d9": "wined3d", "d3d10": "wined3d", "d3d11": "wined3d", "d3d12": "vkd3d"},
   "install": {"tool": "bin/engine-renderer.sh"},
   "env_contract": {"do_not_override": ["CX_ACTIVE_GRAPHICS_BACKEND"]},

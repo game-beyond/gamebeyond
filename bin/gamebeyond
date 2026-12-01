@@ -63,7 +63,7 @@ WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
 # data directory under test.
 GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 for part in settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch rosetta compact remove-all; do
+  engine-release engine-fetch engine-update engine-rollback rosetta compact remove-all; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -1352,6 +1352,9 @@ status_json() {
   printf '  "environments": "%s",\n' "$ENVIRONMENTS"
   printf '  "supported": %s,\n' "$supported"
   printf '  "engine": "%s",\n' "$engine"
+  printf '  "engineCurrent": %s,\n' "$(environment_is_supported && engine_current || echo true)"
+  printf '  "previousEngine": "%s",\n' "$(previous_engine)"
+  printf '  "engineUpdateInterrupted": %s,\n' "$(engine_update_interrupted)"
   printf '  "profile": "%s",\n' "$(current_profile)"
   printf '  "desktop": "%s",\n' "$(current_desktop)"
   printf '  "msync": %s,\n' "$msync"
@@ -1439,6 +1442,11 @@ Commands:
   status [--json]     show engine, install, and process state
   engine-fetch        download, check and stage the GameBeyondEngine release
                       this version is pinned to (lib/engine-release.sh)
+  engine-update       update this environment to the staged engine, keeping
+                      the previous one and its Windows parts to go back to
+  engine-rollback     go back to the engine before the last update; Windows
+                      settings and extras added since are undone
+  engine-keep         keep the updated engine and drop the way back
   engine-stage PATH [--replace]
                       stage a GameBeyondEngine artifact for new environments.
                       --replace re-stages one that kept its version name after
@@ -1501,7 +1509,7 @@ case "$command:${2:-}:${3:-}" in
   performance:*|graphics::|graphics:--json:|launch-options:*:--show|launch-arguments:--show:|\
   stop:*|help:*|-h:*|--help:*|::|engine-fetch:*|engine-stage:*|d3dmetal-import:*|\
   rosetta-install:*|install-client:*|remove-client:*|remove-env:*|remove-all:*|new-env:*) ;;
-  *) require_not_busy ;;
+  *) require_not_busy; recover_engine_update ;;
 esac
 case "$command" in
   doctor) [[ "${2:-}" == '--json' ]] && doctor_json || doctor ;;
@@ -1585,6 +1593,9 @@ case "$command" in
     [[ $# -eq 2 || $# -eq 3 ]] || die 'engine-stage requires an artifact path'
     stage_gamebeyond_engine "$2" "${3:-}"
     ;;
+  engine-update) [[ $# -eq 1 ]] || die 'engine-update takes no arguments'; update_environment_engine ;;
+  engine-rollback) [[ $# -eq 1 ]] || die 'engine-rollback takes no arguments'; roll_back_environment_engine ;;
+  engine-keep) [[ $# -eq 1 ]] || die 'engine-keep takes no arguments'; keep_environment_engine ;;
   desktop) [[ $# -eq 2 ]] || die 'desktop requires WIDTHxHEIGHT or off'; set_desktop "$2" ;;
   environments) list_environments ;;
   exe-icon) [[ $# -eq 2 ]] || die 'exe-icon requires a program path'; exe_icon "$2" ;;

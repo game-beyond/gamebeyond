@@ -126,11 +126,14 @@ lock_environment() {
 # every command that changes an environment (see the dispatch in
 # bin/gamebeyond); this process's own lock never stops it.
 require_not_busy() {
+  ! environment_held_elsewhere || die "$ENV_ID is busy with another command; try again when it finishes"
+}
+
+# Whether another running process holds this environment's lock.
+environment_held_elsewhere() {
   local holder
-  holder=$(cat "$(environment_lock "$ENV_ID")" 2>/dev/null) || return 0
-  if [[ "$holder" =~ ^[0-9]+$ && "$holder" != "$$" ]] && ps -p "$holder" >/dev/null 2>&1; then
-    die "$ENV_ID is busy with another command; try again when it finishes"
-  fi
+  holder=$(cat "$(environment_lock "$ENV_ID")" 2>/dev/null) || return 1
+  [[ "$holder" =~ ^[0-9]+$ && "$holder" != "$$" ]] && ps -p "$holder" >/dev/null 2>&1
 }
 
 # A new environment cut short goes before its lock does, so no other command
