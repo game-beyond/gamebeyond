@@ -7,7 +7,13 @@ extension GameBeyondModel {
     /// Setup runs under its own key rather than a game's, so it blocks no
     /// game and shows in no game's status line.
     static let setup = "setup"
-    static let gamePortingToolkit = URL(string: "https://developer.apple.com/games/game-porting-toolkit/")!
+    /// Apple's own download, which starts once the user is signed in there.
+    /// Apple gives it only to a signed-in account, so the app cannot fetch it.
+    static let d3dmetalDownload = URL(string: "https://download.developer.apple.com/Developer_Tools/"
+        + "Evaluation_environment_for_Windows_games_4.0_beta_1/"
+        + "Evaluation_environment_for_Windows_games_4.0_beta_3.dmg")!
+    /// Every version, for when that one has been replaced.
+    static let d3dmetalDownloads = URL(string: "https://developer.apple.com/download/all/?q=game%20porting%20toolkit")!
 
     func installRosetta() {
         run(["rosetta-install"], label: "Installing Rosetta", environment: Self.setup) { [weak self] _ in
@@ -65,7 +71,7 @@ struct D3DMetalRow: View {
     private var detail: String {
         if let activity = model.activity(in: GameBeyondModel.setup) { return activity }
         if let version = model.system?.d3dmetal, !version.isEmpty { return "Version \(version) added." }
-        return "Needed by many recent games. Download it from Apple, then add it here."
+        return "For many recent games. Get it from Apple (free sign-in), then add the file here."
     }
 
     var body: some View {
@@ -75,7 +81,11 @@ struct D3DMetalRow: View {
             } else if model.system?.hasD3DMetal == true {
                 Button("Replace…") { model.chooseD3DMetal() }
             } else {
-                Button("Get from Apple") { NSWorkspace.shared.open(GameBeyondModel.gamePortingToolkit) }
+                Button("Get from Apple") { NSWorkspace.shared.open(GameBeyondModel.d3dmetalDownload) }
+                    .help("Downloads Apple's Evaluation environment for Windows games after you sign in")
+                    .contextMenu {
+                        Button("Other Versions…") { NSWorkspace.shared.open(GameBeyondModel.d3dmetalDownloads) }
+                    }
                 Button("Add…") { model.chooseD3DMetal() }
             }
         }
