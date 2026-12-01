@@ -138,6 +138,33 @@ check "--replace swaps the staged engine" "11.0-rebuilt" \
 check "leaves no temporary staging directory behind" "0" \
   "$(find "$ROOT/Engines" -maxdepth 1 \( -name '.*.incoming.*' -o -name '.*.previous.*' \) |
      grep -c .)"
+# Cancelled between its two renames, a re-stage puts the previous engine back
+# rather than leaving none; killed there outright, the next stage does.
+SWAP_STUBS="$ROOT/swap-stubs"
+mkdir -p "$SWAP_STUBS"
+make_engine_source "$ROOT/engine-swap"
+sed -i '' 's/"wine_version":"11.0"/"wine_version":"11.0-swap"/' "$ROOT/engine-swap/MANIFEST.json"
+staged_version() {
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wine_version"])' \
+    "$ROOT/Engines/gamebeyond-engine-test/MANIFEST.json" 2>/dev/null
+}
+swap_leftovers() {
+  find "$ROOT/Engines" -maxdepth 1 \( -name '.*.incoming.*' -o -name '.*.previous.*' \) | grep -c .
+}
+cut_swap() {
+  printf '#!/bin/sh\ncase "$1" in */.*.incoming.*) kill -%s $PPID; sleep 1; exit 1 ;; esac\nexec /bin/mv "$@"\n' \
+    "$1" > "$SWAP_STUBS/mv"
+  chmod +x "$SWAP_STUBS/mv"
+  (PATH="$SWAP_STUBS:$PATH" run engine-stage "$ROOT/engine-swap" --replace) >/dev/null 2>&1
+  /bin/rm "$SWAP_STUBS/mv"
+}
+cut_swap TERM
+check "a cancelled re-stage keeps the staged engine" "11.0-rebuilt" "$(staged_version)"
+check "and leaves nothing staged aside" "0" "$(swap_leftovers)"
+cut_swap KILL
+run engine-stage "$REBUILT" >/dev/null 2>&1
+check "the next stage puts back an engine a killed re-stage set aside" "11.0-rebuilt" "$(staged_version)"
+check "and clears what it left" "0" "$(swap_leftovers)"
 check_true "rejects an unknown engine-stage option" \
   "$(run engine-stage "$ROOT/engine-source" --force | grep -c 'error:')"
 # The cached base is matched on the manifest, not the name, so a same-name
@@ -195,6 +222,14 @@ check "leaves no download or unpacked tree behind" "0" \
   "$(find "$ROOT/Engines/.downloads" -mindepth 1 | grep -c .)"
 check "a second fetch downloads nothing" "0" \
   "$(fetch release.tar.xz "$RELEASE_SHA" | grep -c 'Downloading')"
+# A partial the server cannot resume, here longer than the release as a
+# finished but corrupt one is to a server answering 416, would fail every
+# later fetch the same way: it goes, and the download starts over.
+/bin/rm -rf "$ROOT/Engines/$RELEASE_NAME"
+{ cat "$RELEASE_WORK/release.tar.xz"; printf 'more'; } > "$ROOT/Engines/.downloads/$RELEASE_NAME.tar.xz.part"
+check_true "starts over from a partial that cannot be resumed" \
+  "$(fetch release.tar.xz "$RELEASE_SHA" | grep -c "staged: $ROOT/Engines/$RELEASE_NAME")"
+check "and leaves no download behind" "0" "$(find "$ROOT/Engines/.downloads" -mindepth 1 | grep -c .)"
 check_true "reports the download size as JSON the app can read" \
   "$(run doctor --json | python3 -c 'import json,sys; print("engineDownloadMegabytes" in json.load(sys.stdin))' |
      grep -c True)"
@@ -577,6 +612,50 @@ check_true "runs Winetricks directly, through our engine" \
 check_true "verifies the Winetricks download against a pinned digest" \
   "$(awk '/^ensure_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
      grep -c 'WINETRICKS_SHA256')"
+
+printf 'cabextract stand-in\n'
+CAB_WORK=$(mktemp -d)
+TMPDIRS+=("$CAB_WORK")
+CABEXTRACT="$FIXTURE_REPO/lib/tools/cabextract"
+mkdir -p "$CAB_WORK/tmp/inner" "$CAB_WORK/out" "$CAB_WORK/secret"
+printf 'victim\n' > "$CAB_WORK/tmp/victim"
+printf 'absolute\n' > "$CAB_WORK/absolute"
+printf 'secret\n' > "$CAB_WORK/secret/file"
+# An archive with what an untrusted cabinet may hold: names that climb out or
+# are absolute, a link, and a file reached through a linked folder.
+python3 - "$CAB_WORK" <<'PY'
+import io, sys, tarfile
+work = sys.argv[1]
+with tarfile.open(work + "/evil.tar", "w") as archive:
+    def add(name, data=b"", kind=tarfile.REGTYPE, target=""):
+        info = tarfile.TarInfo(name)
+        info.type, info.linkname, info.size = kind, target, len(data)
+        archive.addfile(info, io.BytesIO(data))
+    add("../../victim", b"evil\n")
+    add(work + "/absolute", b"evil\n")
+    add("link", kind=tarfile.SYMTYPE, target=work + "/secret/file")
+    add("Linked", kind=tarfile.SYMTYPE, target=work + "/secret")
+    add("Linked/file", b"evil\n")
+    add("Sub/Good.DLL", b"good\n")
+    add("Other.txt", b"other\n")
+PY
+cab() { TMPDIR="$CAB_WORK/tmp/inner" "$CABEXTRACT" "$@" 2>/dev/null; }
+cab -d "$CAB_WORK/out" "$CAB_WORK/evil.tar"
+check "a name climbing out moves nothing from outside" "victim" "$(cat "$CAB_WORK/tmp/victim" 2>/dev/null)"
+check "an absolute name neither" "absolute" "$(cat "$CAB_WORK/absolute" 2>/dev/null)"
+check "nor a file reached through a link" "secret" "$(cat "$CAB_WORK/secret/file" 2>/dev/null)"
+check "extracts only the cabinet's own files, never a link" "./Other.txt ./Sub/Good.DLL" \
+  "$(cd "$CAB_WORK/out" && find . -type f -o -type l | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+check "leaves no staging behind" "0" "$(find "$CAB_WORK/tmp/inner" -mindepth 1 | grep -c .)"
+rm -rf "$CAB_WORK/out" && mkdir -p "$CAB_WORK/out" "$CAB_WORK/elsewhere"
+ln -s "$CAB_WORK/elsewhere" "$CAB_WORK/out/sub"
+cab -L -F '*.dll' -d "$CAB_WORK/out" "$CAB_WORK/evil.tar"
+check "writes nothing through a link already in the folder" "0" \
+  "$(find "$CAB_WORK/elsewhere" -mindepth 1 | grep -c .)"
+rm -rf "$CAB_WORK/out" && mkdir -p "$CAB_WORK/out"
+cab -L -F '*.dll' -d "$CAB_WORK/out" "$CAB_WORK/evil.tar"
+check "filters without regard to case, and lowercases" "good" "$(cat "$CAB_WORK/out/sub/good.dll" 2>/dev/null)"
+check "and extracts nothing else" "1" "$(find "$CAB_WORK/out" -type f | grep -c .)"
 
 printf 'renaming\n'
 new_fixture
@@ -1222,6 +1301,20 @@ check "which the next run clears" "0" "$(find "$SHARE_SYSTEM32" -name '*.compact
 check_true "and shares the file then" \
   "$([[ "$(inode "$SHARE_SYSTEM32/shell32.dll")" != "$SHELL_INODE" ]] &&
      cmp -s "$SHARE_SYSTEM32/shell32.dll" "$SHARE_ENGINE/x86_64-windows/shell32.dll" && echo 1)"
+# A special bit is given to the clone too; an ACL, which it would not carry,
+# leaves the file alone.
+random_file "$SHARE_ENGINE/x86_64-windows/setuid.dll" 100000
+cp "$SHARE_ENGINE/x86_64-windows/setuid.dll" "$SHARE_SYSTEM32/setuid.dll"
+chmod 4755 "$SHARE_SYSTEM32/setuid.dll"
+random_file "$SHARE_ENGINE/x86_64-windows/acl.dll" 100000
+cp "$SHARE_ENGINE/x86_64-windows/acl.dll" "$SHARE_SYSTEM32/acl.dll"
+chmod +a 'everyone allow readattr' "$SHARE_SYSTEM32/acl.dll"
+ACL_INODE=$(inode "$SHARE_SYSTEM32/acl.dll")
+run compact >/dev/null
+check "a file with a special bit keeps it" "4755" "$(stat -f '%Mp%Lp' "$SHARE_SYSTEM32/setuid.dll")"
+check "a file with an ACL keeps it" "1:$ACL_INODE" \
+  "$(ls -le "$SHARE_SYSTEM32/acl.dll" | grep -c 'everyone allow readattr'):$(inode "$SHARE_SYSTEM32/acl.dll")"
+chmod -N "$SHARE_SYSTEM32/acl.dll"
 # Real sharing, measured on a disk image nothing else writes to: 50 MB in
 # the engine and its copy in Windows take 50 MB there, not 100, and a second
 # environment on that disk adds next to nothing.
@@ -1266,6 +1359,53 @@ kill "$BUSY_PID" 2>/dev/null; wait "$BUSY_PID" 2>/dev/null || true
 check "but not for the lock of a command that is gone" "0" \
   "$(run launch 2>&1 | grep -c 'busy with another command')"
 rm -f "$ROOT/Environments/.steam.app.lock"
+
+# Nor is anything else that starts Wine in it or changes it, such as during a
+# move copying it for minutes; what only reads still answers, as the app polls
+# it meanwhile, and so does stop.
+new_fixture
+sleep 30 &
+BUSY_PID=$!
+printf '%s\n' "$BUSY_PID" > "$ROOT/Environments/.steam.app.lock"
+export GAMEBEYOND_TEST_LOG="$ROOT/busy-wine.log"
+: > "$GAMEBEYOND_TEST_LOG"
+printf 'MZ\n' > "$ROOT/Setup.exe"
+# Should one get through, it downloads nothing.
+mkdir -p "$ROOT/no-network"
+printf '#!/bin/sh\nexit 7\n' > "$ROOT/no-network/curl"
+chmod +x "$ROOT/no-network/curl"
+busy_settings() {
+  cat "$ROOT/Environments/steam.app/Contents/Info.plist" \
+    "$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/user.reg" | md5 -q
+}
+SETTINGS_BEFORE=$(busy_settings)
+refused() { PATH="$ROOT/no-network:$PATH" run "$@" | grep -c 'busy with another command'; }
+for command in 'tool winecfg' 'component corefonts' 'repair-ui' 'disc clear' 'desktop off' \
+  'msync off' 'windows win7' 'retina on' 'home-access on' 'graphics builtin' 'renderer d3d11 dxvk' \
+  'launch-options 620 -novid' 'launch-arguments -windowed' 'rename-env Other' 'compact'; do
+  # shellcheck disable=SC2086
+  check_true "$command is refused while another command holds the environment" "$(refused $command)"
+done
+check_true "run-installer likewise" "$(refused run-installer "$ROOT/Setup.exe")"
+check_true "and program" \
+  "$(refused program "$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam/steam.exe")"
+check "none of them started Wine" "0" "$(grep -c . "$GAMEBEYOND_TEST_LOG")"
+check "or changed a setting" "$SETTINGS_BEFORE" "$(busy_settings)"
+check_true "Wine itself refuses to start, however it is reached" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c 'source "$1"; run_gamebeyond_wine winecfg' \
+       _ "$FIXTURE_REPO/bin/gamebeyond" 2>&1 | grep -c 'busy with another command')"
+check "so the log stays empty" "0" "$(grep -c . "$GAMEBEYOND_TEST_LOG")"
+for command in 'status' 'status --json' 'environments' 'renderers --json' 'graphics' 'graphics --json' \
+  'games' 'logs' 'launch-options 620 --show' 'launch-arguments --show' 'performance --since 0 --json' \
+  'doctor' 'stop'; do
+  # shellcheck disable=SC2086
+  check "$command still answers" "0" "$(refused $command)"
+done
+kill "$BUSY_PID" 2>/dev/null; wait "$BUSY_PID" 2>/dev/null || true
+run tool winecfg >/dev/null
+check_true "once the command is gone, Wine starts again" "$(grep -c winecfg "$GAMEBEYOND_TEST_LOG")"
+rm -f "$ROOT/Environments/.steam.app.lock"
+unset GAMEBEYOND_TEST_LOG
 
 printf 'desktop\n'
 # A launcher keeps a fixed Windows desktop for its login and browser windows;
@@ -1314,6 +1454,16 @@ check "reports the version it was set to" "win7" "$(status_field windows)"
 run windows winxp >/dev/null
 check "replaces rather than appends" "1" \
   "$(grep -c '"Version"=' "$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/user.reg")"
+# Written aside and renamed over the hive, so a full disk or a crash leaves
+# the old one whole: here no file may grow at all.
+USER_REG="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/user.reg"
+chmod 600 "$USER_REG"
+cp "$USER_REG" "$ROOT/user.reg.before"
+(ulimit -f 0; run windows win7 >/dev/null 2>&1)
+check_true "a hive that cannot be written is left whole" "$(cmp -s "$USER_REG" "$ROOT/user.reg.before" && echo 1)"
+check "with nothing beside it" "0" "$(find "$(dirname "$USER_REG")" -maxdepth 1 -name '.*gamebeyond-new*' | grep -c .)"
+run windows win7 >/dev/null
+check "a hive keeps its mode" "600" "$(stat -f %Lp "$USER_REG")"
 check_true "rejects a version Wine does not know" \
   "$(run windows win95 | grep -c 'error:')"
 
@@ -1504,6 +1654,23 @@ check_true "refuses to select a renderer while the environment is running" \
      OUT=$(run renderer d3d11 dxvk)
      kill "$(cat "$GAMEBEYOND_TEST_SERVER_PID")" 2>/dev/null || true
      grep -c 'stop the environment first' <<<"$OUT")"
+
+# A receipt or an engine answer with something after its object is one
+# document or none, never two: either would break the app's parse.
+RECEIPT="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/.gamebeyond-renderer.json"
+cp "$RECEIPT" "$ROOT/receipt.saved"
+printf '{"entries": [{"api": "d3d11", "renderer": "dxvk"}]} junk' > "$RECEIPT"
+check "a receipt with trailing junk reads as no selection" "{}" \
+  "$(run status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"]))')"
+cp "$ROOT/receipt.saved" "$RECEIPT"
+RENDERER_TOOL="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/engine-renderer.sh"
+mv "$RENDERER_TOOL" "$RENDERER_TOOL.real"
+printf '#!/bin/sh\n[ "$1" = status ] && { printf "{\\"selected\\": {}}\\n{}\\n"; exit 0; }\nexec "$0.real" "$@"\n' \
+  > "$RENDERER_TOOL"
+chmod +x "$RENDERER_TOOL"
+check "an engine status of two documents falls back to none" "{}" \
+  "$(run renderers --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["active"]))')"
+mv "$RENDERER_TOOL.real" "$RENDERER_TOOL"
 
 printf 'legacy 32-bit Windows XP profile\n'
 new_fixture
@@ -1743,6 +1910,24 @@ check "launch asks Metal for frame timings" "1" \
 check "with the overlay it needs for that fully transparent" "0" \
   "$(launch_env | sed -n 's/^MTL_HUD_OPACITY=//p')"
 
+# A date in the property list, which JSON cannot hold, loses no game's choice.
+rm -f "$GAME_DIR/bin/dxgi.dll"
+run graphics dxvk --game 620 >/dev/null
+plutil -insert 'Some Date' -date 2026-01-01T00:00:00Z "$ROOT/Environments/steam.app/Contents/Info.plist"
+check "a game's choice survives a date in the property list" '{"620": {"choice": "dxvk"}}' \
+  "$(graphics_field '["games"]')"
+check_true "and still reaches the launch" \
+  "$(launch_env | grep '^WINEDLLOVERRIDES=' | grep -c 'd3d11,dxgi=n,b')"
+plutil -remove 'Some Date' "$ROOT/Environments/steam.app/Contents/Info.plist"
+run graphics auto --game 620 >/dev/null
+# A copy that fails partway takes back what it placed, so trying again works.
+chmod 555 "$GAME_DIR/tools"
+check_true "a placement that cannot finish is refused" "$(run graphics dxvk --game 620 | grep -c 'error:')"
+check "and leaves no file of it behind" "0" "$(find "$GAME_DIR" -name '*.dll' | grep -c .)"
+chmod 755 "$GAME_DIR/tools"
+check "so the next try places it" "64 d3d11" "$(run graphics dxvk --game 620 >/dev/null; cat "$GAME_DIR/bin/d3d11.dll" 2>/dev/null)"
+run graphics auto --game 620 >/dev/null
+
 run_env mygame new-env 'My Game' >/dev/null
 own_graphics() {
   run_env my-game graphics --json | python3 -c 'import json,sys; print(json.dumps(eval("json.load(sys.stdin)" + sys.argv[1]), sort_keys=True))' "$1"
@@ -1788,6 +1973,12 @@ check "takes the process that drew longest, and names the graphics card as the l
 } > "$LOG_DIR/GameBeyondEngine.log"
 check "slow with an idle graphics card is the processor's side" "cpu" \
   "$(run performance --since 0 --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["limit"])')"
+{
+  hud_line 51:04 901 '50.00,45.00,50.00,47.00'
+  hud_line 51:05 901 'nan,inf,50.00,46.00'
+} > "$LOG_DIR/GameBeyondEngine.log"
+check "a second with nan or inf is left out, keeping the answer JSON" '{"seconds": 1}' \
+  "$(run performance --since 0 --json | python3 -c 'import json,sys; print(json.dumps({"seconds": json.load(sys.stdin)["seconds"]}))')"
 check "ignores what came before the session" '{"seconds": 0}' \
   "$(run performance --since 4102444800 --json)"
 check_true "rejects a time that is not a number" "$(run performance --since yesterday --json | grep -c 'error:')"
@@ -2262,6 +2453,18 @@ check_true "rejects an empty path" "$(run run-installer '' 2>&1 | grep -c 'error
 check_true "looks the installer up without a clearing read loop" \
   "$(grep -c 'read -r _ _ url file _ <' "$FIXTURE_REPO/lib/steam.sh")"
 
+# A name of 0 is a name, not an empty one to replace with the id.
+ZERO_WORK=$(mktemp -d)
+TMPDIRS+=("$ZERO_WORK")
+mkdir -p "$ZERO_WORK/source" "$ZERO_WORK/drive_c"
+printf 'MZ\n' > "$ZERO_WORK/source/Setup.exe"
+check "an environment named 0 gets a folder named 0" "0" \
+  "$(/usr/bin/perl "$FIXTURE_REPO/lib/installer-folder.pl" "$ZERO_WORK/source" "$ZERO_WORK/drive_c/Games" \
+       0 zero-id "$ZERO_WORK/record" "$ZERO_WORK/data" "$ZERO_WORK/environments" 100 2>/dev/null)"
+check "a name with nothing usable still gets the id" "zero-id" \
+  "$(/usr/bin/perl "$FIXTURE_REPO/lib/installer-folder.pl" "$ZERO_WORK/source" "$ZERO_WORK/drive_c/Games" \
+       '???' zero-id "$ZERO_WORK/record" "$ZERO_WORK/data" "$ZERO_WORK/environments" 100 2>/dev/null)"
+
 printf 'no legacy surface\n'
 # The product rule is that GameBeyondEngine is the only engine. These assert the
 # code for the others is gone, not merely unreachable from the UI: a dormant
@@ -2340,16 +2543,29 @@ check_true "restricts what it signals to Wine processes" \
   "$(awk '/^signal_unsupported_environment\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
      grep -c '\*wine\*')"
 
+# A cleanup added later must not drop the lock's: an import while locked
+# still releases it.
+check_true "an exit cleanup added later keeps the lock's" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c \
+       'source "$1"; lock_environment steam; open_d3dmetal_image /nonexistent.dmg 2>/dev/null; exit 0' \
+       _ "$FIXTURE_REPO/bin/gamebeyond" >/dev/null 2>&1
+     [[ ! -e "$ROOT/Environments/.steam.app.lock" ]] && echo 1)"
+check "and only that one place sets the exit trap" "1" \
+  "$(cat "$FIXTURE_REPO/bin/gamebeyond" "$FIXTURE_REPO"/lib/*.sh | grep -v '^[[:space:]]*#' | grep -c 'trap .* EXIT')"
+
 printf 'packaging\n'
 # gamebeyond sources lib/*.sh, so a bundle without them runs nothing.
 BUNDLE_RUNTIME="$FIXTURE_REPO/app/build/GameBeyond.app/Contents/Resources/runtime"
 if [[ -d "$BUNDLE_RUNTIME" ]]; then
-  for part in "$FIXTURE_REPO"/lib/*.sh; do
+  # and runs lib/*.pl and lib/tools, so those too
+  for part in "$FIXTURE_REPO"/lib/*.sh "$FIXTURE_REPO"/lib/*.pl; do
     check_true "the bundle ships $(basename "$part")" \
       "$([[ -f "$BUNDLE_RUNTIME/lib/$(basename "$part")" ]] && echo 1 || echo 0)"
   done
-  check_true "the bundle ships the cabextract stand-in, executable" \
-    "$([[ -x "$BUNDLE_RUNTIME/lib/tools/cabextract" ]] && echo 1 || echo 0)"
+  for part in "$FIXTURE_REPO"/lib/tools/*; do
+    check_true "the bundle ships tools/$(basename "$part"), executable" \
+      "$([[ -x "$BUNDLE_RUNTIME/lib/tools/$(basename "$part")" ]] && echo 1 || echo 0)"
+  done
   BUNDLE_SPARKLE="$FIXTURE_REPO/app/build/GameBeyond.app/Contents/Frameworks/Sparkle.framework"
   check_true "the bundle ships Sparkle with its installer, executable" \
     "$([[ -x "$BUNDLE_SPARKLE/Autoupdate" && -x "$BUNDLE_SPARKLE/Updater.app/Contents/MacOS/Updater" ]] && echo 1 || echo 0)"
@@ -2362,6 +2578,8 @@ if [[ -d "$BUNDLE_RUNTIME" ]]; then
   check "the bundle carries no library the runtime lacks" "" \
     "$(cd "$BUNDLE_RUNTIME/lib" && for part in *.sh; do
          [[ -f "$FIXTURE_REPO/lib/$part" ]] || printf '%s ' "$part"; done)"
+else
+  printf '  skipped: no app bundle at %s; build the app to check what it ships\n' "$BUNDLE_RUNTIME"
 fi
 
 printf 'removing everything\n'
@@ -2431,7 +2649,10 @@ check_true "and says so last" \
 check_true "keeps its link and name" \
   "$([[ -L "$ROOT/Environments/far-game.app" && -f "$ROOT/Environments/.far-game.name" ]] && echo 1)"
 check "removes the engines, bases, artifacts, D3DMetal and covers" "0" \
-  "$(ls -A "$ROOT" | grep -v '^Environments$' | grep -c .)"
+  "$(ls -A "$ROOT" | grep -cxE 'Engines|D3DMetal|Covers')"
+check_true "but not the fixture's own files, which GameBeyond did not make" \
+  "$([[ -d "$ROOT/engine-source" && -L "$ROOT/link-out" ]] &&
+     grep -c '^Left as it is, not made by GameBeyond: .*/engine-source$' <<<"$REMOVED")"
 check "leaves only that link and name in Environments" ".far-game.name far-game.app" \
   "$(ls -A "$ROOT/Environments" | tr '\n' ' ' | sed 's/ $//')"
 check_true "names a copy a move left on a disk that is not connected" \
@@ -2440,12 +2661,69 @@ check_true "leaves a folder beside the data folder" "$([[ -f "$SIBLING/file" ]] 
 check_true "never follows a link out of the fixture" \
   "$([[ -f "$OUTSIDE/sibling-file" && -f "$OUTSIDE/far-game.app/Contents/Info.plist" ]] && echo 1)"
 mv "$OUTSIDE/far-game.app" "$UNPLUGGED/far-game.app"
+find "$ROOT" -mindepth 1 -maxdepth 1 ! -name Environments -exec rm -rf {} +
 check_true "removes that game once its disk is back" \
   "$(run remove-all --yes | tail -1 | grep -c 'Everything GameBeyond put on this Mac is removed')"
 check "and its files" "0" "$(find "$UNPLUGGED" -mindepth 1 | grep -c .)"
 check "and the data folder itself" "0" "$([[ -e "$ROOT" ]] && echo 1 || echo 0)"
 check_true "the folder outside survives" "$([[ -f "$OUTSIDE/sibling-file" ]] && echo 1)"
 check_true "with nothing left says so" "$(run remove-all --yes | grep -c '^Nothing to remove.$')"
+# A data folder shared with other files: only GameBeyond's own go.
+SHARED=$(mktemp -d)
+TMPDIRS+=("$SHARED")
+mkdir -p "$SHARED/Engines/old" "$SHARED/Covers" "$SHARED/D3DMetal/3.0" "$SHARED/Photos" \
+  "$SHARED/Environments/artifacts" "$SHARED/Environments/.base.app/Contents"
+printf 'mine\n' > "$SHARED/notes.txt"
+printf 'mine\n' > "$SHARED/Photos/one.jpg"
+printf 'mine\n' > "$SHARED/.hidden-mine"
+printf 'mine\n' > "$SHARED/Environments/my-list.txt"
+printf 'Ghost\n' > "$SHARED/Environments/.ghost.name"
+SHARED_ROOT=$(GAMEBEYOND_ROOT="$SHARED" GAMEBEYOND_DATA="$SHARED" bash -c \
+  'source "$1"; removable_data_root' _ "$FIXTURE_REPO/bin/gamebeyond" 2>&1)
+printf '  removing from %s\n' "$SHARED_ROOT"
+[[ -n "$SHARED_ROOT" && "$SHARED_ROOT" == "$(cd "$SHARED" && pwd -P)" ]] ||
+  { printf 'ABORT: remove-all would act on %s, not %s\n' "$SHARED_ROOT" "$SHARED" >&2; exit 1; }
+SHARED_OUT=$(GAMEBEYOND_ROOT="$SHARED" GAMEBEYOND_DATA="$SHARED" "$FIXTURE_REPO/bin/gamebeyond" remove-all --yes 2>&1)
+check "keeps what is not GameBeyond's in a shared data folder" ".hidden-mine Environments Photos notes.txt" \
+  "$(ls -A "$SHARED" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+check "and in its Environments" "my-list.txt" "$(ls -A "$SHARED/Environments" | tr '\n' ' ' | sed 's/ $//')"
+check "with every file in it" "mine" "$(cat "$SHARED/Photos/one.jpg")"
+check "and names each" "4" "$(grep -c '^Left as it is, not made by GameBeyond: ' <<<"$SHARED_OUT")"
+# Cancelled partway (the app sends SIGTERM on quit), running it again
+# finishes the job: once between two games, once among the rest.
+new_fixture
+run new-env 'A Game' >/dev/null
+run new-env 'B Game' >/dev/null
+KILL_STUBS="$ROOT/kill-stubs"
+mkdir -p "$KILL_STUBS" "$ROOT/Environments/.discs/zz-kill"
+# the first game gone, the next process scan cancels remove-all
+printf '#!/bin/sh\n[ -e "%s" ] || kill -TERM "$(cat "%s")" 2>/dev/null\nexec /usr/sbin/lsof "$@"\n' \
+  "$ROOT/Environments/a-game.app" "$ROOT/remove-all.pid" > "$KILL_STUBS/lsof"
+# among the rest: as it starts on the data folder's own files
+printf '#!/bin/sh\ncase "$2" in */zz-kill) kill -TERM "$(cat "%s")" ;; esac\nexit 0\n' \
+  "$ROOT/remove-all.pid" > "$KILL_STUBS/hdiutil"
+chmod +x "$KILL_STUBS/lsof" "$KILL_STUBS/hdiutil"
+cancelled_remove_all() {
+  PATH="$KILL_STUBS:$PATH" GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
+    "$FIXTURE_REPO/bin/gamebeyond" remove-all --yes >/dev/null 2>&1 &
+  printf '%s\n' "$!" > "$ROOT/remove-all.pid"
+  wait "$!" 2>/dev/null
+  # a game's own removal it started may still be finishing
+  for _ in {1..100}; do
+    ls "$ROOT/Environments"/.*.app.lock >/dev/null 2>&1 || break
+    sleep 0.1
+  done
+}
+cancelled_remove_all
+check_true "a cancel between games stops it" "$([[ ! -d "$ROOT/Environments/a-game.app" && -d "$ROOT/Environments/steam.app" ]] && echo 1)"
+/bin/rm "$KILL_STUBS/lsof"
+cancelled_remove_all
+check_true "a cancel among the data folder's files stops it" "$([[ ! -d "$ROOT/Environments/steam.app" && -d "$ROOT/Engines" ]] && echo 1)"
+/bin/rm -r "$KILL_STUBS" "$ROOT/Environments/.discs/zz-kill" "$ROOT/remove-all.pid"
+check_true "running it again finishes the job" \
+  "$(run remove-all --yes | tail -1 | grep -c 'Everything GameBeyond put on this Mac is removed')"
+check "leaving none of GameBeyond's files" ":" \
+  "$(ls -A "$ROOT" | grep -xE 'Engines|D3DMetal|Covers|Environments' | tr '\n' ' ' | sed 's/ $//'):$(ls -A "$ROOT/Environments" 2>/dev/null | tr '\n' ' ')"
 NOT_OURS=$(mktemp -d)
 TMPDIRS+=("$NOT_OURS")
 printf 'mine\n' > "$NOT_OURS/document"
