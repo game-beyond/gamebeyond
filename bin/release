@@ -13,7 +13,9 @@ set -euo pipefail
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 VERSION="${1:-}"
-[[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)(-(alpha|beta|rc)\.([0-9]+))?$ ]] ||
+# no leading zeros: 01.2.3 and 1.2.3 would be one build number
+NUMBER='(0|[1-9][0-9]*)'
+[[ "$VERSION" =~ ^$NUMBER\.$NUMBER\.$NUMBER(-(alpha|beta|rc)\.$NUMBER)?$ ]] ||
   { printf 'usage: bin/release VERSION (such as 1.0.0 or 1.0.0-beta.1)\n' >&2; exit 1; }
 MAJOR=$((10#${BASH_REMATCH[1]})) MINOR=$((10#${BASH_REMATCH[2]})) PATCH=$((10#${BASH_REMATCH[3]}))
 STAGE_NAME="${BASH_REMATCH[5]}" STAGE_NUMBER=$((10#${BASH_REMATCH[6]:-0}))
@@ -26,7 +28,9 @@ case "$STAGE_NAME" in
   rc) STAGE_BASE=60 STAGE_LIMIT=38 ;;
   *) STAGE_BASE=99 STAGE_LIMIT=0 ;;
 esac
-(( MINOR < 100 && PATCH < 100 )) || die 'MINOR and PATCH must be below 100 to fit the build number'
+# MAJOR below 1000 keeps the build number within 9 digits
+(( MAJOR < 1000 && MINOR < 100 && PATCH < 100 )) ||
+  die 'MAJOR must be below 1000, MINOR and PATCH below 100, to fit the build number'
 (( STAGE_NUMBER <= STAGE_LIMIT )) ||
   die "$STAGE_NAME.$STAGE_NUMBER is past $STAGE_NAME.$STAGE_LIMIT, the last the build number holds"
 BUILD_VERSION=$(( ((MAJOR * 100 + MINOR) * 100 + PATCH) * 100 + STAGE_BASE + STAGE_NUMBER ))
@@ -70,9 +74,17 @@ printf '== checks ==\n'
 for fragment in "$REPO"/site/appcast/*.xml; do
   [[ -e "$fragment" ]] || continue
   released=$(sed -n 's:.*<sparkle\:version>\([0-9][0-9]*\)</sparkle\:version>.*:\1:p' "$fragment" | head -1)
-  (( BUILD_VERSION > ${released:-0} )) ||
+  [[ -n "$released" ]] || die "site/appcast/$(basename "$fragment") has no <sparkle:version>"
+  (( BUILD_VERSION > released )) ||
     die "build $BUILD_VERSION is not above build $released in site/appcast/$(basename "$fragment"); Sparkle would never offer it"
 done
+# the tag may exist only on GitHub; no answer is a refusal, not a pass
+set +e
+git -C "$REPO" ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1
+REMOTE_TAG=$?
+set -e
+(( REMOTE_TAG != 0 )) || die "tag v$VERSION already exists on origin; release a higher version"
+(( REMOTE_TAG == 2 )) || die 'could not ask origin whether the tag exists (no network?)'
 MINIMUM_SYSTEM=$(plutil -extract LSMinimumSystemVersion raw "$REPO/app/Info.plist")
 printf 'version %s, build %s, macOS %s or later\n' "$VERSION" "$BUILD_VERSION" "$MINIMUM_SYSTEM"
 

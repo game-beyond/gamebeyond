@@ -24,14 +24,23 @@ printf '\n== command line tools build ==\n'
 # the README promises a build without Xcode; SwiftUI macros such as @State need
 # a plugin only Xcode ships, and an Xcode build would not notice
 TOOLS=/Library/Developer/CommandLineTools
-if [[ -d "$TOOLS" ]]; then
+# "6.2" from "// swift-tools-version: 6.2"; "6.2.3" from "Apple Swift version 6.2.3 (...)"
+NEEDED=$(sed -n '1s/.*swift-tools-version: *\([0-9.]*\).*/\1/p' "$ROOT/app/Package.swift")
+HAVE=$(DEVELOPER_DIR="$TOOLS" swift --version 2>/dev/null | sed -n 's/.*Swift version \([0-9.]*\).*/\1/p' | head -1)
+at_least() { # at_least HAVE NEEDED: compares major.minor
+  local have_major=${1%%.*} needed_major=${2%%.*} have_rest=${1#*.} needed_rest=${2#*.}
+  (( have_major > needed_major || (have_major == needed_major && ${have_rest%%.*} >= ${needed_rest%%.*}) ))
+}
+if [[ ! -d "$TOOLS" ]]; then
+  printf 'skipped: no Command Line Tools at %s\n' "$TOOLS"
+elif [[ -z "$HAVE" ]] || ! at_least "$HAVE" "$NEEDED"; then
+  printf 'skipped: the Command Line Tools have Swift %s; the package needs %s\n' "${HAVE:-none}" "$NEEDED"
+else
   SCRATCH=$(mktemp -d)
   trap 'rm -rf "$SCRATCH"' EXIT
   DEVELOPER_DIR="$TOOLS" swift build --package-path "$ROOT/app" --scratch-path "$SCRATCH" \
-    >"$SCRATCH/build.log" 2>&1 || { grep error: "$SCRATCH/build.log" >&2; exit 1; }
+    >"$SCRATCH/build.log" 2>&1 || { tail -n 40 "$SCRATCH/build.log" >&2; exit 1; }
   printf 'ok\n'
-else
-  printf 'skipped: no Command Line Tools at %s\n' "$TOOLS"
 fi
 
 printf '\n== app ==\n'
