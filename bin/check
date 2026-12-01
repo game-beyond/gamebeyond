@@ -20,6 +20,20 @@ for script in "$ROOT"/bin/gamebeyond "$ROOT"/bin/check "$ROOT"/bin/release "$ROO
 done
 printf 'ok (%s)\n' "$(/bin/bash --version | head -1)"
 
+printf '\n== command line tools build ==\n'
+# the README promises a build without Xcode; SwiftUI macros such as @State need
+# a plugin only Xcode ships, and an Xcode build would not notice
+TOOLS=/Library/Developer/CommandLineTools
+if [[ -d "$TOOLS" ]]; then
+  SCRATCH=$(mktemp -d)
+  trap 'rm -rf "$SCRATCH"' EXIT
+  DEVELOPER_DIR="$TOOLS" swift build --package-path "$ROOT/app" --scratch-path "$SCRATCH" \
+    >"$SCRATCH/build.log" 2>&1 || { grep error: "$SCRATCH/build.log" >&2; exit 1; }
+  printf 'ok\n'
+else
+  printf 'skipped: no Command Line Tools at %s\n' "$TOOLS"
+fi
+
 printf '\n== app ==\n'
 "$ROOT/app/bin/install-app" >/dev/null
 codesign --verify --deep --strict "$ROOT/app/build/GameBeyond.app"

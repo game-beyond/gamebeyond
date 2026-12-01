@@ -149,6 +149,9 @@ final class GameBeyondModel: ObservableObject {
     /// because the `@State` macro needs a SwiftUI plugin the Command Line
     /// Tools do not ship.
     @Published var hoveredRow: String?
+    /// The game grid's width, for its column count; here for the same reason.
+    /// One grid shows at a time.
+    @Published var gameGridWidth: CGFloat = 0
     /// Home is a place, not a client, so selection tracks it separately.
     @Published var showingHome = true
 
