@@ -804,5 +804,6 @@ testLibrary(&t)
 testDisks(&t)
 testArt(&t)
 testQuit(&t)
+testRealDoctor(&t)
 
 t.report()
