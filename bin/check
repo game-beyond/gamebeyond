@@ -12,7 +12,7 @@ printf '\n== shell syntax ==\n'
 # Check under /bin/bash, not whatever bash is on PATH. macOS ships 3.2, and a
 # bash 4 expansion parses fine in a newer shell then kills the script at the
 # moment it runs — which is how an install came to do nothing at all.
-python3 -m py_compile "$ROOT"/lib/*.py || exit 1
+for script in "$ROOT"/lib/*.pl; do /usr/bin/perl -c "$script" || exit 1; done
 for script in "$ROOT"/bin/gamebeyond "$ROOT"/bin/check "$ROOT"/bin/release "$ROOT"/lib/*.sh \
               "$ROOT"/tests/*.sh "$ROOT"/app/bin/*; do
   /bin/bash -n "$script" || { printf 'failed: %s\n' "$script" >&2; exit 1; }

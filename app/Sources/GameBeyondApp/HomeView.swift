@@ -19,7 +19,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                DeveloperToolsRow(model: model)
+                RosettaRow(model: model)
                 EngineDownloadRow(model: model)
                 if !model.hasLoaded {
                     loading
@@ -131,6 +131,7 @@ struct AppSettings: View {
                         model.downloadsCoverArt = $0
                     }
                 }
+                D3DMetalRow(model: model)
                 DetailRow(title: "GameBeyond's files", symbol: "folder", detail: nil) {
                     Button("Show Files") { model.revealDataFolder() }
                 }

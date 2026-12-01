@@ -198,8 +198,6 @@ check "a second fetch downloads nothing" "0" \
 check_true "reports the download size as JSON the app can read" \
   "$(run doctor --json | python3 -c 'import json,sys; print("engineDownloadMegabytes" in json.load(sys.stdin))' |
      grep -c True)"
-check "says whether Apple's Command Line Tools are installed" "True" \
-  "$(run doctor --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["developerTools"])')"
 
 printf 'fresh environments\n'
 new_fixture
@@ -1460,6 +1458,37 @@ check "other installers stay interactive" "" \
 check_true "install-client passes them to the installer" \
   "$(awk '/^install_client\(\)/,/^}/' "$FIXTURE_REPO/lib/steam.sh" | grep -c 'client_installer_args')"
 
+printf 'd3dmetal import\n'
+new_fixture
+APPLE_COPY="$ROOT/download/redist/lib"
+mkdir -p "$APPLE_COPY/external/D3DMetal.framework/Versions/A/Resources" "$APPLE_COPY/wine/x86_64-windows"
+: > "$APPLE_COPY/external/libd3dshared.dylib"
+: > "$APPLE_COPY/wine/x86_64-windows/d3d12.dll"
+plutil -create xml1 "$APPLE_COPY/external/D3DMetal.framework/Versions/A/Resources/Info.plist"
+plutil -insert CFBundleShortVersionString -string 3.0 \
+  "$APPLE_COPY/external/D3DMetal.framework/Versions/A/Resources/Info.plist"
+check "doctor reports no D3DMetal before one is added" "" \
+  "$(run doctor --json | /usr/bin/jq -r .d3dmetal)"
+check_true "adds a copy from a folder holding Apple's redist/lib" \
+  "$(run d3dmetal-import "$ROOT/download" | grep -c 'D3DMetal 3.0 added')"
+check_true "into a folder named for its version" \
+  "$([[ -f "$ROOT/D3DMetal/3.0/external/libd3dshared.dylib" && -f "$ROOT/D3DMetal/3.0/wine/x86_64-windows/d3d12.dll" ]] && echo 1)"
+check "which doctor then reports" "3.0" "$(run doctor --json | /usr/bin/jq -r .d3dmetal)"
+check_true "says so when that version is already there" \
+  "$(run d3dmetal-import "$ROOT/download" | grep -c 'already added')"
+hdiutil create -quiet -srcfolder "$ROOT/download" -volname Evaluation "$ROOT/apple.dmg"
+rm -rf "$ROOT/D3DMetal"
+check_true "adds a copy from Apple's disk image" \
+  "$(run d3dmetal-import "$ROOT/apple.dmg" | grep -c 'D3DMetal 3.0 added')"
+check "and leaves the image unmounted" "0" "$(mount | grep -c gamebeyond-d3dmetal)"
+mkdir -p "$ROOT/empty"
+check_true "refuses a folder with no D3DMetal in it" \
+  "$(run d3dmetal-import "$ROOT/empty" 2>&1 | grep -c 'no D3DMetal in there')"
+check "and leaves nothing half-copied" "0" \
+  "$(find "$ROOT/D3DMetal" -maxdepth 1 -name '.importing-*' | grep -c .)"
+check_true "installing Rosetta where it already is says so" \
+  "$(run rosetta-install | grep -c 'already installed')"
+
 printf 'd3dmetal defaults\n'
 new_fixture
 mkdir -p "$ROOT/D3DMetal/4.0-test/external" "$ROOT/D3DMetal/4.0-test/wine"
@@ -1685,7 +1714,7 @@ check "the Steam UI fix is found in whichever cef folder Steam uses" "True" \
      : > "$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam/bin/cef/cef.win7x64/steamwebhelper_real.exe" &&
      status_field steamUIFix)"
 check_true "the icon extractor refuses a non-executable without leaving a file" \
-  "$(python3 "$FIXTURE_REPO/lib/pe-icon.py" "$ROOT/Environments/steam.app/Contents/Info.plist" "$ROOT/no.ico" 2>/dev/null; \
+  "$(/usr/bin/perl "$FIXTURE_REPO/lib/pe-icon.pl" "$ROOT/Environments/steam.app/Contents/Info.plist" "$ROOT/no.ico" 2>/dev/null; \
      [[ $? -ne 0 && ! -e "$ROOT/no.ico" ]] && echo 1 || echo 0)"
 check_true "refuses a name with nothing usable in it" \
   "$(run new-env '///' | grep -c 'error:')"

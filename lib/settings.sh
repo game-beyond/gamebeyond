@@ -209,31 +209,40 @@ set_reg_value() {
   local reg
   reg="$(environment_prefix)/$1"
   [[ -f "$reg" ]] || die 'the Wine prefix is not initialized yet'
-  python3 - "$reg" "$2" "$3" "$4" <<'PYTHON'
-import io, re, sys, time
-path, key, name, value = sys.argv[1:]
-text = io.open(path, encoding='utf-8').read()
-header = '[%s]' % key.replace('\\', '\\\\')
-entry = '"%s"="%s"' % (name, value)
-# registry keys are case-insensitive
-start = next((m.start() for m in re.finditer(r'^\[.*$', text, re.M)
-              if m.group(0).lower().startswith(header.lower())), -1)
-if start == -1:
-    text = text.rstrip('\n') + '\n\n%s %d\n%s\n' % (header, time.time(), entry)
-else:
-    # The section may be the last one in the file, with no blank line after it.
-    end = text.find('\n\n', start)
-    if end == -1:
-        end = len(text)
-    section = text[start:end]
-    pattern = r'^"%s"=.*$' % re.escape(name)
-    if re.search(pattern, section, re.M):
-        section = re.sub(pattern, lambda _: entry, section, flags=re.M)
-    else:
-        section = section.rstrip('\n') + '\n' + entry
-    text = text[:start] + section + text[end:]
-io.open(path, 'w', encoding='utf-8').write(text)
-PYTHON
+  /usr/bin/perl -e '
+    my ($path, $key, $name, $value) = @ARGV;
+    open(my $in, "<:raw", $path) or die "$path: $!";
+    my $text = do { local $/; <$in> };
+    close $in;
+    (my $escaped = $key) =~ s/\\/\\\\/g;
+    my $header = "[$escaped]";
+    my $entry = "\"$name\"=\"$value\"";
+    # registry keys are case-insensitive
+    my $start = -1;
+    while ($text =~ /^(\[.*)$/mg) {
+      if (index(lc($1), lc($header)) == 0) { $start = $-[0]; last }
+    }
+    if ($start < 0) {
+      $text =~ s/\n+\z//;
+      $text .= "\n\n$header " . time . "\n$entry\n";
+    } else {
+      # The section may be the last one in the file, with no blank line after it.
+      my $end = index($text, "\n\n", $start);
+      $end = length($text) if $end < 0;
+      my $section = substr($text, $start, $end - $start);
+      my $pattern = qr/^"\Q$name\E"=.*$/m;
+      if ($section =~ $pattern) {
+        $section =~ s/$pattern/$entry/g;
+      } else {
+        $section =~ s/\n+\z//;
+        $section .= "\n$entry";
+      }
+      substr($text, $start, $end - $start) = $section;
+    }
+    open(my $out, ">:raw", $path) or die "$path: $!";
+    print $out $text;
+    close $out or die "$path: $!";
+  ' "$reg" "$2" "$3" "$4"
 }
 
 # Which Windows a prefix reports. Some installers refuse to run below a version

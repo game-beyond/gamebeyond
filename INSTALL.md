@@ -32,11 +32,9 @@ GameBeyond shows a row at the top of Home for anything that is missing:
   GameBeyondEngine, the open-source Wine build that runs Windows programs. It
   is downloaded once for every game, and checked against a checksum built
   into the app before it is used.
-- **Apple's Command Line Tools** (free, from Apple): click **Install**, follow
-  Apple's installer, then click **Check Again**.
-- **Rosetta** (free, from Apple): if the bar at the bottom says "Rosetta is
-  missing", open Terminal and run `softwareupdate --install-rosetta`. Windows
-  games are Intel programs and Rosetta is what lets an Apple chip run them.
+- **Rosetta** (free, from Apple): click **Install**. Windows games are Intel
+  programs, and Rosetta is what lets an Apple chip run them. Most Macs already
+  have it.
 
 ## 3. Add Apple's D3DMetal
 
@@ -44,18 +42,16 @@ Many games from recent years use DirectX 12, and Apple's D3DMetal is what runs
 them. It is Apple's software under Apple's own licence, so GameBeyond neither
 includes nor downloads it, and you add your own copy once:
 
-1. Sign in at [developer.apple.com/download](https://developer.apple.com/download/)
-   (a free Apple account is enough) and download the Game Porting Toolkit's
-   **Evaluation environment for Windows games**.
-2. Open it and copy the contents of its `redist/lib` folder to
-   `~/Library/Application Support/GameBeyond/D3DMetal/<version>/`, where
-   `<version>` is its version number, for example `3.0`. Afterwards
-   `<version>/external/libd3dshared.dylib` and `<version>/wine/` should exist.
-   In Finder, **Go › Go to Folder…** opens the `~/Library/...` path.
+1. On GameBeyond's Home, under **Settings**, find **Apple's D3DMetal** and
+   click **Get from Apple**. Sign in (a free Apple account is enough) and
+   download the Game Porting Toolkit's **Evaluation environment for Windows
+   games**.
+2. Back in GameBeyond, click **Add…** and choose the file you downloaded.
+   GameBeyond copies what it needs out of it.
 
-Once the folder is there, GameBeyond uses D3DMetal automatically for every
-game added from then on. For a game added earlier, choose **Apple D3DMetal**
-in its **Graphics** setting.
+GameBeyond then uses D3DMetal automatically for every game added from then
+on. For a game added earlier, choose **Apple D3DMetal** in its **Graphics**
+setting.
 
 If you only play older games, you can skip this step.
 
@@ -79,8 +75,8 @@ saves and settings are not inside the app and stay as they are.
 ## If something goes wrong
 
 - **"GameBeyond can't be opened"**: see step 1.4, **Open Anyway**.
-- **D3DMetal is not used**: check that `external/libd3dshared.dylib` and
-  `wine/` sit directly inside the `<version>` folder, not one level deeper.
+- **D3DMetal will not add**: choose the disk image exactly as Apple's site
+  gave it to you, or the folder it opens to.
 - **Anything else**: open an
   [issue](https://github.com/game-beyond/gamebeyond/issues/new/choose) with
   your Mac model and macOS version.

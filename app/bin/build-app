@@ -43,7 +43,7 @@ mkdir -p "$RUNTIME/bin" "$RUNTIME/compat" "$RUNTIME/lib"
 cp "$REPO/bin/gamebeyond" "$RUNTIME/bin/gamebeyond"
 chmod +x "$RUNTIME/bin/gamebeyond"
 # gamebeyond sources lib/*.sh, so the bundle is broken without them.
-cp "$REPO"/lib/*.sh "$REPO"/lib/*.py "$RUNTIME/lib/"
+cp "$REPO"/lib/*.sh "$REPO"/lib/*.pl "$RUNTIME/lib/"
 cp "$REPO/compat/steam.cfg" "$REPO/compat/steamwebhelper-wrapper.c" \
   "$REPO/compat/socialclubhelper-wrapper.c" \
   "$REPO/compat/LICENSE.notpop" "$RUNTIME/compat/"

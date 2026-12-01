@@ -14,19 +14,19 @@ public struct SystemReport: Equatable, Sendable, Decodable {
     /// The size of the engine download, nil while the release is not pinned.
     public let engineDownloadMegabytes: Int?
 
-    /// Apple's Command Line Tools, which the runtime's helpers need. Optional
-    /// so older bundled runtimes remain decodable.
-    public let developerTools: Bool?
+    /// The newest copy of Apple's D3DMetal the user has added; empty or
+    /// absent when there is none.
+    public let d3dmetal: String?
 
     /// Everything a game needs before it can run.
     public var isReady: Bool {
-        rosetta && !blocksInstalls
+        !blocksInstalls
     }
 
-    public var needsDeveloperTools: Bool { developerTools == false }
+    /// Nothing can be added until the engine and Rosetta are here.
+    public var blocksInstalls: Bool { needsEngine || !rosetta }
 
-    /// Nothing can be added until these are here.
-    public var blocksInstalls: Bool { needsEngine || needsDeveloperTools }
+    public var hasD3DMetal: Bool { !(d3dmetal ?? "").isEmpty }
 
     /// Nothing can be installed or played until the engine is downloaded.
     public var needsEngine: Bool { (gameBeyondEngine ?? "").isEmpty }

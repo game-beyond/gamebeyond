@@ -63,7 +63,7 @@ WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
 # data directory under test.
 GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 for part in settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch; do
+  engine-release engine-fetch rosetta; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -490,9 +490,7 @@ stop_environment() {
 # terminal. Structured for the same reason status --json is.
 doctor_json() {
   local rosetta='false' beta_engine='' beta_name='' size
-  /usr/bin/pgrep -q oahd ||
-    pkgutil --pkg-info com.apple.pkg.RosettaUpdateAuto >/dev/null 2>&1 &&
-    rosetta='true'
+  ! rosetta_installed || rosetta='true'
   beta_engine=$(gamebeyond_engine_source 2>/dev/null || true)
   if [[ -n "$beta_engine" ]]; then
     beta_engine=$(cd "$beta_engine" && pwd -P)
@@ -503,10 +501,9 @@ doctor_json() {
   printf '  "architecture": "%s",\n' "$(uname -m)"
   printf '  "freeDisk": "%s",\n' "$(df -h "$HOME" | awk 'NR==2 {print $4}')"
   printf '  "rosetta": %s,\n' "$rosetta"
-  # python3 is a stub that asks to install them until they are there.
-  printf '  "developerTools": %s,\n' "$(/usr/bin/xcode-select -p >/dev/null 2>&1 && printf true || printf false)"
   size=$(engine_release_megabytes)
   printf '  "engineDownloadMegabytes": %s,\n' "${size:-null}"
+  printf '  "d3dmetal": "%s",\n' "$(d3dmetal_latest)"
   printf '  "gameBeyondEngine": "%s"\n' "$beta_name"
   printf '}\n'
 }
@@ -806,7 +803,7 @@ program_icon() {
   [[ -f "$program" ]] || return 0
   if [[ ! -e "$icon" || "$program" -nt "$icon" ]]; then
     mkdir -p "$(dirname "$icon")"
-    python3 "$GAMEBEYOND_LIB/pe-icon.py" "$program" "$icon.$$" 2>/dev/null || status=$?
+    /usr/bin/perl "$GAMEBEYOND_LIB/pe-icon.pl" "$program" "$icon.$$" 2>/dev/null || status=$?
     case "$status" in
       0) mv -f "$icon.$$" "$icon" ;;
       2) : > "$icon.$$" && mv -f "$icon.$$" "$icon" ;;
@@ -1113,7 +1110,7 @@ clear_installer_folder() {
 
 # Prints the folder's name under C:\Games: the environment's name made usable
 # on Windows, and a new one when what an earlier installer left there would
-# stand in for a file of this one. Python, not a shell loop: a folder such as
+# stand in for a file of this one. Perl, not a shell loop: a folder such as
 # Downloads holds thousands of entries.
 #
 # The record lists each folder and link before it is made, as `d PATH` or
@@ -1131,84 +1128,9 @@ link_installer_folder() {
   local source="$1" label name
   clear_installer_folder
   label=$(plutil -extract 'GameBeyond Name' raw "$PLIST" 2>/dev/null) || label="$ENV_ID"
-  name=$(python3 - "$source" "$WRAPPER/Contents/drive_c/Games" "$label" "$ENV_ID" \
-    "$(installer_folder_record)" "$DATA_ROOT" "$ENVIRONMENTS" \
-    "${GAMEBEYOND_TEST_MIRROR_LIMIT:-$MIRROR_LIMIT}" <<'PYTHON'
-import glob, os, re, sys
-
-source, games, label, fallback, record, data_root, environments, limit = sys.argv[1:]
-source, limit = os.path.realpath(source), int(limit)
-DEVICES = ({"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
-           | {f"{port}{number}" for port in ("COM", "LPT") for number in range(10)})
-
-def usable(name):
-    # Characters Windows refuses, a trailing dot or space, a device name (with
-    # any extension) and a name too long to build paths under.
-    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", name)[:64].rstrip(". ")
-    if name.split(".")[0].rstrip(" ").upper() in DEVICES:
-        name = "Game " + name
-    return name
-
-excluded = {os.path.realpath(path)
-            for path in [data_root, games] + glob.glob(os.path.join(environments, "*.app"))}
-
-def wanted(entry):
-    # A name Windows cannot hold is of no use to the installer, and a line
-    # break would split the record.
-    return not entry.startswith(".") and not re.search(r"[\x00-\x1f]", entry)
-
-def listing(top_only):
-    folders, files = [], []
-    for directory, subfolders, names in os.walk(source):
-        relative = os.path.relpath(directory, source)
-        relative = "" if relative == "." else relative
-        # A linked folder is left out: mirroring it would reach outside.
-        subfolders[:] = [] if top_only else [
-            entry for entry in subfolders
-            if wanted(entry)
-            and not os.path.islink(os.path.join(directory, entry))
-            and os.path.join(directory, entry) not in excluded
-            and os.access(os.path.join(directory, entry), os.R_OK | os.X_OK)]
-        folders += [os.path.join(relative, entry) for entry in subfolders]
-        files += [os.path.join(relative, entry) for entry in names
-                  if wanted(entry) and os.path.exists(os.path.join(directory, entry))]
-        if not top_only and len(folders) + len(files) > limit:
-            return None
-    return folders, files
-
-broad = source == os.path.realpath(os.path.expanduser("~")) or os.path.ismount(source)
-mirrored = None if broad else listing(False)
-folders, files = mirrored or listing(True)
-
-def clean(folder):
-    return (all(not os.path.lexists(os.path.join(folder, entry)) or os.path.isdir(os.path.join(folder, entry))
-                for entry in [""] + folders)
-            and not any(os.path.lexists(os.path.join(folder, entry)) for entry in files))
-
-name = usable(label) or usable(fallback)
-candidate, number = name, 1
-while not clean(os.path.join(games, candidate)):
-    number += 1
-    candidate = f"{name} {number}"
-folder = os.path.join(games, candidate)
-drive = os.path.dirname(games)
-try:
-    with open(record, "w", buffering=1) as log:
-        for path in [games, folder] + [os.path.join(folder, entry) for entry in folders]:
-            if not os.path.lexists(path):
-                log.write(f"d {os.path.relpath(path, drive)}\n")
-                os.mkdir(path)
-        for entry in files:
-            path = os.path.join(folder, entry)
-            log.write(f"l {os.path.relpath(path, drive)}\n")
-            os.symlink(os.path.join(source, entry), path)
-except OSError as error:
-    sys.exit(str(error))
-if mirrored is None:
-    print(f"{source} holds too much to mirror; only the files beside the installer are in "
-          f"C:\\Games\\{candidate}.", file=sys.stderr)
-print(candidate)
-PYTHON
+  name=$(/usr/bin/perl "$GAMEBEYOND_LIB/installer-folder.pl" "$source" \
+    "$WRAPPER/Contents/drive_c/Games" "$label" "$ENV_ID" "$(installer_folder_record)" \
+    "$DATA_ROOT" "$ENVIRONMENTS" "${GAMEBEYOND_TEST_MIRROR_LIMIT:-$MIRROR_LIMIT}"
   ) || { clear_installer_folder; die "could not prepare a folder for the installer in $ENV_ID"; }
   printf '%s\n' "$name"
 }
@@ -1470,6 +1392,8 @@ Commands:
   home-access on|off  let Windows programs see your Desktop, Documents, etc.
   retina on|off       draw at full Retina resolution instead of scaled up
   d3dmetal on|off     use Apple's D3DMetal (your own copy) for Direct3D 10-12
+  d3dmetal-import PATH  add your copy: Apple's downloaded disk image, or a folder with it
+  rosetta-install     install Apple's Rosetta when it is missing
   dlss on|off         let a game's DLSS run as Apple's MetalFX (needs D3DMetal)
   graphics [--json | CHOICE [--game APPID]]
                       how games are drawn: auto, dxvk, dxmt or builtin, for the
@@ -1607,6 +1531,8 @@ case "$command" in
   msync) [[ $# -eq 2 ]] || die 'msync requires on or off'; set_msync "$2" ;;
   retina) [[ $# -eq 2 ]] || die 'retina requires on or off'; set_retina "$2" ;;
   d3dmetal) [[ $# -eq 2 ]] || die 'd3dmetal requires on or off'; set_d3dmetal "$2" ;;
+  d3dmetal-import) [[ $# -eq 2 ]] || die 'd3dmetal-import requires a disk image or folder'; import_d3dmetal "$2" ;;
+  rosetta-install) install_rosetta ;;
   dlss) [[ $# -eq 2 ]] || die 'dlss requires on or off'; set_dlss "$2" ;;
   graphics)
     case "${2:-}:${3:-}" in

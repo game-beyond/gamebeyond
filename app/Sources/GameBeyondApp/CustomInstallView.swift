@@ -15,7 +15,7 @@ struct CustomInstallView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            DeveloperToolsRow(model: model)
+            RosettaRow(model: model)
             EngineDownloadRow(model: model)
             VStack(alignment: .leading, spacing: 8) {
                 SectionTitle("From a file you have")

@@ -16,9 +16,6 @@ struct StatusBar: View {
             if !model.rosettaReady {
                 Warning(text: "Rosetta is missing")
             }
-            if model.system?.needsDeveloperTools == true {
-                Warning(text: "Apple's Command Line Tools are missing")
-            }
             if engineMissing {
                 Warning(text: "Windows engine not downloaded")
             }

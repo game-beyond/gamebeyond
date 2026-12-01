@@ -391,7 +391,7 @@ make_legacy_environment() {
 
 # The smallest Windows executable carrying an icon: a PE32 header and one
 # .rsrc section holding an RT_GROUP_ICON naming one RT_ICON, whose image is
-# IMAGE (any bytes; pe-icon.py copies them, it does not decode them). Nothing
+# IMAGE (any bytes; pe-icon.pl copies them, it does not decode them). Nothing
 # here runs, so there is no code.
 #
 # make_icon_exe PATH [IMAGE]

@@ -113,3 +113,55 @@ set_d3dmetal() {
     *) die 'd3dmetal must be on or off' ;;
   esac
 }
+
+# The version Apple gave a copy, such as "3.0" or "4.0b3".
+d3dmetal_copy_version() {
+  plutil -extract CFBundleShortVersionString raw \
+    "$1/external/D3DMetal.framework/Versions/A/Resources/Info.plist" 2>/dev/null
+}
+
+# The folder under FOLDER holding external/ and wine/: Apple's redist/lib.
+d3dmetal_find_copy() {
+  local library
+  library=$(find "$1" -maxdepth 5 -type f -name libd3dshared.dylib -path '*/external/*' 2>/dev/null | head -1)
+  [[ -n "$library" ]] || return 1
+  library=$(dirname "$(dirname "$library")")
+  [[ -d "$library/wine" ]] || return 1
+  printf '%s\n' "$library"
+}
+
+# d3dmetal-import PATH: Apple's downloaded disk image, or a folder holding its
+# redist/lib. Copies the user's own copy into place; nothing is downloaded.
+import_d3dmetal() {
+  local source="$1" mount='' copy version target staging
+  [[ -e "$source" ]] || die "not found: $source"
+  if [[ -f "$source" ]]; then
+    mount=$(mktemp -d "${TMPDIR:-/tmp}/gamebeyond-d3dmetal.XXXXXX")
+    # shellcheck disable=SC2064
+    trap "hdiutil detach '$mount' -force -quiet 2>/dev/null; rmdir '$mount' 2>/dev/null" EXIT
+    hdiutil attach "$source" -readonly -nobrowse -quiet -mountpoint "$mount" ||
+      die 'that file is not a disk image that can be opened'
+    source="$mount"
+  fi
+  copy=$(d3dmetal_find_copy "$source") ||
+    die "no D3DMetal in there: choose Apple's \"Evaluation environment for Windows games\" download"
+  version=$(d3dmetal_copy_version "$copy")
+  [[ "$version" =~ ^[0-9][0-9A-Za-z.-]*$ ]] || die 'that D3DMetal copy does not say its version'
+  target="$D3DMETAL_ROOT/$version"
+  if [[ -f "$target/external/libd3dshared.dylib" && -d "$target/wine" ]]; then
+    printf 'D3DMetal %s is already added.\n' "$version"
+    return 0
+  fi
+  staging="$D3DMETAL_ROOT/.importing-$$"
+  mkdir -p "$D3DMETAL_ROOT"
+  /bin/rm -rf "$staging" "$target"
+  printf 'Copying D3DMetal %s...\n' "$version"
+  if ! ditto "$copy/external" "$staging/external" || ! ditto "$copy/wine" "$staging/wine"; then
+    /bin/rm -rf "$staging"
+    die 'could not copy D3DMetal'
+  fi
+  # a browser download is quarantined, and the mark would follow the copy
+  xattr -dr com.apple.quarantine "$staging" 2>/dev/null || true
+  mv "$staging" "$target"
+  printf 'D3DMetal %s added. Games added from now on use it.\n' "$version"
+}

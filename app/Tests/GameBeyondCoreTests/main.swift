@@ -578,15 +578,14 @@ t.expectEqual(sized?.engineDownloadPrompt, "GameBeyond needs its Windows engine 
 t.expect(SystemReport.parse(reportJSON.replacingOccurrences(
     of: "\"rosetta\": true", with: "\"rosetta\": true, \"engineDownloadMegabytes\": null")) != nil,
          "reads a size the runtime has not pinned")
-let noTools = SystemReport.parse(reportJSON.replacingOccurrences(
-    of: "\"rosetta\": true", with: "\"rosetta\": true, \"developerTools\": false"))
-t.expect(noTools?.needsDeveloperTools == true, "missing Command Line Tools are reported")
-t.expect(noTools?.blocksInstalls == true && noTools?.isReady == false, "and block adding a game")
-t.expect(SystemReport.parse(reportJSON)?.needsDeveloperTools == false,
-         "an older runtime that does not say is not held back")
+let withD3DMetal = SystemReport.parse(reportJSON.replacingOccurrences(
+    of: "\"rosetta\": true", with: "\"rosetta\": true, \"d3dmetal\": \"4.0b3\""))
+t.expect(withD3DMetal?.hasD3DMetal == true, "reads the D3DMetal copy the user added")
+t.expect(SystemReport.parse(reportJSON)?.hasD3DMetal == false, "none added means none")
 let noRosetta = SystemReport.parse(reportJSON.replacingOccurrences(
     of: "\"rosetta\": true", with: "\"rosetta\": false"))
 t.expect(noRosetta?.isReady == false, "no Rosetta means not ready")
+t.expect(noRosetta?.blocksInstalls == true, "and nothing can be added without it")
 t.expect(SystemReport.parse("error: something") == nil, "an error is not a report")
 
 print("sidebar sections")

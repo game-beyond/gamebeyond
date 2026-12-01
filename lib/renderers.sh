@@ -78,92 +78,63 @@ renderer_dll_overrides() {
 # still verify.
 renderers_json() {
   require_wrapper
-  local tool prefix caps status
+  local tool prefix caps status bitnesses='[32,64]'
   tool=$(require_renderer_tool)
   prefix=$(environment_prefix)
   caps=$(run_gamebeyond_command "$tool" capabilities) ||
     die 'could not read this environment engine renderer capabilities'
   status=$(run_gamebeyond_command "$tool" status --prefix "$prefix" --json 2>/dev/null) || status='{}'
-  CAPS="$caps" STATUS="$status" PREFIX="$prefix" python3 - <<'PYTHON'
-import json, os
-
-caps = json.loads(os.environ["CAPS"])
-try:
-    status = json.loads(os.environ["STATUS"])
-except Exception:
-    status = {}
-selected = status.get("selected", {})
-verified = status.get("verified", {})
-prefix = os.environ["PREFIX"]
-
-# A win32-only prefix (the "Legacy 32-bit" profile) is marked by Wine's own
-# #arch=win32 in system.reg. Its syswow64 proves nothing: Wine creates it,
-# empty, there too. Mirrors engine-renderer.sh's own prefix_bits().
-try:
-    with open(os.path.join(prefix, "system.reg"), errors="replace") as registry:
-        win32_only = any(line.rstrip("\n") == "#arch=win32" for line in registry)
-except OSError:
-    win32_only = False
-bitnesses = [32] if win32_only else [32, 64]
-
-apis = {}
-for api in ("d3d9", "d3d10", "d3d11", "d3d12"):
-    cells = []
-    for renderer in caps.get("renderers", []):
-        matching = [c for c in renderer.get("apis", [])
-                    if c.get("api") == api and c.get("bits") in bitnesses]
-        if not matching:
-            continue
-        supported_bits = sorted(c["bits"] for c in matching if c.get("status") == "supported")
-        missing_bits = sorted(b for b in bitnesses if b not in supported_bits)
-        if supported_bits:
-            known_issues = next((c.get("known_issues") for c in matching
-                                  if c.get("known_issues")), None)
-            cells.append({
-                "id": renderer["id"], "name": renderer.get("name", renderer["id"]),
-                "status": "supported", "reason": None, "knownIssues": known_issues,
-                "bits": supported_bits, "missingBits": missing_bits,
-            })
-        else:
-            reason = next((c.get("reason") for c in matching if c.get("reason")),
-                           "unavailable")
-            cells.append({
-                "id": renderer["id"], "name": renderer.get("name", renderer["id"]),
-                "status": "unavailable", "reason": reason, "knownIssues": None,
-                "bits": [], "missingBits": bitnesses,
-            })
-    apis[api] = cells
-
-print(json.dumps({
-    "engine": caps.get("engine"),
-    "defaultRenderer": caps.get("default_renderer", {}),
-    "active": selected,
-    "verified": verified,
-    "bitnesses": bitnesses,
-    "apis": apis,
-}))
-PYTHON
+  /usr/bin/jq -e . <<<"$status" >/dev/null 2>&1 || status='{}'
+  # A win32-only prefix (the "Legacy 32-bit" profile) is marked by Wine's own
+  # #arch=win32 in system.reg. Its syswow64 proves nothing: Wine creates it,
+  # empty, there too. Mirrors engine-renderer.sh's own prefix_bits().
+  ! grep -qx '#arch=win32' "$prefix/system.reg" 2>/dev/null || bitnesses='[32]'
+  /usr/bin/jq -c --argjson status "$status" --argjson bitnesses "$bitnesses" '
+    def present: select(. != null and . != false and . != "");
+    def cells($api):
+      [(.renderers // [])[] as $renderer
+        | [($renderer.apis // [])[]
+            | select(.api == $api and (.bits as $bits | $bitnesses | any(. == $bits)))] as $matching
+        | select($matching | length > 0)
+        | ([$matching[] | select(.status == "supported") | .bits] | sort) as $supported
+        | (if $renderer | has("name") then $renderer.name else $renderer.id end) as $name
+        | if ($supported | length) > 0 then
+            {id: $renderer.id, name: $name, status: "supported", reason: null,
+             knownIssues: (first($matching[] | .known_issues | present) // null),
+             bits: $supported, missingBits: ($bitnesses - $supported)}
+          else
+            {id: $renderer.id, name: $name, status: "unavailable",
+             reason: (first($matching[] | .reason | present) // "unavailable"),
+             knownIssues: null, bits: [], missingBits: $bitnesses}
+          end];
+    {engine: .engine,
+     defaultRenderer: (.default_renderer // {}),
+     active: ($status.selected // {}),
+     verified: ($status.verified // {}),
+     bitnesses: $bitnesses,
+     apis: ([("d3d9", "d3d10", "d3d11", "d3d12") as $api | {key: $api, value: cells($api)}] | from_entries)}
+  ' <<<"$caps"
 }
 
 print_renderers_human() {
   local json="$1"
-  JSON="$json" python3 - <<'PYTHON'
-import json, os
-d = json.loads(os.environ["JSON"])
-print("engine:", d.get("engine"))
-print()
-print("%-6s %-9s %-8s %-3s %-12s %s" % ("api", "renderer", "bits", "on", "status", "detail"))
-for api in ("d3d9", "d3d10", "d3d11", "d3d12"):
-    active = d["active"].get(api) or d["defaultRenderer"].get(api, "-")
-    for cell in d["apis"].get(api, []):
-        detail = cell.get("reason") or cell.get("knownIssues") or ""
-        marker = "*" if cell["id"] == active else " "
-        bits = ",".join(str(b) for b in cell["bits"]) or "-"
-        print("%-6s %-9s %-8s %-3s %-12s %s" % (api, cell["id"], bits, marker, cell["status"], detail))
-print()
-print("select with: gamebeyond renderer API ID")
-print("remove with: gamebeyond renderer API default")
-PYTHON
+  /usr/bin/jq -r '
+    def pad($width): tostring | . + (" " * ($width - length));
+    def present: select(. != null and . != false and . != "");
+    . as $document
+    | "engine: \(.engine // "None")", "",
+      ("api" | pad(6)) + " " + ("renderer" | pad(9)) + " " + ("bits" | pad(8)) + " " + ("on" | pad(3)) + " " + ("status" | pad(12)) + " detail",
+      (("d3d9", "d3d10", "d3d11", "d3d12") as $api
+        | ((.active[$api] | present) // .defaultRenderer[$api] // "-") as $active
+        | (.apis[$api] // [])[]
+        | (if .bits | length == 0 then "-" else .bits | map(tostring) | join(",") end) as $bits
+        | ($api | pad(6)) + " " + (.id | pad(9)) + " " + ($bits | pad(8)) + " "
+          + ((if .id == $active then "*" else " " end) | pad(3)) + " " + (.status | pad(12)) + " "
+          + ((.reason | present) // (.knownIssues | present) // "")),
+      "",
+      "select with: gamebeyond renderer API ID",
+      "remove with: gamebeyond renderer API default"
+  ' <<<"$json"
 }
 
 # Every entry actually recorded, api -> renderer id. Absent means the
@@ -173,20 +144,13 @@ PYTHON
 active_renderers_json() {
   local receipt="$1"
   [[ -f "$receipt" ]] || { printf '{}\n'; return 0; }
-  RECEIPT="$receipt" python3 - <<'PYTHON'
-import json, os
-try:
-    doc = json.load(open(os.environ["RECEIPT"]))
-except Exception:
-    doc = {"entries": []}
-print(json.dumps({entry["api"]: entry["renderer"] for entry in doc.get("entries", [])}))
-PYTHON
+  /usr/bin/jq -c '[(.entries // [])[] | {key: .api, value: .renderer}] | from_entries' "$receipt" 2>/dev/null ||
+    printf '{}\n'
 }
 
 default_renderer_for() {
-  run_gamebeyond_command "$1" capabilities 2>/dev/null | API="$2" python3 -c '
-import json, os, sys
-print(json.load(sys.stdin).get("default_renderer", {}).get(os.environ["API"], ""))' || true
+  run_gamebeyond_command "$1" capabilities 2>/dev/null |
+    /usr/bin/jq -r --arg api "$2" '.default_renderer[$api] // ""' || true
 }
 
 select_renderer() {

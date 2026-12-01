@@ -16,12 +16,8 @@ graphics_payloads() {
 }
 
 engine_carries() {
-  ID="$1" python3 - "$(graphics_payloads)/renderers.json" <<'PYTHON' 2>/dev/null
-import json, os, sys
-with open(sys.argv[1]) as source:
-    renderers = json.load(source)["renderers"]
-sys.exit(0 if any(r["id"] == os.environ["ID"] and r.get("kind") == "payload" for r in renderers) else 1)
-PYTHON
+  /usr/bin/jq -e --arg id "$1" '.renderers | any(.id == $id and .kind == "payload")' \
+    "$(graphics_payloads)/renderers.json" >/dev/null 2>&1
 }
 
 # Not a pipeline into `grep -q`: it exits at the first match, and `pipefail`
@@ -138,15 +134,12 @@ game_folder() {
 
 # appid|choice for every game with a choice of its own.
 game_graphics_choices() {
-  PLIST="$PLIST" python3 - <<'PYTHON'
-import os, plistlib
-with open(os.environ["PLIST"], "rb") as source:
-    values = plistlib.load(source)
-prefix = "GameBeyond Graphics "
-for key in sorted(values):
-    if key.startswith(prefix) and key[len(prefix):].isdigit():
-        print(key[len(prefix):] + "|" + str(values[key]))
-PYTHON
+  plutil -convert json -o - "$PLIST" | /usr/bin/jq -r '
+    "GameBeyond Graphics " as $prefix
+    | to_entries
+    | map(select(.key | test("^GameBeyond Graphics [0-9]+$")))
+    | sort_by(.key)[]
+    | "\(.key | ltrimstr($prefix))|\(.value)"'
 }
 
 set_game_graphics() {
@@ -170,72 +163,63 @@ set_game_graphics() {
 # every program of the game, in that program's own bitness. A DLL the game
 # ships itself is never replaced.
 place_game_renderer() {
-  local folder="$1" choice="$2"
-  FOLDER="$folder" CHOICE="$choice" PAYLOADS="$(graphics_payloads)" python3 - <<'PYTHON' ||
-import json, os, shutil, struct, sys
-
-folder, choice, payloads = (os.environ[k] for k in ("FOLDER", "CHOICE", "PAYLOADS"))
-receipt_path = os.path.join(folder, ".gamebeyond-graphics.json")
-
-try:
-    with open(receipt_path) as source:
-        placed = json.load(source)
-except (OSError, ValueError):
-    placed = []
-for path in placed:
-    if os.path.isfile(path):
-        os.remove(path)
-if os.path.exists(receipt_path):
-    os.remove(receipt_path)
-if choice not in ("dxvk", "dxmt"):
-    sys.exit(0)
-
-def bitness(path):
-    try:
-        with open(path, "rb") as program:
-            header = program.read(0x40)
-            program.seek(struct.unpack_from("<I", header, 0x3C)[0] + 4)
-            machine = struct.unpack("<H", program.read(2))[0]
-    except (OSError, struct.error):
-        return None
-    return {0x8664: "x86_64-windows", 0x014C: "i386-windows"}.get(machine)
-
-with open(os.path.join(payloads, "renderers.json")) as source:
-    renderer = next(r for r in json.load(source)["renderers"] if r["id"] == choice)
-names = sorted({dll for cell in renderer["apis"] for dll in cell.get("dlls", [])})
-
-folders = {}
-for directory, subdirectories, files in os.walk(folder):
-    depth = directory[len(folder):].count(os.sep)
-    if depth >= 6:
-        subdirectories[:] = []
-    for name in files:
-        if name.lower().endswith(".exe"):
-            arch = bitness(os.path.join(directory, name))
-            if arch:
-                folders.setdefault(directory, set()).add(arch)
-
-copies = []
-for directory, archs in sorted(folders.items()):
-    arch = "x86_64-windows" if "x86_64-windows" in archs else "i386-windows"
-    source = os.path.join(payloads, choice, arch)
-    present = {name.lower() for name in os.listdir(directory)}
-    for name in names:
-        if not os.path.isfile(os.path.join(source, name + ".dll")):
-            continue
-        if name + ".dll" in present:
-            sys.exit(3)
-        copies.append((os.path.join(source, name + ".dll"), os.path.join(directory, name + ".dll")))
-
-if not copies:
-    sys.exit(3)
-for source, target in copies:
-    shutil.copyfile(source, target)
-placed = [target for _, target in copies]
-with open(receipt_path, "w") as target:
-    json.dump(placed, target)
-PYTHON
+  local folder="$1" choice="$2" receipt="$1/.gamebeyond-graphics.json" path
+  if [[ -e "$receipt" ]]; then
+    while IFS= read -r -d '' path; do
+      [[ ! -f "$path" ]] || /bin/rm -f "$path"
+    done < <(/usr/bin/jq --raw-output0 '.[]' "$receipt" 2>/dev/null)
+    /bin/rm -f "$receipt"
+  fi
+  [[ "$choice" == dxvk || "$choice" == dxmt ]] || return 0
+  copy_game_renderer "$folder" "$choice" "$receipt" ||
     die "could not place $choice beside this game: it has no program we can serve, or it ships these DLLs itself"
+}
+
+copy_game_renderer() {
+  local folder="$1" choice="$2" receipt="$3" payloads directory arch source name index
+  local -a names=() copies=() targets=()
+  payloads=$(graphics_payloads)
+  while IFS= read -r name; do names+=("$name"); done < <(
+    /usr/bin/jq -er --arg id "$choice" '
+      first(.renderers[] | select(.id == $id)) | [.apis[].dlls // [] | .[]] | unique | .[]' \
+      "$payloads/renderers.json")
+  while IFS= read -r -d '' directory && IFS= read -r -d '' arch; do
+    source="$payloads/$choice/$arch"
+    for name in ${names[@]+"${names[@]}"}; do
+      [[ -f "$source/$name.dll" ]] || continue
+      [[ -z "$(find "$directory" -mindepth 1 -maxdepth 1 -iname "$name.dll" -print -quit)" ]] || return 1
+      copies+=("$source/$name.dll")
+      targets+=("$directory/$name.dll")
+    done
+  done < <(game_program_architectures "$folder")
+  [[ ${#copies[@]} -gt 0 ]] || return 1
+  for ((index = 0; index < ${#copies[@]}; index++)); do
+    /bin/cp "${copies[index]}" "${targets[index]}" || return 1
+  done
+  /usr/bin/jq -nc '$ARGS.positional' --args "${targets[@]}" > "$receipt"
+}
+
+# Each directory holding a program of the game, with the architecture its
+# programs ask for: x86_64 when any of them does, else i386. The machine type
+# is read from the PE header, which is binary work for perl.
+game_program_architectures() {
+  find "$1" -maxdepth 7 -iname '*.exe' ! -type d -print0 2>/dev/null | /usr/bin/perl -e '
+    $/ = "\0";
+    my %architectures;
+    while (my $path = <STDIN>) {
+      chomp $path;
+      open(my $program, "<:raw", $path) or next;
+      read($program, my $header, 0x40) == 0x40 or next;
+      seek($program, unpack("V", substr($header, 0x3C, 4)) + 4, 0) or next;
+      read($program, my $bytes, 2) == 2 or next;
+      my $machine = unpack("v", $bytes);
+      my $architecture = $machine == 0x8664 ? "x86_64-windows" : $machine == 0x014C ? "i386-windows" : next;
+      (my $directory = $path) =~ s{/[^/]*\z}{};
+      $architectures{$directory}{$architecture} = 1;
+    }
+    for my $directory (sort keys %architectures) {
+      print $directory, "\0", ($architectures{$directory}{"x86_64-windows"} ? "x86_64-windows" : "i386-windows"), "\0";
+    }'
 }
 
 # Lower-case program names of a game, for the loader's exclusion list.
@@ -272,23 +256,16 @@ graphics_environment() {
 
 graphics_json() {
   require_wrapper
-  ENVIRONMENT_CHOICE="$(environment_graphics_choice)" \
-    ENVIRONMENT_EFFECTIVE="$(environment_graphics_effective)" \
-    ENVIRONMENT_AVAILABLE="$(environment_graphics_available)" \
-    GAME_AVAILABLE="$(game_graphics_available)" \
-    GAMES="$(game_graphics_choices)" python3 - <<'PYTHON'
-import json, os
-lines = lambda name: [line for line in os.environ[name].splitlines() if line]
-print(json.dumps({
-    "environment": {
-        "choice": os.environ["ENVIRONMENT_CHOICE"],
-        "effective": os.environ["ENVIRONMENT_EFFECTIVE"],
-        "available": lines("ENVIRONMENT_AVAILABLE"),
-    },
-    "games": {a: {"choice": c} for a, c in (line.split("|", 1) for line in lines("GAMES"))},
-    "gameAvailable": lines("GAME_AVAILABLE"),
-}))
-PYTHON
+  /usr/bin/jq -nc \
+    --arg choice "$(environment_graphics_choice)" \
+    --arg effective "$(environment_graphics_effective)" \
+    --arg environment_available "$(environment_graphics_available)" \
+    --arg game_available "$(game_graphics_available)" \
+    --arg games "$(game_graphics_choices)" '
+    def lines: split("\n") | map(select(length > 0));
+    {environment: {choice: $choice, effective: $effective, available: ($environment_available | lines)},
+     games: ([$games | lines[] | index("|") as $bar | {key: .[:$bar], value: {choice: .[$bar + 1:]}}] | from_entries),
+     gameAvailable: ($game_available | lines)}'
 }
 
 print_graphics() {
