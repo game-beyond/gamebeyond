@@ -72,6 +72,20 @@ die() {
   exit 1
 }
 
+# What has to be undone however the command ends, newest first. The one EXIT
+# trap runs every cleanup, so adding one never drops another, such as the lock
+# finish_command releases. Each is a function name.
+EXIT_CLEANUPS=""
+on_exit() {
+  [[ " $EXIT_CLEANUPS " == *" $1 "* ]] || EXIT_CLEANUPS="$1 $EXIT_CLEANUPS"
+  trap run_exit_cleanups EXIT
+}
+
+run_exit_cleanups() {
+  local cleanup
+  for cleanup in $EXIT_CLEANUPS; do "$cleanup" || true; done
+}
+
 GAMEBEYOND_ENGINE="$WRAPPER/Contents/SharedSupport/gamebeyond-engine"
 
 # Whether the selected directory is an environment at all. Directories left by
@@ -224,6 +238,39 @@ gamebeyond_engine_label() {
   fi
 }
 
+# Finishes stage_gamebeyond_engine's swap however it ended: an engine cut off
+# between its two renames gets the previous one back, and nothing staged aside
+# stays. ENGINE_SWAP is target|previous|incoming, empty once settled.
+ENGINE_SWAP=""
+settle_engine_swap() {
+  local target previous incoming
+  [[ -n "$ENGINE_SWAP" ]] || return 0
+  IFS='|' read -r target previous incoming <<<"$ENGINE_SWAP"
+  if [[ ! -e "$target" && -d "$previous" ]]; then
+    mv "$previous" "$target" || return 1
+  fi
+  /bin/rm -rf "$incoming" "$previous"
+  ENGINE_SWAP=""
+}
+
+# What a swap killed outright left (SIGKILL, a crash): a previous engine goes
+# back where none is, anything else of a process that is gone goes.
+sweep_engine_swaps() {
+  local path owner name
+  for path in "$GAMEBEYOND_ENGINES"/.*.incoming.* "$GAMEBEYOND_ENGINES"/.*.previous.*; do
+    [[ -e "$path" ]] || continue
+    owner=${path##*.}
+    [[ "$owner" =~ ^[0-9]+$ ]] && ! ps -p "$owner" >/dev/null 2>&1 || continue
+    name=${path##*/.}
+    name=${name%.*.*}
+    if [[ "$path" == *.previous.* && ! -e "$GAMEBEYOND_ENGINES/$name" ]]; then
+      mv "$path" "$GAMEBEYOND_ENGINES/$name"
+    else
+      /bin/rm -rf "$path"
+    fi
+  done
+}
+
 # Stage one verified engine artifact outside the application bundle. Environments
 # receive APFS clones of it, so their renderer DLLs remain isolated while the
 # physical blocks are shared until changed.
@@ -240,6 +287,7 @@ stage_gamebeyond_engine() {
     [[ -n "$name" && "$name" != */* && "$name" != . && "$name" != .. ]] ||
     die 'GameBeyondEngine manifest has no safe artifact name'
   mkdir -p "$GAMEBEYOND_ENGINES"
+  sweep_engine_swaps
   target="$GAMEBEYOND_ENGINES/$name"
   # A rebuilt artifact usually keeps its version name, so refusing outright
   # left the developer beta loop with no way forward but deleting the staged
@@ -253,33 +301,24 @@ stage_gamebeyond_engine() {
       die "a different staged engine already uses the name $name; re-stage it with: gamebeyond engine-stage $source --replace"
     fi
     incoming="$GAMEBEYOND_ENGINES/.${name}.incoming.$$"
+    previous="$GAMEBEYOND_ENGINES/.${name}.previous.$$"
     [[ ! -e "$incoming" ]] || die "temporary engine path already exists: $incoming"
+    ENGINE_SWAP="$target|$previous|$incoming"
+    on_exit settle_engine_swap
     printf 'Staging %s...\n' "$name"
-    if ! cp -c -R "$source" "$incoming" 2>/dev/null; then
-      if ! ditto "$source" "$incoming"; then
-        /bin/rm -rf "$incoming"
-        die 'could not stage GameBeyondEngine'
-      fi
-    fi
-    if ! validate_gamebeyond_engine "$incoming"; then
-      /bin/rm -rf "$incoming"
-      die 'staged GameBeyondEngine failed validation'
-    fi
+    cp -c -R "$source" "$incoming" 2>/dev/null || ditto "$source" "$incoming" ||
+      die 'could not stage GameBeyondEngine'
+    validate_gamebeyond_engine "$incoming" || die 'staged GameBeyondEngine failed validation'
     # Swap rather than write in place, so an interrupted restage cannot leave a
     # half-copied engine where a complete one used to be.
     if [[ -d "$target" ]]; then
-      previous="$GAMEBEYOND_ENGINES/.${name}.previous.$$"
       mv "$target" "$previous"
-      if ! mv "$incoming" "$target"; then
-        mv "$previous" "$target"
-        /bin/rm -rf "$incoming"
-        die "could not replace the staged engine: $target"
-      fi
-      /bin/rm -rf "$previous"
+      mv "$incoming" "$target" || die "could not replace the staged engine: $target"
       printf 'Replaced the previously staged %s.\n' "$name"
     else
       mv "$incoming" "$target"
     fi
+    settle_engine_swap
   fi
   [[ ! -e "$GAMEBEYOND_ENGINE_CURRENT" || -L "$GAMEBEYOND_ENGINE_CURRENT" ]] ||
     die "refusing to replace non-symlink: $GAMEBEYOND_ENGINE_CURRENT"
@@ -361,9 +400,15 @@ run_gamebeyond_command() (
   exec "$@"
 )
 
-run_gamebeyond_wine() {
-  run_gamebeyond_command "$GAMEBEYOND_ENGINE/bin/wine" "$@"
-}
+# Every Wine start but winetricks' passes here, so none starts while another
+# command holds the environment, such as a move copying it. Checked last, just
+# before the exec. The engine's other tools still run: the renderer listing
+# is polled meanwhile, and stop needs wineserver.
+run_gamebeyond_wine() (
+  prepare_gamebeyond_environment
+  require_not_busy
+  exec "$GAMEBEYOND_ENGINE/bin/wine" "$@"
+)
 
 launch_gamebeyond() {
   local executable windows_path size directory log_dir client_flags own_flags already_running=0
@@ -1238,6 +1283,7 @@ run_winetricks() {
   fi
   (
     prepare_gamebeyond_environment
+    require_not_busy
     export WINE="$GAMEBEYOND_ENGINE/bin/wine"
     export WINESERVER="$GAMEBEYOND_ENGINE/bin/wineserver"
     # macOS has no cabextract; ours stands in on the archive tool it does have
@@ -1430,6 +1476,19 @@ if (return 0 2>/dev/null); then
 fi
 
 command="${1:-}"
+# Every command that starts Wine in the selected environment or changes it
+# refuses while another command holds its lock, such as a move copying it for
+# minutes. Left out: what only reads, which the app polls meanwhile; stop, so
+# a running installer can still be stopped; what does not act on an
+# environment; and commands naming the environment they act on, which take its
+# lock themselves.
+case "$command:${2:-}:${3:-}" in
+  doctor:*|clients:*|status:*|games:*|environments:*|exe-icon:*|logs:*|renderers:*|\
+  performance:*|graphics::|graphics:--json:|launch-options:*:--show|launch-arguments:--show:|\
+  stop:*|help:*|-h:*|--help:*|::|engine-fetch:*|engine-stage:*|d3dmetal-import:*|\
+  rosetta-install:*|install-client:*|remove-client:*|remove-env:*|remove-all:*|new-env:*) ;;
+  *) require_not_busy ;;
+esac
 case "$command" in
   doctor) [[ "${2:-}" == '--json' ]] && doctor_json || doctor ;;
   create) create_wrapper ;;
@@ -1474,7 +1533,6 @@ case "$command" in
     ;;
   launch)
     require_wrapper
-    require_not_busy
     configure_client_launch "$ENV_ID"
     require_launch_executable
     case "$ENV_ID" in
@@ -1484,10 +1542,9 @@ case "$command" in
     mount_remembered_disc
     launch_gamebeyond
     ;;
-  play) [[ $# -eq 2 ]] || die 'play requires a Steam app id'; require_not_busy; play_game "$2" ;;
+  play) [[ $# -eq 2 ]] || die 'play requires a Steam app id'; play_game "$2" ;;
   play-title)
     [[ $# -eq 2 ]] || die 'play-title requires the game folder, as Windows names it'
-    require_not_busy
     play_title "$2"
     ;;
   launch-options)

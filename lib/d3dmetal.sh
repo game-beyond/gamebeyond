@@ -147,7 +147,7 @@ detach_d3dmetal_images() {
 open_d3dmetal_image() {
   D3DMETAL_MOUNTED=$(mktemp -d "${TMPDIR:-/tmp}/gamebeyond-d3dmetal.XXXXXX")
   D3DMETAL_MOUNTS+=("$D3DMETAL_MOUNTED")
-  trap detach_d3dmetal_images EXIT
+  on_exit detach_d3dmetal_images
   hdiutil attach "$1" -readonly -nobrowse -quiet -mountpoint "$D3DMETAL_MOUNTED"
 }
 
