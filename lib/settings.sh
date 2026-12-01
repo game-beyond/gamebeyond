@@ -239,9 +239,17 @@ set_reg_value() {
       }
       substr($text, $start, $end - $start) = $section;
     }
-    open(my $out, ">:raw", $path) or die "$path: $!";
-    print $out $text;
-    close $out or die "$path: $!";
+    # Written beside it and renamed over it, keeping its mode, so a crash or a
+    # full disk leaves the old hive whole rather than a truncated one.
+    (my $temporary = $path) =~ s{([^/]*)\z}{.$1.gamebeyond-new.$$};
+    $SIG{XFSZ} = "IGNORE";
+    my $out;
+    my $written = open($out, ">:raw", $temporary)
+      && chmod((stat $path)[2] & 07777, $temporary)
+      && (print $out $text)
+      && close($out)
+      && rename($temporary, $path);
+    unless ($written) { my $error = $!; unlink $temporary; die "$path: $error\n" }
   ' "$reg" "$2" "$3" "$4"
 }
 
