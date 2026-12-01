@@ -38,7 +38,7 @@ download_engine_archive() {
 }
 
 fetch_gamebeyond_engine() {
-  local archive actual size
+  local archive actual size signal_traps
   [[ -n "$ENGINE_RELEASE_SHA256" ]] ||
     die "this GameBeyond has no checksum for GameBeyondEngine $ENGINE_RELEASE_VERSION; set ENGINE_RELEASE_SHA256 in lib/engine-release.sh"
   # Already here: staging it again only relinks it.
@@ -51,7 +51,9 @@ fetch_gamebeyond_engine() {
   archive="$ENGINE_DOWNLOADS/$ENGINE_RELEASE_ASSET.part"
   remove_engine_unpack
   on_exit remove_engine_unpack
-  # Cancel in the app is a SIGTERM; a plain exit status for it.
+  # Cancel in the app is a SIGTERM; a plain exit status for it, for the
+  # fetch only: the caller's own traps come back after.
+  signal_traps=$(trap -p INT TERM HUP)
   trap 'exit 130' INT TERM HUP
 
   if [[ ! -f "$archive" ]] ||
@@ -77,4 +79,6 @@ fetch_gamebeyond_engine() {
   # is there now is damaged and the verified release should take its place.
   stage_gamebeyond_engine "$ENGINE_UNPACK/$ENGINE_RELEASE_NAME" --replace
   /bin/rm -f "$archive"
+  trap - INT TERM HUP
+  eval "$signal_traps"
 }

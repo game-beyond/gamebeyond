@@ -84,6 +84,20 @@ remember_environment_name() {
   fi
 }
 
+# Whether PID, named by PATH (a lock holding it, or a folder named after it),
+# is still the process that made PATH: alive, and started no later than PATH
+# was last written. After a crash or a power loss the pid may since belong to
+# an unrelated process, which then started later; that one holds nothing.
+owner_alive() {
+  local path="$1" owner="$2" started written
+  [[ "$owner" =~ ^[0-9]+$ ]] || return 1
+  started=$(LC_ALL=C ps -o lstart= -p "$owner" 2>/dev/null) || return 1
+  started=$(LC_ALL=C date -j -f '%a %b %e %T %Y' "$(printf '%s' "$started" | sed 's/ *$//')" +%s 2>/dev/null) ||
+    return 0
+  written=$(stat -f %m "$path" 2>/dev/null) || return 0
+  (( started <= written ))
+}
+
 # Takes LOCK for this process, or fails while a running process holds it.
 # shlock alone never takes over the lock of a process that is gone (macOS
 # refuses it, "lock time changed"): that one is renamed away first, so of
@@ -92,7 +106,7 @@ take_lock() {
   local lock="$1" holder
   shlock -f "$lock" -p $$ 2>/dev/null && return 0
   holder=$(cat "$lock" 2>/dev/null) || return 1
-  [[ "$holder" =~ ^[0-9]+$ ]] && ! ps -p "$holder" >/dev/null 2>&1 || return 1
+  ! owner_alive "$lock" "$holder" || return 1
   /bin/mv "$lock" "$lock.$$" 2>/dev/null || return 1
   if [[ "$(cat "$lock.$$" 2>/dev/null)" != "$holder" ]]; then
     /bin/ln "$lock.$$" "$lock" 2>/dev/null || true
@@ -126,11 +140,14 @@ lock_environment() {
 # every command that changes an environment (see the dispatch in
 # bin/gamebeyond); this process's own lock never stops it.
 require_not_busy() {
-  local holder
-  holder=$(cat "$(environment_lock "$ENV_ID")" 2>/dev/null) || return 0
-  if [[ "$holder" =~ ^[0-9]+$ && "$holder" != "$$" ]] && ps -p "$holder" >/dev/null 2>&1; then
-    die "$ENV_ID is busy with another command; try again when it finishes"
-  fi
+  ! environment_busy || die "$ENV_ID is busy with another command; try again when it finishes"
+}
+
+environment_busy() {
+  local lock holder
+  lock=$(environment_lock "$ENV_ID")
+  holder=$(cat "$lock" 2>/dev/null) || return 1
+  [[ "$holder" != "$$" ]] && owner_alive "$lock" "$holder"
 }
 
 # A new environment cut short goes before its lock does, so no other command
@@ -417,6 +434,13 @@ move_environment() {
     copied=1
   fi
 
+  # A game started just before this took the lock passed its busy check and
+  # require_stopped did not see it yet: it has been writing to the original,
+  # whose saves would go with it. Nothing is switched then.
+  if environment_running; then
+    [[ -z "$copied" ]] || /bin/rm -rf "$staging"
+    die "$ENV_ID started while it was being moved, so it was not moved; quit it and move it again"
+  fi
   # Renames only from here, quick, and not to be interrupted halfway: a
   # signal between two of them could leave no Environments/<id>.app at all.
   trap '' TERM INT HUP PIPE
