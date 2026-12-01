@@ -14,6 +14,7 @@ printf '\n== shell syntax ==\n'
 # moment it runs — which is how an install came to do nothing at all.
 for script in "$ROOT"/lib/*.pl; do /usr/bin/perl -c "$script" || exit 1; done
 for script in "$ROOT"/bin/gamebeyond "$ROOT"/bin/check "$ROOT"/bin/release "$ROOT"/lib/*.sh \
+              "$ROOT"/lib/tools/* \
               "$ROOT"/tests/*.sh "$ROOT"/app/bin/*; do
   /bin/bash -n "$script" || { printf 'failed: %s\n' "$script" >&2; exit 1; }
 done

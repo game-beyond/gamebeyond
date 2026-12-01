@@ -1,0 +1,64 @@
+#!/bin/bash
+# cabextract, as far as winetricks uses it, on the archive tool macOS ships
+# (bsdtar reads Microsoft cabinets, self-extracting ones included). Only put
+# on PATH for winetricks, and only when no real cabextract is installed.
+#
+#   cabextract [-q] [-L] [-d DIR | --directory=DIR] [-F PATTERN]... [-l] FILE...
+set -u
+
+BSDTAR=/usr/bin/bsdtar
+directory=.
+lowercase=''
+list=''
+patterns=()
+files=()
+
+while (( $# > 0 )); do
+  case "$1" in
+    -q|--quiet|-s|--single) ;;
+    -v|--version) [[ $# -gt 1 || ${#files[@]} -gt 0 ]] || { printf 'cabextract shim on bsdtar\n'; exit 0; } ;;
+    -L|--lowercase) lowercase=1 ;;
+    -l|--list) list=1 ;;
+    -d|--directory) directory="$2"; shift ;;
+    --directory=*) directory="${1#--directory=}" ;;
+    -F|--filter) patterns+=("$2"); shift ;;
+    --filter=*) patterns+=("${1#--filter=}") ;;
+    -*) printf 'cabextract shim: unsupported option %s\n' "$1" >&2; exit 2 ;;
+    *) files+=("$1") ;;
+  esac
+  shift
+done
+(( ${#files[@]} > 0 )) || { printf 'cabextract shim: no cabinet file given\n' >&2; exit 2; }
+
+# cabextract matches -F patterns without regard to case, against the whole name.
+wanted() {
+  local pattern
+  (( ${#patterns[@]} > 0 )) || return 0
+  shopt -s nocasematch
+  for pattern in "${patterns[@]}"; do
+    # shellcheck disable=SC2053
+    if [[ "$1" == $pattern ]]; then shopt -u nocasematch; return 0; fi
+  done
+  shopt -u nocasematch
+  return 1
+}
+
+status=0
+for file in "${files[@]}"; do
+  names=$("$BSDTAR" -tf "$file" 2>/dev/null) || { printf '%s: not a cabinet file\n' "$file" >&2; status=1; continue; }
+  if [[ -n "$list" ]]; then
+    printf '%s\n' "$names"
+    continue
+  fi
+  staging=$(mktemp -d "${TMPDIR:-/tmp}/cabextract.XXXXXX") || exit 1
+  "$BSDTAR" -xf "$file" -C "$staging" 2>/dev/null || status=1
+  while IFS= read -r name; do
+    [[ -n "$name" && -f "$staging/$name" ]] || continue
+    wanted "$name" || continue
+    target="$name"
+    [[ -z "$lowercase" ]] || target=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')
+    mkdir -p "$directory/$(dirname "$target")" && /bin/mv -f "$staging/$name" "$directory/$target" || status=1
+  done <<<"$names"
+  /bin/rm -rf "$staging"
+done
+exit "$status"

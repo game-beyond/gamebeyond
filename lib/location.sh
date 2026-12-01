@@ -121,6 +121,16 @@ lock_environment() {
   trap finish_command EXIT
 }
 
+# Starting a game takes no lock, since it must not hold one while it plays;
+# it only refuses while a command that changes the environment is running.
+require_not_busy() {
+  local holder
+  holder=$(cat "$(environment_lock "$ENV_ID")" 2>/dev/null) || return 0
+  if [[ "$holder" =~ ^[0-9]+$ && "$holder" != "$$" ]] && ps -p "$holder" >/dev/null 2>&1; then
+    die "$ENV_ID is busy with another command; try again when it finishes"
+  fi
+}
+
 # A new environment cut short goes before its lock does, so no other command
 # sees it half made. Then every lock this process holds goes.
 DISCARD_ON_EXIT=""

@@ -1253,6 +1253,20 @@ else
   printf '  skipped: hdiutil could not make a disk image here\n'
 fi
 
+# A game is not started under a command that is changing its environment.
+new_fixture
+sleep 30 &
+BUSY_PID=$!
+printf '%s\n' "$BUSY_PID" > "$ROOT/Environments/.steam.app.lock"
+check_true "starting a game is refused while another command holds its environment" \
+  "$(run launch 2>&1 | grep -c 'busy with another command')"
+check_true "and a Steam game likewise" \
+  "$(run play 620 2>&1 | grep -c 'busy with another command')"
+kill "$BUSY_PID" 2>/dev/null; wait "$BUSY_PID" 2>/dev/null || true
+check "but not for the lock of a command that is gone" "0" \
+  "$(run launch 2>&1 | grep -c 'busy with another command')"
+rm -f "$ROOT/Environments/.steam.app.lock"
+
 printf 'desktop\n'
 # A launcher keeps a fixed Windows desktop for its login and browser windows;
 # a game of your own gets none, so it goes full screen at the Mac's resolution.
@@ -2321,6 +2335,8 @@ if [[ -d "$BUNDLE_RUNTIME" ]]; then
     check_true "the bundle ships $(basename "$part")" \
       "$([[ -f "$BUNDLE_RUNTIME/lib/$(basename "$part")" ]] && echo 1 || echo 0)"
   done
+  check_true "the bundle ships the cabextract stand-in, executable" \
+    "$([[ -x "$BUNDLE_RUNTIME/lib/tools/cabextract" ]] && echo 1 || echo 0)"
   check_true "the bundled runtime answers help" \
     "$("$BUNDLE_RUNTIME/bin/gamebeyond" help 2>&1 | grep -c 'Usage: gamebeyond')"
   # Not a named file: lib/renderers.sh was retired and later reused, so what

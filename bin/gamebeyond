@@ -1240,6 +1240,8 @@ run_winetricks() {
     prepare_gamebeyond_environment
     export WINE="$GAMEBEYOND_ENGINE/bin/wine"
     export WINESERVER="$GAMEBEYOND_ENGINE/bin/wineserver"
+    # macOS has no cabextract; ours stands in on the archive tool it does have
+    command -v cabextract >/dev/null 2>&1 || PATH="$GAMEBEYOND_LIB/tools:$PATH"
     exec "$WINETRICKS" "$1"
   ) || status=$?
   (( restored == 0 )) || apply_root_drive off
@@ -1467,6 +1469,7 @@ case "$command" in
     ;;
   launch)
     require_wrapper
+    require_not_busy
     configure_client_launch "$ENV_ID"
     require_launch_executable
     case "$ENV_ID" in
@@ -1476,9 +1479,10 @@ case "$command" in
     mount_remembered_disc
     launch_gamebeyond
     ;;
-  play) [[ $# -eq 2 ]] || die 'play requires a Steam app id'; play_game "$2" ;;
+  play) [[ $# -eq 2 ]] || die 'play requires a Steam app id'; require_not_busy; play_game "$2" ;;
   play-title)
     [[ $# -eq 2 ]] || die 'play-title requires the game folder, as Windows names it'
+    require_not_busy
     play_title "$2"
     ;;
   launch-options)
