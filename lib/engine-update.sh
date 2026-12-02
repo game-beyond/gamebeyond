@@ -107,11 +107,14 @@ recover_engine_update() {
 
 # Any failure from the first change on: the environment goes back as it was.
 fail_engine_update() {
-  local label="$1"
-  if stop_engine_update_processes && engine_update_tool recover >/dev/null; then
-    die "The update didn't finish, so $label was put back the way it was. Nothing was lost."
-  fi
-  die "The update didn't finish and putting $label back was cut short; nothing was deleted, and the next time you play or change $label it is put back."
+  local label="$1" status=0
+  stop_engine_update_processes || status=2
+  (( status != 0 )) || engine_update_tool recover >/dev/null || status=$?
+  case "$status" in
+    0) die "The update didn't finish, so $label was put back the way it was. Nothing was lost." ;;
+    3) die "The update didn't finish, and its record cannot be trusted, so nothing more was changed. Leave $label's files as they are and ask for help." ;;
+    *) die "The update didn't finish and putting $label back was cut short; nothing was deleted, and the next time you play or change $label it is put back." ;;
+  esac
 }
 
 update_environment_engine() {
@@ -150,16 +153,33 @@ update_environment_engine() {
   printf 'Updated. If %s runs worse, you can go back.\n' "$label"
 }
 
+# What Go Back puts back from the copies taken when the update was prepared,
+# and so what it undoes; said before it acts.
+go_back_consequences() {
+  local made
+  made=$(engine_update_status | /usr/bin/jq -r '.updatedAt // 0')
+  [[ "$made" =~ ^[1-9][0-9]*$ ]] && made="on $(date -r "$made" '+%-d %B %Y')" || made=''
+  printf 'Going back undoes Windows settings and anything installed into Windows since the update%s, including sign-ins some launchers keep there.\n' "${made:+ $made}"
+  printf 'Kept: your games and the files in your user folders.\n'
+  printf 'A few older games save into Windows settings; their saves from after the update would be lost.\n'
+}
+
 rollback_environment_engine() {
+  local confirmed="${1:-}" status=0
   lock_environment "$ENV_ID"
   require_environment
   finish_interrupted_engine_update
   require_wrapper
   require_stopped
   [[ "$(engine_update_phase)" == ready ]] || die 'there is no earlier Windows engine to go back to'
-  engine_update_tool rollback ||
-    die "going back was cut short; nothing was deleted, and the next time you play or change $(environment_label) it is finished"
-  printf 'Back on the previous Windows engine.\n'
+  go_back_consequences
+  [[ "$confirmed" == --yes ]] || die 'nothing was changed; to go back, run: gamebeyond engine-rollback --yes'
+  engine_update_tool rollback || status=$?
+  case "$status" in
+    0) printf 'Back on the previous Windows engine.\n' ;;
+    1|3) exit "$status" ;;
+    *) die "going back was cut short; nothing was deleted, and the next time you play or change $(environment_label) it is finished" ;;
+  esac
 }
 
 # Only deletes the way back, so a running game is no reason to refuse.

@@ -1352,6 +1352,11 @@ show_logs() {
 # remove it; every field it cannot honestly derive is left at its neutral value
 # rather than guessed at.
 status_json() {
+  # still one JSON document, so a reader is never handed an error line
+  if environment_offline; then
+    /usr/bin/jq -n --arg wrapper "$WRAPPER" --arg target "$(readlink "$WRAPPER")" '{$wrapper, offline: true, $target}'
+    return 0
+  fi
   require_environment
   local engine running='false' steam='false' fix='false' msync='false'
   local supported='false' active_renderers='{}'
@@ -1405,6 +1410,7 @@ status_json() {
       $lastPlayed, $steamRunning, $pinnedEngine,
       engineUpdateAvailable: ($available and $update.phase == "none"),
       previousEngine: (if $update.phase == "ready" then $update.previousEngine else "" end),
+      engineUpdatedAt: (if $update.phase == "ready" then $update.updatedAt else 0 end),
       engineUpdateInterrupted: ($update.phase | IN("preparing", "switching", "rolling-back", "unreadable")),
       engineUpdateProblem: $update.problem}'
 }
@@ -1483,7 +1489,9 @@ Commands:
                       being rebuilt; existing environments keep their clone
   engine-update       move this environment to the engine this version uses,
                       keeping its previous one to go back to
-  engine-rollback     go back to the previous engine (Go Back)
+  engine-rollback [--yes]
+                      go back to the previous engine (Go Back); says what it
+                      undoes, and acts only with --yes
   engine-keep         keep the new engine and drop the previous one
   engine-recover      finish or undo an engine update that was cut short
   desktop WxH|off     resize Steam's Wine desktop, or use native windows
@@ -1631,7 +1639,10 @@ case "$command" in
     stage_gamebeyond_engine "$2" "${3:-}"
     ;;
   engine-update) [[ $# -eq 1 ]] || die 'engine-update takes no arguments'; update_environment_engine ;;
-  engine-rollback) [[ $# -eq 1 ]] || die 'engine-rollback takes no arguments'; rollback_environment_engine ;;
+  engine-rollback)
+    [[ $# -eq 1 || ( $# -eq 2 && "$2" == --yes ) ]] || die 'engine-rollback takes only --yes'
+    rollback_environment_engine "${2:-}"
+    ;;
   engine-keep) [[ $# -eq 1 ]] || die 'engine-keep takes no arguments'; keep_environment_engine ;;
   engine-recover) [[ $# -eq 1 ]] || die 'engine-recover takes no arguments'; recover_environment_engine ;;
   desktop) [[ $# -eq 2 ]] || die 'desktop requires WIDTHxHEIGHT or off'; set_desktop "$2" ;;
