@@ -1,6 +1,6 @@
 #!/bin/bash
 # cabextract, as far as winetricks uses it, on the archive tool macOS ships
-# (bsdtar reads Microsoft cabinets, self-extracting ones included). Only put
+# (bsdtar reads Microsoft cabinets; ones inside an installer are cut out first). Only put
 # on PATH for winetricks, and only when no real cabextract is installed.
 #
 #   cabextract [-q] [-L] [-d DIR | --directory=DIR] [-F PATTERN]... [-l] FILE...
@@ -57,12 +57,50 @@ remove_staging() {
   [[ -z "${staging:-}" ]] || { chmod -R u+rwX "$staging" 2>/dev/null; /bin/rm -rf "$staging"; }
 }
 
+remove_carved() {
+  [[ -z "${carved:-}" ]] || /bin/rm -rf "$carved"
+}
+
+# bsdtar finds a cabinet only near the start of a file. An installer such as
+# Visual C++'s carries its cabinets further in, so each is cut out: "MSCF",
+# four zero bytes, then its own length.
+carve_cabinets() {
+  local file="$1" total offset reserved length count=0 found
+  total=$(stat -f %z "$file") || return 1
+  [[ -n "${carved:-}" ]] || carved=$(mktemp -d "${TMPDIR:-/tmp}/cabextract-carved.XXXXXX") || return 1
+  found=$(mktemp -d "$carved/XXXXXX") || return 1
+  while IFS=: read -r offset _; do
+    reserved=$(od -A n -t u4 -j $((offset + 4)) -N 4 "$file" | tr -d ' ')
+    length=$(od -A n -t u4 -j $((offset + 8)) -N 4 "$file" | tr -d ' ')
+    [[ "$reserved" == 0 && "$length" =~ ^[0-9]+$ ]] || continue
+    (( length > 36 && offset + length <= total )) || continue
+    tail -c +$((offset + 1)) "$file" | head -c "$length" > "$found/$count.cab" || return 1
+    "$BSDTAR" -tf "$found/$count.cab" >/dev/null 2>&1 || { /bin/rm -f "$found/$count.cab"; continue; }
+    count=$((count + 1))
+  done < <(LC_ALL=C grep -abo 'MSCF' "$file")
+  (( count > 0 )) || return 1
+  CARVED_FROM="$found"
+}
+
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/exit.sh"
 on_exit remove_staging
+on_exit remove_carved
 
 status=0
+cabinets=()
 for file in "${files[@]}"; do
-  names=$("$BSDTAR" -tf "$file" 2>/dev/null) || { printf '%s: not a cabinet file\n' "$file" >&2; status=1; continue; }
+  # an archive with nothing in it is no answer: zero bytes read as an empty tar
+  if [[ -n "$("$BSDTAR" -tf "$file" 2>/dev/null)" ]]; then
+    cabinets+=("$file")
+  elif [[ -f "$file" ]] && carve_cabinets "$file"; then
+    for cabinet in "$CARVED_FROM"/*.cab; do cabinets+=("$cabinet"); done
+  else
+    printf '%s: not a cabinet file\n' "$file" >&2
+    status=1
+  fi
+done
+for file in ${cabinets[@]+"${cabinets[@]}"}; do
+  names=$("$BSDTAR" -tf "$file" 2>/dev/null) || { status=1; continue; }
   if [[ -n "$list" ]]; then
     printf '%s\n' "$names"
     continue

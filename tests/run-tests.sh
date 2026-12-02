@@ -630,6 +630,27 @@ CAB_WORK=$(mktemp -d)
 TMPDIRS+=("$CAB_WORK")
 CABEXTRACT="$FIXTURE_REPO/lib/tools/cabextract"
 mkdir -p "$CAB_WORK/tmp/inner" "$CAB_WORK/out" "$CAB_WORK/secret"
+# An installer such as Visual C++'s carries its cabinet far into the file,
+# where bsdtar does not look; the stand-in cuts it out.
+CARVE_WORK=$(mktemp -d)
+TMPDIRS+=("$CARVE_WORK")
+perl -e 'my ($name, $content) = @ARGV;
+  my $file = pack("V V v v v v", length($content), 0, 0, 0, 0, 0x20) . $name . "\0";
+  my $data = pack("V v v", 0, length($content), length($content)) . $content;
+  my $data_at = 44 + length($file);
+  print "MSCF", pack("V V V V V C C v v v v v", 0, $data_at + length($data), 0, 44, 0, 3, 1, 1, 1, 0, 0, 0),
+    pack("V v v", $data_at, 1, 0), $file, $data;' inner.txt 'from the cabinet' > "$CARVE_WORK/plain.cab"
+{ printf 'MZ'; head -c 200000 /dev/zero | tr '\0' 'x'; cat "$CARVE_WORK/plain.cab"; printf 'trailer'; } > "$CARVE_WORK/installer.exe"
+check "extracts a cabinet buried inside an installer" "0:from the cabinet" \
+  "$(TMPDIR="$CARVE_WORK" "$CABEXTRACT" -q -d "$CARVE_WORK/out" "$CARVE_WORK/installer.exe"; echo "$?:$(cat "$CARVE_WORK/out/inner.txt" 2>/dev/null)")"
+check "a filter that matches nothing in it is no failure" "0" \
+  "$(TMPDIR="$CARVE_WORK" "$CABEXTRACT" -q -d "$CARVE_WORK/none" "$CARVE_WORK/installer.exe" -F 'absent.dll'; echo $?)"
+printf 'MZ not a cabinet at all' > "$CARVE_WORK/junk.exe"
+check "a file with no cabinet in it is refused" "1" \
+  "$(TMPDIR="$CARVE_WORK" "$CABEXTRACT" -q -d "$CARVE_WORK/junk" "$CARVE_WORK/junk.exe" 2>/dev/null; echo $?)"
+check "and nothing is left in the temporary folder" "0" \
+  "$(find "$CARVE_WORK" -maxdepth 1 -name 'cabextract*' | grep -c .)"
+
 printf 'victim\n' > "$CAB_WORK/tmp/victim"
 printf 'absolute\n' > "$CAB_WORK/absolute"
 printf 'secret\n' > "$CAB_WORK/secret/file"
