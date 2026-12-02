@@ -45,6 +45,8 @@ func testRealDoctor(_ t: inout Harness) {
         t.expect(!report.macOS.isEmpty, "reads the macOS version")
         t.expect(!report.architecture.isEmpty, "reads the architecture")
         t.expect(report.needsEngine, "an empty fixture has no engine")
+        t.expect(!report.pinnedEngineStaged, "nor the pinned one")
+        t.expect(!report.engineUpdateAvailable, "so the first download is offered, not an update")
         t.expect(report.engineDownloadMegabytes ?? 0 > 0, "the pinned download has a size")
         t.expect(!report.hasD3DMetal, "and no D3DMetal")
     } catch {

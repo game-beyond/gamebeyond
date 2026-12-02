@@ -565,7 +565,8 @@ let reportJSON = """
   "architecture": "arm64",
   "freeDisk": "49Gi",
   "rosetta": true,
-  "gameBeyondEngine": "gamebeyond-engine-11.0-cx26.3.0"
+  "gameBeyondEngine": "gamebeyond-engine-11.0-cx26.3.0",
+  "pinnedEngineStaged": true
 }
 """
 if let report = SystemReport.parse(reportJSON) {
@@ -585,6 +586,25 @@ let noBeta = SystemReport.parse(reportJSON.replacingOccurrences(
 t.expect(noBeta?.isReady == false, "no GameBeyondEngine beta means not ready")
 t.expect(noBeta?.needsEngine == true, "no engine means it needs downloading")
 t.expect(SystemReport.parse(reportJSON)?.needsEngine == false, "a staged engine needs nothing")
+t.expect(SystemReport.parse(reportJSON)?.offersEngineDownload == false,
+         "nothing is offered while the pinned engine is here")
+t.expect(noBeta?.offersEngineDownload == true, "the first engine is offered")
+t.expect(noBeta?.engineUpdateAvailable == false, "and not as an update")
+// After an app update that pins another engine, the staged one still works.
+let olderEngine = SystemReport.parse(reportJSON.replacingOccurrences(
+    of: "\"pinnedEngineStaged\": true", with: "\"pinnedEngineStaged\": false, \"engineDownloadMegabytes\": 228"))
+t.expect(olderEngine?.engineUpdateAvailable == true, "another engine alone means the pinned one is offered")
+t.expect(olderEngine?.offersEngineDownload == true, "with the same download row")
+t.expect(olderEngine?.isReady == true, "and nothing is blocked meanwhile")
+// neutral: the staged one may be a newer local build, not an older release
+t.expectEqual(olderEngine?.engineDownloadPrompt,
+              "This version of GameBeyond uses a different Windows engine (about 228 MB).",
+              "says it is a different one, and its size")
+t.expectEqual(olderEngine?.engineDownloadDetail,
+              "New games will use it. Your games keep the one they have.",
+              "says what changes")
+t.expectEqual(noBeta?.engineDownloadDetail, "Downloaded once, for every game.",
+              "the first download keeps its wording")
 t.expectEqual(noBeta?.engineDownloadPrompt, "GameBeyond needs its Windows engine.",
               "an unpinned download is offered without a size")
 let sized = SystemReport.parse(reportJSON.replacingOccurrences(

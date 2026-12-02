@@ -63,7 +63,7 @@ WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
 # data directory under test.
 GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 for part in exit settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch rosetta compact remove-all; do
+  engine-release engine-fetch engine-cleanup rosetta compact remove-all; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -272,7 +272,7 @@ stage_gamebeyond_engine() {
   name=$(manifest_value "$source/MANIFEST.json" name) &&
     [[ -n "$name" && "$name" != */* && "$name" != . && "$name" != .. ]] ||
     die 'GameBeyondEngine manifest has no safe artifact name'
-  mkdir -p "$GAMEBEYOND_ENGINES"
+  lock_engines
   sweep_engine_swaps
   target="$GAMEBEYOND_ENGINES/$name"
   # A rebuilt artifact usually keeps its version name, so refusing outright
@@ -291,6 +291,8 @@ stage_gamebeyond_engine() {
     [[ ! -e "$incoming" ]] || die "temporary engine path already exists: $incoming"
     ENGINE_SWAP="$target|$previous|$incoming"
     on_exit settle_engine_swap
+    # engine-fetch marks it again when this is the release it downloaded
+    unmark_engine_released "$name"
     printf 'Staging %s...\n' "$name"
     cp -c -R "$source" "$incoming" 2>/dev/null || ditto "$source" "$incoming" ||
       die 'could not stage GameBeyondEngine'
@@ -541,8 +543,9 @@ stop_environment() {
 # The app shows these on Home, so a new machine's gaps are visible without a
 # terminal. Structured for the same reason status --json is.
 doctor_json() {
-  local rosetta='false' beta_engine='' beta_name='' size
+  local rosetta='false' beta_engine='' beta_name='' size pinned_staged='false'
   ! rosetta_installed || rosetta='true'
+  ! validate_gamebeyond_engine "$GAMEBEYOND_ENGINES/$ENGINE_RELEASE_NAME" || pinned_staged='true'
   beta_engine=$(gamebeyond_engine_source 2>/dev/null || true)
   if [[ -n "$beta_engine" ]]; then
     beta_engine=$(cd "$beta_engine" && pwd -P)
@@ -558,7 +561,10 @@ doctor_json() {
     --argjson engineDownloadMegabytes "${size:-null}" \
     --arg d3dmetal "$(d3dmetal_latest)" \
     --arg gameBeyondEngine "$beta_name" \
-    '{$macOS, $architecture, $freeDisk, $rosetta, $engineDownloadMegabytes, $d3dmetal, $gameBeyondEngine}'
+    --arg pinnedEngine "$ENGINE_RELEASE_NAME" \
+    --argjson pinnedEngineStaged "$pinned_staged" \
+    '{$macOS, $architecture, $freeDisk, $rosetta, $engineDownloadMegabytes, $d3dmetal, $gameBeyondEngine,
+      $pinnedEngine, $pinnedEngineStaged}'
 }
 
 doctor() {
@@ -736,6 +742,8 @@ create_wrapper() {
   # Before a new one could take its place.
   sweep_leftovers "$ENVIRONMENTS"
   [[ ! -e "$WRAPPER" ]] || die "refusing to overwrite existing wrapper: $WRAPPER"
+  # until the engine is cloned, so engine-fetch removes neither it nor the base
+  lock_engines --wait
   gamebeyond_engine_source >/dev/null 2>&1 ||
     die 'GameBeyondEngine is not staged; run: gamebeyond engine-fetch'
   base=$(base_env_for_profile "$profile")
@@ -755,6 +763,7 @@ create_wrapper() {
   fi
   refresh_env_paths
   install_gamebeyond_engine
+  unlock_engines
   apply_environment_defaults
   DISCARD_ON_EXIT=""
   printf 'Ready.\n'
@@ -1448,7 +1457,8 @@ Commands:
   games               list installed Steam games
   status [--json]     show engine, install, and process state
   engine-fetch        download, check and stage the GameBeyondEngine release
-                      this version is pinned to (lib/engine-release.sh)
+                      this version is pinned to (lib/engine-release.sh), then
+                      remove engines and bases no environment uses
   engine-stage PATH [--replace]
                       stage a GameBeyondEngine artifact for new environments.
                       --replace re-stages one that kept its version name after

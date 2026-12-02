@@ -105,7 +105,9 @@ owner_alive() {
 take_lock() {
   local lock="$1" holder
   shlock -f "$lock" -p $$ 2>/dev/null && return 0
-  holder=$(cat "$lock" 2>/dev/null) || return 1
+  # unreadable, such as a link to nothing: stale; the rename below moves the
+  # link itself, never what it points at
+  holder=$(cat "$lock" 2>/dev/null) || holder=""
   ! owner_alive "$lock" "$holder" || return 1
   /bin/mv "$lock" "$lock.$$" 2>/dev/null || return 1
   if [[ "$(cat "$lock.$$" 2>/dev/null)" != "$holder" ]]; then

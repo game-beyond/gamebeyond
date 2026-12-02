@@ -15,17 +15,18 @@ extension GameBeyondModel {
 }
 
 /// The first-run offer. Nothing installs or plays without the engine, so
-/// until it is here this is the first thing on Home and in Add a Game.
+/// until it is here this is the first thing on Home and in Add a Game. After
+/// an app update that pins another engine it offers that one instead.
 struct EngineDownloadRow: View {
     @ObservedObject var model: GameBeyondModel
 
     private var key: String { GameBeyondModel.engineDownload }
 
     var body: some View {
-        if let system = model.system, system.needsEngine {
+        if let system = model.system, system.offersEngineDownload {
             GroupBox {
                 DetailRow(title: system.engineDownloadPrompt, symbol: "arrow.down.circle",
-                          detail: model.activity(in: key) ?? "Downloaded once, for every game.") {
+                          detail: model.activity(in: key) ?? system.engineDownloadDetail) {
                     if model.isBusy(key) {
                         if let progress = model.progress(in: key) {
                             ProgressView(value: progress)
