@@ -2160,7 +2160,7 @@ fi
 echo
 echo "repository hygiene"
 if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-  git -C "$ROOT" diff --check >"$work/wsp" 2>&1
+  git -C "$ROOT" diff --check -- . >"$work/wsp" 2>&1
   if [ ! -s "$work/wsp" ]; then
     ok "git diff --check: no whitespace errors"
   else
@@ -2185,13 +2185,18 @@ if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   else
     bad "generated content is tracked:"; printf '       %s\n' $tracked_junk
   fi
+  # the trailing slash marks a folder, so this holds while the folder is absent
   for d in .build toolchains .cache sources artifacts; do
-    if git -C "$ROOT" check-ignore -q "$d" 2>/dev/null; then
+    if git -C "$ROOT" check-ignore -q "$d/" 2>/dev/null; then
       ok "$d/ is git-ignored"
     else
       bad "$d/ is not git-ignored"
     fi
   done
+  # engine/ sits inside the app repository; nothing tracked may reach out of it
+  outside=$(git -C "$ROOT" grep -nE '(^|[^./])\.\./(app|bin|lib)/|ROOT\}?/\.\./' -- . ':!scripts/self-test.sh' 2>/dev/null)
+  if [ -z "$outside" ]; then ok "no tracked file refers outside the engine folder"
+  else bad "tracked files refer outside the engine folder:"; printf '       %s\n' "$outside"; fi
   hits=$(gbe_scan_git "$ROOT" "$GBE_CONTAM_GLOBS" || true)
   if [ -z "$hits" ]; then ok "no CrossOver product artefact is tracked"
   else bad "CrossOver artefacts tracked:"; printf '       %s\n' $hits; fi
