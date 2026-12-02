@@ -260,6 +260,10 @@ OLD_APP=$(mktemp -d)
 TMPDIRS+=("$OLD_APP")
 cp -R "$FIXTURE_REPO/bin" "$FIXTURE_REPO/lib" "$OLD_APP/"
 sed -i '' "s/^ENGINE_RELEASE_VERSION=.*/ENGINE_RELEASE_VERSION='0.9.0'/" "$OLD_APP/lib/engine-release.sh"
+# the old app keeps this checkout's Swift half
+mkdir "$OLD_APP/libexec"
+printf '#!/bin/sh\nexec "%s/libexec/gamebeyond" "$@"\n' "$FIXTURE_REPO" > "$OLD_APP/libexec/gamebeyond"
+chmod +x "$OLD_APP/libexec/gamebeyond"
 OLD_NAME=gamebeyond-engine-0.9.0
 RELEASES=$(mktemp -d)
 TMPDIRS+=("$RELEASES")
