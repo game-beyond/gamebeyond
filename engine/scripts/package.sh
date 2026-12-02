@@ -108,10 +108,14 @@ fi
 # our-source/: a git archive of the exact tracked tree this artifact was built
 # from — patches/, scripts/, config/, checksums/, docs/. Not the working tree
 # verbatim, so an uncommitted local edit cannot silently enter a release.
+# Only the engine folder, also when it sits inside a larger repository: run
+# from the top level, since git archive in a subfolder narrows paths once more.
 if REV=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null); then
-  git -C "$ROOT" archive --format=tar --prefix=our-source/ "$REV" | tar -x -C "$BUNDLE"
-  ok "our-source/ — git archive of $REV"
-  if ! git -C "$ROOT" diff --quiet HEAD -- 2>/dev/null || ! git -C "$ROOT" diff --cached --quiet HEAD -- 2>/dev/null; then
+  TOP=$(git -C "$ROOT" rev-parse --show-toplevel)
+  PREFIX=$(git -C "$ROOT" rev-parse --show-prefix)
+  git -C "$TOP" archive --format=tar --prefix=our-source/ "$REV:$PREFIX" | tar -x -C "$BUNDLE"
+  ok "our-source/ — git archive of $REV:$PREFIX"
+  if ! git -C "$ROOT" diff --quiet HEAD -- . 2>/dev/null || ! git -C "$ROOT" diff --cached --quiet HEAD -- . 2>/dev/null; then
     skip "working tree has uncommitted changes not in this bundle — commit before releasing"
   fi
 else
