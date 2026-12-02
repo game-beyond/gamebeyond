@@ -52,6 +52,8 @@ enum EngineSnapshot {
             }
         }
         try ProfileLinks.record(folders, into: update)
+        // made now, while there is space: going back then only renames
+        _ = try EnvironmentFolders.subfolder(UpdateEntry.discard, in: update)
         copies.flush()
         TestHooks.crash(at: "snapshot")
 
