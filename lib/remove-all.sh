@@ -137,7 +137,7 @@ offline_environment_label() {
 # runtime (bin/gamebeyond, lib/) and the app's covers. GAMEBEYOND_DATA may be a
 # folder shared with other files, so nothing else there is touched.
 # .DS_Store is Finder's note of how the folder was last shown.
-DATA_ROOT_NAMES='Environments Engines D3DMetal Covers .DS_Store'
+DATA_ROOT_NAMES='Environments Engines D3DMetal Covers Cache .DS_Store'
 
 # Bases, downloads, mounted discs, the leftover record, locks, kept names and
 # what a move or removal cut short left behind; games go by remove-env.

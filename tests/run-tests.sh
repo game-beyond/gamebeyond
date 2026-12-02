@@ -3030,7 +3030,7 @@ run new-env 'Second Game' >/dev/null
 run_env second-game move-env "$SECOND" >/dev/null
 run new-env 'Far Game' --in "$UNPLUGGED" >/dev/null
 mv "$UNPLUGGED/far-game.app" "$OUTSIDE/far-game.app"
-mkdir -p "$ROOT/D3DMetal/3.0/external" "$ROOT/Covers" "$ROOT/Environments/artifacts"
+mkdir -p "$ROOT/D3DMetal/3.0/external" "$ROOT/Covers" "$ROOT/Cache/winetricks" "$ROOT/Environments/artifacts"
 printf 'apple\n' > "$ROOT/D3DMetal/3.0/external/libd3dshared.dylib"
 printf 'keep\n' > "$OUTSIDE/sibling-file"
 mkdir -p "$OUTSIDE/documents"
@@ -3066,8 +3066,8 @@ check_true "and says so last" \
   "$(tail -1 <<<"$REMOVED" | grep -c '1 game on a disk that is not connected was kept')"
 check_true "keeps its link and name" \
   "$([[ -L "$ROOT/Environments/far-game.app" && -f "$ROOT/Environments/.far-game.name" ]] && echo 1)"
-check "removes the engines, bases, artifacts, D3DMetal and covers" "0" \
-  "$(ls -A "$ROOT" | grep -cxE 'Engines|D3DMetal|Covers')"
+check "removes the engines, bases, artifacts, D3DMetal, covers and downloads" "0" \
+  "$(ls -A "$ROOT" | grep -cxE 'Engines|D3DMetal|Covers|Cache')"
 check_true "but not the fixture's own files, which GameBeyond did not make" \
   "$([[ -d "$ROOT/engine-source" && -L "$ROOT/link-out" ]] &&
      grep -c '^Left as it is, not made by GameBeyond: .*/engine-source$' <<<"$REMOVED")"

@@ -1317,6 +1317,8 @@ run_winetricks() {
     export WINESERVER="$GAMEBEYOND_ENGINE/bin/wineserver"
     # macOS has no cabextract; ours stands in on the archive tool it does have
     command -v cabextract >/dev/null 2>&1 || PATH="$GAMEBEYOND_LIB/tools:$PATH"
+    # its downloads stay with GameBeyond's files, so Remove Everything takes them
+    export W_CACHE="$DATA_ROOT/Cache/winetricks"
     # unattended: no "registered DLL" box per file, no installer wizards
     exec "$WINETRICKS" --unattended "$1"
   ) || status=$?
