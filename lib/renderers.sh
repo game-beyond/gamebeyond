@@ -27,9 +27,33 @@ environment_prefix() {
 }
 
 # Every selected API's fragment, joined with ';' for WINEDLLOVERRIDES, from the
-# receipt itself.
+# receipt itself. A launch without them would run the wrong renderer quietly,
+# so a failure stops it with what to do.
 renderer_dll_overrides() {
-  renderer_tool overrides --prefix "$(environment_prefix)" | sed -n 's/^WINEDLLOVERRIDES=//p'
+  local out status=0 receipt
+  # no receipt, no selection: so too for a prefix wineboot has yet to create
+  receipt="$(environment_prefix)/.gamebeyond-renderer.json"
+  [[ -e "$receipt" || -L "$receipt" ]] || return 0
+  out=$(renderer_tool overrides --prefix "$(environment_prefix)" 2>&1) || status=$?
+  case "$status" in
+    0) printf '%s\n' "$out" | sed -n 's/^WINEDLLOVERRIDES=//p' ;;
+    126|127) die "GameBeyond's runtime is incomplete ($GAMEBEYOND_SWIFT cannot run); reinstall GameBeyond" ;;
+    *) die "this environment's graphics selection cannot be read (${out#engine-renderer: }); choose its Graphics setting again" ;;
+  esac
+}
+
+# A receipt the tool cannot read blocks every change but reset. Choosing a
+# renderer again is the way out the launch error names, so it resets first:
+# backups go back and payloads go, then the choice is applied afresh.
+reset_unreadable_receipt() {
+  renderer_tool status --prefix "$(environment_prefix)" --json >/dev/null 2>&1 ||
+    renderer_tool reset --prefix "$(environment_prefix)" >/dev/null 2>&1 || true
+}
+
+# The tool's WINEDLLOVERRIDES= line on stdout, its warnings on stderr.
+print_renderer_outcome() {
+  printf '%s\n' "$1" | sed -n '/^WINEDLLOVERRIDES=/p'
+  printf '%s\n' "$1" | sed -n 's/^engine-renderer: \(warning: \)/\1/p' >&2
 }
 
 # The one JSON answer the app needs to build a per-API renderer picker: the
@@ -126,9 +150,10 @@ select_renderer() {
     remove_renderer "$api"
     return 0
   fi
+  reset_unreadable_receipt
   out=$(renderer_tool install --api "$api" --renderer "$id" --prefix "$(environment_prefix)" 2>&1) ||
     die "could not select $id for $api: $out"
-  printf '%s\n' "$out" | sed -n '/^WINEDLLOVERRIDES=/p'
+  print_renderer_outcome "$out"
 }
 
 remove_renderer() {
@@ -136,7 +161,8 @@ remove_renderer() {
   require_wrapper
   require_stopped
   known_render_api "$api" || die "renderer api must be one of: $RENDERER_APIS"
+  reset_unreadable_receipt
   out=$(renderer_tool remove --prefix "$(environment_prefix)" --api "$api" 2>&1) ||
     die "could not remove the renderer for $api: $out"
-  printf '%s\n' "$out" | sed -n '/^WINEDLLOVERRIDES=/p'
+  print_renderer_outcome "$out"
 }

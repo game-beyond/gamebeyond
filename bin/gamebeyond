@@ -374,7 +374,7 @@ prepare_gamebeyond_environment() {
   export WINEDEBUG="$(plutil -extract WINEDEBUG raw "$PLIST" 2>/dev/null || printf '%s' -all)"
   # Every selected renderer's own fragment, from the prefix's receipt.
   local renderer_fragment
-  renderer_fragment=$(renderer_dll_overrides 2>/dev/null || true)
+  renderer_fragment=$(renderer_dll_overrides) || exit 1
   export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d${renderer_fragment:+;$renderer_fragment}${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
   d3dmetal_environment
   graphics_environment

@@ -1882,6 +1882,22 @@ run_env shared-game renderer d3d10 dxmt >/dev/null
 run_env shared-game renderer d3d11 dxmt >/dev/null
 run_env shared-game graphics builtin >/dev/null
 check "Graphics Built-in clears them too" "|" "$(kept_fragments)"
+# A renderer one bitness lacks still installs, and says what will fail.
+SHARED_DESCRIPTOR="$SHARED_ENGINE/share/gamebeyond/renderers/renderers.json"
+/usr/bin/jq '(.renderers[] | select(.id == "dxmt") | .apis[] | select(.api == "d3d11" and .bits == 32))
+  |= (.status = "unavailable" | .reason = "no 32-bit build")' "$SHARED_DESCRIPTOR" > "$SHARED_DESCRIPTOR.new" &&
+  mv "$SHARED_DESCRIPTOR.new" "$SHARED_DESCRIPTOR"
+check_true "a renderer missing a bitness warns that such titles will fail" \
+  "$(run_env shared-game renderer d3d11 dxmt | grep -c '^warning: dxmt is not available on 32-bit here (no 32-bit build)')"
+# Launch never runs quietly without the overrides it cannot read.
+printf 'not json\n' > "$SHARED_RECEIPT"
+SHARED_LAUNCH=$(run_env shared-game tool winecfg)
+check_true "a receipt that cannot be read stops the launch and says what to do" \
+  "$(grep -c 'graphics selection cannot be read.*choose its Graphics setting again' <<<"$SHARED_LAUNCH")"
+check_true "and fails rather than starting Wine" "$(run_env shared-game tool winecfg >/dev/null || echo 1)"
+run_env shared-game renderer d3d11 dxmt >/dev/null
+check "choosing again gets out of it" "d3d10core,d3d11,dxgi=n" "$(kept_fragments | cut -d'|' -f2)"
+check "and Wine then starts" "0" "$(run_env shared-game tool winecfg >/dev/null; echo $?)"
 
 printf 'legacy 32-bit Windows XP profile\n'
 new_fixture
@@ -2995,6 +3011,30 @@ removable_root() {
 check_true "refuses the whole disk" "$(removable_root / | grep -c 'refusing')"
 check_true "refuses the home folder" "$(removable_root "$HOME" | grep -c 'refusing')"
 check_true "refuses the folder holding GameBeyond" "$(removable_root "$FIXTURE_REPO" | grep -c 'refusing')"
+
+# The renderer tool against real payloads: every harness case but the 81-pair
+# matrix, which takes another twenty minutes (GAMEBEYOND_TEST_MATRIX=1 adds it).
+printf 'renderer tool harness\n'
+ARTIFACT=${GAMEBEYOND_TEST_ARTIFACT:-$(ls -d "$FIXTURE_REPO"/engine/artifacts/gamebeyond-engine-* 2>/dev/null | tail -n 1)}
+if [[ -n "$ARTIFACT" && -d "$ARTIFACT/share/gamebeyond/renderers" ]]; then
+  HARNESS_CASES=(f1_newline f1_crafted f2_copy f3_readonly f3_disk f3_signal f4_overlap a3_refuse a4_unknown
+    a1_lock a5_leftovers slash lock_edges receipt_shapes schema f5_hash)
+  [[ -z "${GAMEBEYOND_TEST_MATRIX:-}" ]] || HARNESS_CASES+=(matrix)
+  HARNESS_OUTPUT=$("$FIXTURE_REPO/tests/renderer-tool/run.sh" "$ARTIFACT" new "${HARNESS_CASES[@]}" 2>&1)
+  harness_line=$(grep -E '^new: [0-9]+ pass, [0-9]+ fail$' <<<"$HARNESS_OUTPUT")
+  if [[ -n "$harness_line" ]]; then
+    harness_passed=${harness_line#new: }
+    harness_failed=${harness_line#*pass, }
+    passed=$((passed + ${harness_passed%% *}))
+    failed=$((failed + ${harness_failed%% *}))
+    grep '^  FAIL' <<<"$HARNESS_OUTPUT"
+    printf '  %s\n' "$harness_line"
+  else
+    fail "the renderer tool harness did not finish: $(tail -n 1 <<<"$HARNESS_OUTPUT")"
+  fi
+else
+  printf '  skipped: no engine artifact in engine/artifacts (or set GAMEBEYOND_TEST_ARTIFACT)\n'
+fi
 
 for suite in GameBeyondCoreTests GameBeyondKitTests; do
   printf '%s (swift)\n' "$suite"
