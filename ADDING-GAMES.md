@@ -71,8 +71,9 @@ Windows files, every game installed in it and their saves.
 - **A launcher opens as an empty window**: stop it and press Play again. For
   Steam and the Rockstar Games Launcher, **Repair** under **Windows tools** in
   the launcher's settings reapplies the fix.
-- **A game will not start or runs badly**: try another Graphics choice. For a
-  DirectX 12 game, check that Apple's D3DMetal is added.
+- **A game will not start or runs badly**: try another Graphics choice. A
+  DirectX 12 game needs Apple's D3DMetal (see above); without it, set its
+  Graphics to **Built-in**, which runs some of them.
 - **Online games with strict anti-cheat** (Valorant, Call of Duty and
   similar) cannot work. They need real Windows, and no setting changes that.
 - **Anything else**: open an
