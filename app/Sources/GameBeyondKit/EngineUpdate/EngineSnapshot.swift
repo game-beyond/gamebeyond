@@ -18,6 +18,8 @@ struct PrefixPart {
         PrefixPart(name: "userdef.reg", kind: .regular, inDriveC: false),
         PrefixPart(name: RendererReceipt.fileName, kind: .regular, inDriveC: false),
         PrefixPart(name: ".update-timestamp", kind: .regular, inDriveC: false),
+        // winetricks records the extras it put into the Windows folder here
+        PrefixPart(name: "winetricks.log", kind: .regular, inDriveC: false),
         PrefixPart(name: "windows", kind: .directory, inDriveC: true),
     ]
 }
@@ -35,7 +37,11 @@ enum EngineSnapshot {
         try check(folders, sourceParent: sourceParent, sourceName: sourceName, label: label)
         try checkSpace(folders, sourceParent: sourceParent, sourceName: sourceName)
 
-        try folders.support.makeFolder(EnvironmentFolders.update, mode: 0o700)
+        do {
+            try folders.support.makeFolder(EnvironmentFolders.update, mode: 0o700)
+        } catch let error as RuntimeError {
+            throw RuntimeError("\(error.message); nothing was changed", code: 1)
+        }
         folders.support.flush()
         TestHooks.crash(at: "preparing")
         guard let update = try folders.updateFolder() else { throw RuntimeError("the update folder went away", code: 2) }
