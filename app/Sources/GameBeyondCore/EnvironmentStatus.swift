@@ -65,6 +65,8 @@ public struct EnvironmentStatus: Equatable, Sendable, Decodable {
     public let previousEngine: String?
     public let engineUpdateInterrupted: Bool?
     public let engineUpdateProblem: String?
+    /// when the kept update was prepared, in seconds since 1970
+    public let engineUpdatedAt: Int?
 
     public init(json: Data) throws {
         self = try JSONDecoder().decode(EnvironmentStatus.self, from: json)

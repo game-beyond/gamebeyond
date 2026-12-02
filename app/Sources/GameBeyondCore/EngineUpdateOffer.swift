@@ -7,7 +7,7 @@ import Foundation
 public enum EngineUpdateOffer: Equatable, Sendable {
     case none
     case available
-    case updated(previous: String)
+    case updated(previous: String, on: Date?)
     case interrupted
     /// the record cannot be trusted, so nothing acts on it
     case unreadable(String)
@@ -17,7 +17,8 @@ public enum EngineUpdateOffer: Equatable, Sendable {
             let problem = status.engineUpdateProblem ?? ""
             self = problem.isEmpty ? .interrupted : .unreadable(problem)
         } else if let previous = status.previousEngine, !previous.isEmpty {
-            self = .updated(previous: previous)
+            let seconds = status.engineUpdatedAt ?? 0
+            self = .updated(previous: previous, on: seconds > 0 ? Date(timeIntervalSince1970: TimeInterval(seconds)) : nil)
         } else if status.engineUpdateAvailable == true {
             self = .available
         } else {
@@ -53,7 +54,7 @@ public enum EngineUpdateOffer: Equatable, Sendable {
         case .available:
             return "\(game) uses an older Windows engine. Updating may fix problems or make it run better. "
                 + "You can go back if it doesn't." + scope
-        case .updated(let previous):
+        case .updated(let previous, _):
             return "The previous engine (\(previous)) is kept until you choose Keep." + scope
         case .interrupted:
             return "GameBeyond was stopped while it changed \(game)'s engine. Finishing puts it back the way it "
@@ -69,10 +70,16 @@ public enum EngineUpdateOffer: Equatable, Sendable {
          "It takes about a minute. Your games, saves and settings are kept.")
     }
 
-    public static func goBackQuestion(game: String) -> (title: String, text: String) {
-        ("Go back to the previous Windows engine?",
-         "Windows settings and extras added to \(game) since the update are undone, and games installed since "
-            + "may need installing again. Saved games are kept.")
+    /// what Go Back undoes, read from what it puts back: the engine, the
+    /// hives, the renderer record and the Windows folder as they were when the
+    /// update was prepared; the user folders and game folders stay
+    public static func goBackQuestion(game: String, updated: Date?) -> (title: String, text: String) {
+        let since = updated.map { " on " + $0.formatted(date: .long, time: .omitted) } ?? ""
+        return ("Go back to the previous Windows engine?",
+                "This undoes \(game)'s Windows settings and anything installed into Windows since the update\(since), "
+                    + "including sign-ins some launchers keep there. Your games and the files in your user folders "
+                    + "are kept. A few older games save into Windows settings; their saves from after the update "
+                    + "would be lost.")
     }
 
     public static func keepQuestion(game: String) -> (title: String, text: String) {

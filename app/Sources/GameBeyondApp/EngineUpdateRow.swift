@@ -14,8 +14,10 @@ extension GameBeyondModel {
     }
 
     func goBackEngine() {
-        guard confirm(EngineUpdateOffer.goBackQuestion(game: selectedName), button: "Go Back") else { return }
-        run(["engine-rollback"], label: "Going back to the previous Windows engine")
+        var updated: Date?
+        if case .updated(_, let on) = engineUpdate { updated = on }
+        guard confirm(EngineUpdateOffer.goBackQuestion(game: selectedName, updated: updated), button: "Go Back") else { return }
+        run(["engine-rollback", "--yes"], label: "Going back to the previous Windows engine")
     }
 
     func keepEngine() {
