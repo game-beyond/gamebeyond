@@ -28,11 +28,13 @@ public final class FileLock {
                 }
                 return FileLock(descriptor: descriptor)
             }
-            if errno == ELOOP { throw RuntimeError("refusing: \(shown) is not a regular file", code: 2) }
+            let failure = errno
+            if failure == ELOOP { throw RuntimeError("refusing: \(shown) is not a regular file", code: 2) }
+            guard !folder.isGone else { throw RuntimeError("\(folder.path) was deleted or moved while waiting to lock it", code: 2) }
             // openat with O_EXLOCK answers ENOENT, not EWOULDBLOCK, while another
             // process creating the same file holds its lock
-            guard errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR || errno == ENOENT else {
-                throw RuntimeError.system("cannot lock \(shown)")
+            guard failure == EWOULDBLOCK || failure == EAGAIN || failure == EINTR || failure == ENOENT else {
+                throw RuntimeError("cannot lock \(shown): \(String(cString: strerror(failure)))", code: 2)
             }
             try Cancellation.check()
             if attempt < attempts { usleep(100_000) }

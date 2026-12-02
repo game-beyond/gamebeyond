@@ -78,11 +78,28 @@ public struct RendererTool {
         out("WINEDLLOVERRIDES=" + (try descriptor.fragment(api: api, renderer: renderer)))
     }
 
-    /// one change at a time per prefix; signals are held from here on
+    /// one change at a time per prefix; signals are held from here on. Then,
+    /// before any sweep or change, every path the tool could touch is checked:
+    /// each DLL the descriptor names and its backup, in both system folders,
+    /// must be missing or a regular file, and the receipt must not be a folder.
     private func lock(_ layout: PrefixLayout) throws -> FileLock {
         Cancellation.holdSignals()
-        return try FileLock.acquire(Self.lockName, in: layout.rootFolder, timeout: 60,
-                                    busy: "another renderer change has held this prefix for a minute; try again")
+        let lock = try FileLock.acquire(Self.lockName, in: layout.rootFolder, timeout: 60,
+                                        busy: "another renderer change has held this prefix for a minute; try again")
+        for (directory, folder) in layout.systemFolders {
+            for name in descriptor.dllNames() {
+                for file in ["\(name).dll", "\(name).dll" + RendererPlan.backupSuffix] {
+                    let kind = folder.status(file).kind
+                    guard kind == .missing || kind == .regular else {
+                        throw RuntimeError("refusing: \(directory)/\(file) is not a regular file; nothing was changed", code: 1)
+                    }
+                }
+            }
+        }
+        guard layout.rootFolder.status(RendererReceipt.fileName).kind != .directory else {
+            throw RuntimeError(RendererReceipt.folderMessage(layout), code: 1)
+        }
+        return lock
     }
 
     /// the sweeps every change starts with, and the receipt they leave

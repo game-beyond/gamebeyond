@@ -68,15 +68,27 @@ public struct RendererReceipt: Codable, Equatable, Sendable {
         return receipt
     }
 
+    /// the stable words callers look for: the receipt is unreadable and reset gets out
+    public static let unreadableMarker = "is not a receipt this tool reads"
+
     /// the prefix's receipt; a missing one reads as empty
     public static func read(_ layout: PrefixLayout, engine: String) throws -> RendererReceipt {
-        guard layout.rootFolder.status(fileName).exists else { return RendererReceipt() }
+        switch layout.rootFolder.status(fileName).kind {
+        case .missing: return RendererReceipt()
+        case .directory: throw RuntimeError(folderMessage(layout), code: 2)
+        default: break
+        }
         guard let data = layout.rootFolder.read(fileName), let receipt = decode(data) else {
             throw RuntimeError(
-                "\(layout.path(fileName)) is not a receipt this tool reads; run: gamebeyond renderer-tool reset --prefix \(layout.root) --engine \(engine), then choose the graphics setting again",
+                "\(layout.path(fileName)) \(unreadableMarker); run: gamebeyond renderer-tool reset --prefix \(layout.root) --engine \(engine), then choose the graphics setting again",
                 code: 2)
         }
         return receipt
+    }
+
+    /// a folder where the receipt belongs is not this tool's to delete
+    static func folderMessage(_ layout: PrefixLayout) -> String {
+        "\(layout.path(fileName)) is a folder, not a renderer receipt; move it out of the prefix, then choose the graphics setting again"
     }
 
     public func encoded() -> Data {

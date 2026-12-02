@@ -42,6 +42,27 @@ func testSystem(_ t: inout Harness) {
     t.expect(afterKill != nil, "a lock whose holder was killed with SIGKILL is free at once")
     afterKill?.release()
 
+    let vanishing = scratch.root + "/vanishing"
+    try? FileManager.default.createDirectory(atPath: vanishing, withIntermediateDirectories: false)
+    var holder: pid_t = 0
+    var holderArgv = [CommandLine.arguments[0], "hold-lock", vanishing].map { strdup($0) } + [nil]
+    defer { holderArgv.forEach { free($0) } }
+    if posix_spawn(&holder, CommandLine.arguments[0], nil, nil, &holderArgv, environ) == 0, let held = Folder.open(vanishing) {
+        waited = 0
+        while !FileManager.default.fileExists(atPath: vanishing + "/held") && waited < 100 {
+            usleep(50_000)
+            waited += 1
+        }
+        try? FileManager.default.removeItem(atPath: vanishing)
+        let started = Date()
+        let gone = try? FileLock.acquire("lock", in: held, timeout: 5, busy: "busy")
+        t.expect(gone == nil && Date().timeIntervalSince(started) < 1, "a folder deleted while waiting fails at once")
+        kill(holder, SIGKILL)
+        waitpid(holder, &status, 0)
+    } else {
+        t.expect(false, "could not start the second lock holder")
+    }
+
     symlink(scratch.root + "/elsewhere", scratch.root + "/linked")
     t.expect((try? FileLock.acquire("linked", in: folder, timeout: 0.1, busy: "busy")) == nil, "a linked lock is refused")
     t.expect(!FileManager.default.fileExists(atPath: scratch.root + "/elsewhere"), "and nothing is created through it")

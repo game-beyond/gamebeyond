@@ -107,10 +107,12 @@ public final class Folder {
         return UInt64(volume.f_bavail) * UInt64(volume.f_bsize)
     }
 
-    /// whether both handles are the same folder on disk
-    public func isSame(as other: Folder) -> Bool {
-        var mine = stat(), theirs = stat()
-        return fstat(descriptor, &mine) == 0 && fstat(other.descriptor, &theirs) == 0
-            && mine.st_dev == theirs.st_dev && mine.st_ino == theirs.st_ino
+    /// whether the folder held is gone from where it was opened, deleted or
+    /// moved; a deleted folder keeps a link count above zero on APFS, so the
+    /// path is compared instead
+    public var isGone: Bool {
+        var held = stat(), there = stat()
+        guard fstat(descriptor, &held) == 0, lstat(path, &there) == 0 else { return true }
+        return held.st_dev != there.st_dev || held.st_ino != there.st_ino
     }
 }

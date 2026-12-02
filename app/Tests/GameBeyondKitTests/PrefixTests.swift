@@ -65,6 +65,44 @@ func testPrefix(_ t: inout Harness) {
     t.expect(outsideIsEmpty(), "and nothing is written where it points")
 }
 
+/// Nothing is swept or changed while any path the tool could touch is not a
+/// regular file.
+func testPreflight(_ t: inout Harness) {
+    print("preflight before any sweep")
+    let scratch = Scratch()
+    defer { scratch.remove() }
+    let tool = try! RendererTool(engineRoot: scratch.engine(), out: { _ in }, warn: { _ in })
+    for command in ["install", "reset"] {
+        let prefix = scratch.prefix("backup-link-\(command)")
+        _ = refusal { try tool.install(api: "d3d9", renderer: "dxvk", prefix: prefix) }
+        scratch.write(#"{"schema":2,"entries":[]}"#, prefix + "/" + RendererReceipt.fileName)
+        let backup = prefix + "/drive_c/windows/system32/d3d9.dll" + RendererPlan.backupSuffix
+        try? FileManager.default.removeItem(atPath: backup)
+        symlink(scratch.root + "/nowhere", backup)
+        let before = Scratch.snapshot(prefix)
+        let code = refusal {
+            if command == "install" { try tool.install(api: "d3d11", renderer: "dxvk", prefix: prefix) }
+            else { try tool.reset(prefix: prefix) }
+        }
+        t.expectEqual(code, 1, "\(command) with a link at a backup path is refused")
+        t.expectEqual(Scratch.snapshot(prefix), before, "\(command): the unrecorded payload is not deleted")
+    }
+    let linked = scratch.prefix("dll-link-reset")
+    let dll = linked + "/drive_c/windows/syswow64/d3d11.dll"
+    try? FileManager.default.removeItem(atPath: dll)
+    symlink(scratch.root + "/nowhere", dll)
+    t.expectEqual(refusal { try tool.reset(prefix: linked) }, 1, "reset with a link at a DLL path is refused, not skipped")
+
+    let folder = scratch.prefix("receipt-folder")
+    try? FileManager.default.createDirectory(atPath: folder + "/" + RendererReceipt.fileName, withIntermediateDirectories: false)
+    t.expectEqual(refusal { try tool.reset(prefix: folder) }, 1, "a folder at the receipt path is refused by reset")
+    t.expect(FileStatus(folder + "/" + RendererReceipt.fileName).kind == .directory, "and never deleted")
+    var message = ""
+    do { try tool.status(prefix: folder) } catch let error as RuntimeError { message = error.message } catch {}
+    t.expect(message.contains("is a folder") && !message.contains(RendererReceipt.unreadableMarker),
+             "status says it is a folder, not a receipt to reset")
+}
+
 /// the exit code a refusal carries, 0 if there was none
 func refusal(_ body: () throws -> Void) -> Int32 {
     do {
