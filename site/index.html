@@ -423,7 +423,7 @@
             <li><span><b>Ray tracing</b><small>Lifelike light and reflections. Every test ray landed where it should</small></span><span class="status ok">Works</span></li>
             <li><span><b>DLSS, via Apple's MetalFX</b><small>More frames per second. Detail was rebuilt across frames. Turn on “DLSS upscaling” in a game's settings</small></span><span class="status ok">Works</span></li>
             <li><span><b>Frame generation</b><small>Smoother motion. In-between frames come out; how they look is not checked yet</small></span><span class="status try">Accepted</span></li>
-            <li><span><b>HDR</b><small>Brighter highlights on HDR screens. The picture is not checked by a test; seen working in one game</small></span><span class="status try">Accepted</span></li>
+            <li><span><b>HDR</b><small>Brighter highlights on HDR screens. The picture is not checked by a test; seen working in Red Dead Redemption 2</small></span><span class="status try">Accepted</span></li>
           </ul>
           <p class="extras-note">Tested outside any game with small programs anyone can rerun: <a class="text-link" href="https://github.com/game-beyond/gamebeyond/tree/main/tests/graphics-probes" target="_blank" rel="noopener">how we test</a>. Not yet confirmed game by game. Some games offer DLSS only on NVIDIA cards, so a game may still grey it out.</p>
         </div>
@@ -521,7 +521,7 @@
       <details><summary>Do I need to own the games?</summary><p>Yes. GameBeyond contains no games or launchers. It downloads each launcher from its maker, and you sign in with your own account.</p></details>
       <details><summary>Will my game run?</summary><p>Many will, some won't, and online games with strict anti-cheat never will. Trying costs nothing: removing a game deletes everything set up for it.</p></details>
       <details><summary>Does it work on Intel Macs?</summary><p>No. It needs an Apple chip (M1 or newer) and macOS 26 or newer.</p></details>
-      <details><summary>How do I remove it?</summary><p>First connect any disk you moved games to: a game on a disk that isn't connected is kept, and the app names it. Then go to Home, then Settings, and click <b>Remove Everything…</b> to delete every game you added, their saves, the engine and the D3DMetal copy. Last, drag the app to the Trash. If you added Windows extras, also delete the folder <code>~/.cache/winetricks</code>, where Winetricks keeps their downloads.</p></details>
+      <details><summary>How do I remove it?</summary><p>First connect any disk you moved games to: a game on a disk that isn't connected is kept, and the app names it. Then go to Home, then Settings, and click <b>Remove Everything…</b> to delete everything GameBeyond put on your Mac: every game you added, their saves, the engine, Windows extras' downloads and the D3DMetal copy. Last, drag the app to the Trash.</p></details>
       <details><summary>Something is broken. Where do I say so?</summary><p>Open an issue on <a href="https://github.com/game-beyond/gamebeyond/issues" target="_blank" rel="noopener">GitHub</a> with the game's name, your Mac model and what happened. A report that a game works helps just as much.</p></details>
     </div>
   </div>
@@ -532,7 +532,7 @@
     <img class="icon" src="icon.png" alt="" width="72" height="72">
     <div class="head">
       <h2 id="closing-title">Try it with a game you already own</h2>
-      <p>Free, with nothing to sign up for. One button in the app removes your games and its own files, apart from games on a disk that isn't connected.</p>
+      <p>Free, with nothing to sign up for. One button in the app removes everything it put on your Mac, apart from games on a disk that isn't connected, which it names.</p>
     </div>
     <div class="actions">
       <a class="button primary" href="https://github.com/game-beyond/gamebeyond/releases/latest" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>Download for Mac</a>

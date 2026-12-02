@@ -58,7 +58,7 @@ run outside any game ([tests/graphics-probes](tests/graphics-probes)):
 | Ray tracing | Works | No |
 | DLSS (handed to Apple's MetalFX) | Works | No |
 | Frame generation | Accepted; the picture is not checked | No |
-| HDR | Accepted; the picture is not checked (seen working in one game) | No |
+| HDR | Accepted; the picture is not checked (seen working in Red Dead Redemption 2) | No |
 
 Some games offer DLSS only on NVIDIA cards, so a game may still grey it out.
 

@@ -88,12 +88,11 @@ are removed.
 
 1. In GameBeyond, go to Home, then **Settings**, and click **Remove
    Everything…**. That deletes every game you added, the games installed in
-   them and their saves, the engine, downloaded installers, your D3DMetal copy
-   and GameBeyond's settings. Connect any disk you moved games to first; a
+   them and their saves, the engine, downloaded installers and Windows extras,
+   your D3DMetal copy and GameBeyond's settings: everything GameBeyond put on
+   your Mac. Connect any disk you moved games to first; a
    game on a disk that is not connected is kept, and GameBeyond names it.
 2. Move GameBeyond from Applications to the Trash.
-3. If you added Windows extras to a game, also delete `~/.cache/winetricks`,
-   where Winetricks keeps what it downloaded for them.
 
 If GameBeyond will not open, delete the folder
 `~/Library/Application Support/GameBeyond` instead. Games you moved to another
