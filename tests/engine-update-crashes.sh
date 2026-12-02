@@ -26,7 +26,7 @@ for step in ready compacted; do
   update_crashed "$step" engine-update
   check "killed once the update was recorded ($step), it stands" "false|$RELEASE_NAME|gamebeyond-engine-test" \
     "$(update_field engineUpdateInterrupted)|$(update_field engine)|$(update_field previousEngine)"
-  update_run engine-rollback >/dev/null
+  update_run engine-rollback --yes >/dev/null
 done
 check "and goes back as usual" "$BEFORE|0" "$(update_snapshot)|$(point_exists)"
 
@@ -41,7 +41,7 @@ update_run engine-update >/dev/null
 AFTER=$(update_snapshot)
 for step in rolling-back engine-restored restored-system.reg restored-user.reg restored-userdef.reg \
   restored-.gamebeyond-renderer.json restored-.update-timestamp restored-windows update-folder-renamed rolled-back; do
-  update_crashed "$step" engine-rollback
+  update_crashed "$step" engine-rollback --yes
   case "$step" in
     update-folder-renamed|rolled-back) ;;
     *) check "killed going back at $step: cut short" "true|yes" "$(update_field engineUpdateInterrupted)|$(playable)" ;;
@@ -53,7 +53,7 @@ for step in rolling-back engine-restored restored-system.reg restored-user.reg r
   update_run engine-update >/dev/null
   check "after which it updates again ($step)" "$AFTER" "$(update_snapshot)"
 done
-update_run engine-rollback >/dev/null
+update_run engine-rollback --yes >/dev/null
 for step in update-folder-renamed; do
   update_run engine-update >/dev/null
   update_crashed "$step" engine-keep
@@ -82,7 +82,7 @@ if attach_update_volume GBUpdate 320m && attach_update_volume GBTiny 40m; then
     "$(stat -f %d "$UPDATE_SS/gamebeyond-engine/bin/wine")|$(update_field engine)"
   dd if=/dev/zero of="$ROOT/GBUpdate/fill" bs=1m 2>/dev/null
   check "with that disk full" "0" "$(df -k "$ROOT/GBUpdate" | awk 'NR == 2 { print ($4 < 1024) ? 0 : 1 }')"
-  check_true "Go Back still works" "$(update_run engine-rollback | grep -c '^Back on')"
+  check_true "Go Back still works" "$(update_run engine-rollback --yes | grep -c '^Back on')"
   check "and puts it back byte for byte" "$MOVED_BEFORE|0" "$(update_snapshot)|$(point_exists)"
   rm -f "$ROOT/GBUpdate/fill"
   update_run move-env "$ROOT/GBTiny" >/dev/null

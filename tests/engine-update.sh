@@ -40,8 +40,13 @@ check_true "refused for an engine of another kind" "$(update_run engine-update |
 make_engine_source "$PINNED.fresh" "$RELEASE_NAME"
 cp "$PINNED.fresh/MANIFEST.json" "$PINNED/MANIFEST.json"
 rm -rf "$PINNED.fresh"
+chmod 555 "$UPDATE_SS"
+READ_ONLY=$(update_run engine-update)
+chmod 755 "$UPDATE_SS"
+check "where nothing can be written, a plain refusal" "1|0" \
+  "$(grep -c "nothing was changed" <<<"$READ_ONLY")|$(grep -c "cut short\|put back" <<<"$READ_ONLY")"
 check "no refusal changed anything" "$BEFORE|0" "$(update_snapshot)|$(point_exists)"
-check_true "there is nothing to go back to yet" "$(update_run engine-rollback | grep -c 'no earlier Windows engine')"
+check_true "there is nothing to go back to yet" "$(update_run engine-rollback --yes | grep -c 'no earlier Windows engine')"
 
 # an update
 OUTSIDE_BEFORE=$(outside_update)
@@ -65,9 +70,21 @@ check_true "a second update waits for Keep or Go Back" "$(update_run engine-upda
 printf 'runtime\n' > "$UPDATE_SS/prefix/drive_c/windows/system32/added.dll"
 mkdir -p "$UPDATE_SS/prefix/drive_c/Program Files (x86)/Later"
 printf 'game\n' > "$UPDATE_SS/prefix/drive_c/Program Files (x86)/Later/game.exe"
-check_true "Go Back" "$(update_run engine-rollback | grep -c '^Back on the previous Windows engine\.$')"
+# an extra installed since: its DLLs go with the Windows folder, so its record goes too
+printf 'corefonts\n' >> "$UPDATE_SS/prefix/winetricks.log"
+check "the extra shows as installed after the update" "true" \
+  "$(update_run status --json | /usr/bin/jq '.installedComponents | index("corefonts") != null')"
+ASKED=$(update_run engine-rollback)
+check_true "Go Back without --yes says what it undoes, on which day" \
+  "$(grep -c "anything installed into Windows since the update on $(date '+%-d %B %Y'), including sign-ins" <<<"$ASKED")"
+check_true "and what it keeps" "$(grep -c '^Kept: your games and the files in your user folders\.$' <<<"$ASKED")"
+check_true "and changes nothing" "$(grep -c 'nothing was changed; to go back, run: gamebeyond engine-rollback --yes' <<<"$ASKED")"
+check "the game still on the new engine" "$RELEASE_NAME" "$(update_field engine)"
+check_true "Go Back" "$(update_run engine-rollback --yes | grep -c '^Back on the previous Windows engine\.$')"
 check "keeps games installed since, drops what they put in Windows" "game|0" \
   "$(cat "$UPDATE_SS/prefix/drive_c/Program Files (x86)/Later/game.exe")|$(ls "$UPDATE_SS/prefix/drive_c/windows/system32" | grep -c added)"
+check "and the extra no longer shows as installed" "false" \
+  "$(update_run status --json | /usr/bin/jq '.installedComponents | index("corefonts") != null')"
 rm -rf "$UPDATE_SS/prefix/drive_c/Program Files (x86)/Later"
 check "puts back the engine, Windows, hives and receipt byte for byte" "$BEFORE|0" "$(update_snapshot)|$(point_exists)"
 check "the game reports its own engine again" "gamebeyond-engine-test||true" \
@@ -94,7 +111,7 @@ update_run home-access on >/dev/null
 SHARED_BEFORE=$(update_snapshot)
 update_run engine-update >/dev/null
 check "a game sharing Mac folders still shares them" "on" "$(update_field homeAccess)"
-update_run engine-rollback >/dev/null
+update_run engine-rollback --yes >/dev/null
 check "and Go Back leaves it so" "$SHARED_BEFORE" "$(update_snapshot)"
 update_run home-access off >/dev/null
 # off leaves a real folder where on linked one the fixture lacked (Templates)
@@ -105,7 +122,7 @@ ln -s / "$UPDATE_SS/prefix/dosdevices/z:"
 update_run engine-update >/dev/null
 check "a stray Z: does not share the profile folders" "0" "$(find "$UPDATE_SS/prefix/drive_c/users" -type l | grep -c .)"
 check "and stays as it was" "/" "$(readlink "$UPDATE_SS/prefix/dosdevices/z:")"
-update_run engine-rollback >/dev/null
+update_run engine-rollback --yes >/dev/null
 rm -f "$UPDATE_SS/prefix/dosdevices/z:"
 check "which Go Back keeps too" "$BEFORE" "$(update_snapshot)"
 
@@ -117,7 +134,7 @@ FELL_BACK=$(update_run engine-update)
 check "names the choice the new engine lacks" "1" \
   "$(grep -c "^The graphics choice DXVK isn't in the new engine, so Update Game uses the default again\.$" <<<"$FELL_BACK")"
 check "and uses the default for it" "d3d10 dxvk|d3d11 dxvk" "$(update_renderers)"
-update_run engine-rollback >/dev/null
+update_run engine-rollback --yes >/dev/null
 cp "$ROOT/renderers.json" "$PINNED/share/gamebeyond/renderers/renderers.json"
 check "Go Back brings the choice back" "$BEFORE" "$(update_snapshot)"
 
@@ -153,7 +170,7 @@ rmdir "$UPDATE_POINT/ready"
 check_true "a lost record is refused the same way" "$(update_run engine-keep | grep -c 'cannot be trusted')"
 check_true "keeping the way back" "$([[ -d "$UPDATE_POINT/engine" ]] && echo 1)"
 : > "$UPDATE_POINT/ready"
-update_run engine-rollback >/dev/null
+update_run engine-rollback --yes >/dev/null
 check "a readable record again goes back as usual" "$BEFORE|0" "$(update_snapshot)|$(point_exists)"
 
 # offline, a moved game, removal
@@ -161,6 +178,7 @@ mkdir -p "$ROOT/disk"
 update_run move-env "$ROOT/disk" >/dev/null
 mv "$ROOT/disk" "$ROOT/unplugged"
 check_true "refused while its disk is not connected" "$(update_run engine-update | grep -c 'not connected')"
+check "status still answers one JSON document" "true" "$(update_run status --json | /usr/bin/jq -r .offline)"
 mv "$ROOT/unplugged" "$ROOT/disk"
 update_run engine-update >/dev/null
 check_true "a moved game updates where it is" "$([[ -d "$ROOT/disk/update-game.app/Contents/SharedSupport/.engine-update/engine" ]] && echo 1)"
