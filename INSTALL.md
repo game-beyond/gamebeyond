@@ -13,8 +13,11 @@ covers adding and playing games.
   same disk, plus the games themselves. Games can live on an external drive: the
   first game there costs about 1.2 GB and each further one about 15 MB, plus
   the game.
+- Apple's Rosetta and Apple's D3DMetal, both free (steps 2 and 3).
 - Your own game accounts (Steam, Rockstar and so on) or your own game discs.
   GameBeyond contains no games.
+
+Nothing else: no Homebrew, Python or Terminal.
 
 ## 1. Download and open
 
@@ -65,7 +68,8 @@ That is the app installed. Next: [add a game](ADDING-GAMES.md).
 ## Updating
 
 GameBeyond updates itself. It checks once a day, downloads a new version
-quietly and installs it when you quit GameBeyond. To look now, choose **Check
+quietly and installs it when you quit GameBeyond. Every update is signed, and
+GameBeyond installs only one whose signature matches its own key. To look now, choose **Check
 for Updates…** in the GameBeyond menu. If you choose **Install and Relaunch**
 while a game, a launcher or a download is still running, the relaunch waits
 until it has finished; quitting instead asks first, as it would anyway.
@@ -75,6 +79,11 @@ To update by hand, download the new `.dmg` from
 replace GameBeyond in Applications. Either way, your games, saves and settings
 are not inside the app and stay as they are.
 
+If a new version uses a different Windows engine, Home offers it with a
+**Download** button. Games you add after that use the new engine; games you
+already have keep the one they were made with. Engines no game uses any more
+are removed.
+
 ## Removing
 
 1. In GameBeyond, go to Home, then **Settings**, and click **Remove
@@ -83,6 +92,8 @@ are not inside the app and stay as they are.
    and GameBeyond's settings. Connect any disk you moved games to first; a
    game on a disk that is not connected is kept, and GameBeyond names it.
 2. Move GameBeyond from Applications to the Trash.
+3. If you added Windows extras to a game, also delete `~/.cache/winetricks`,
+   where Winetricks keeps what it downloaded for them.
 
 If GameBeyond will not open, delete the folder
 `~/Library/Application Support/GameBeyond` instead. Games you moved to another

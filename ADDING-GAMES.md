@@ -61,6 +61,26 @@ have not added it yet, see
 that use it automatically; for one added earlier, choose **Apple D3DMetal** in
 its Graphics setting.
 
+With D3DMetal, a game's settings also show **DLSS upscaling**. Turn it on for
+a game that offers NVIDIA DLSS: Apple's MetalFX then does the upscaling, and
+frame generation where the game has it (how that looks is not yet checked).
+Some games offer DLSS only on NVIDIA
+cards and may still grey it out.
+
+## Windows extras
+
+If a game asks for Visual C++, older DirectX parts or Microsoft fonts, open
+its settings and click **Add…** next to **Windows extras**. Nothing else needs
+installing; GameBeyond fetches what it needs.
+
+## The Windows engine
+
+Each game keeps the Windows engine it was made with. When a GameBeyond update
+brings a different engine, Home offers to download it, and games added after
+that use it.
+
+<!-- engine-update: add once merged -->
+
 ## Remove a game
 
 Right-click the game or launcher and choose **Remove…**. That deletes its
