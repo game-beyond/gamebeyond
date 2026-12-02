@@ -41,10 +41,14 @@ public struct EngineUpdateState {
     public let phase: EngineUpdatePhase
     /// the kept engine's name, once there is a way back
     public let previousEngine: String?
+    /// when the update was prepared: the update folder's creation time, so
+    /// nothing is read from a file for it
+    public var updatedAt: Int? = nil
 
     /// reads the phase; throws EngineUpdateUnreadable when the record cannot be trusted
     public static func read(_ folders: EnvironmentFolders) throws -> EngineUpdateState {
         guard let update = try folders.updateFolder() else { return EngineUpdateState(phase: .none, previousEngine: nil) }
+        let made = update.birthTime
         var found: [EngineUpdatePhase] = []
         for phase in EngineUpdatePhase.markers {
             switch update.status(phase.rawValue).kind {
@@ -65,7 +69,7 @@ public struct EngineUpdateState {
             throw EngineUpdateUnreadable("\(update.path) records a finished update but keeps no earlier engine")
         }
         let name = kept.kind == .directory ? update.folder(UpdateEntry.previousEngine).flatMap(Self.engineName) : nil
-        return EngineUpdateState(phase: phase, previousEngine: name)
+        return EngineUpdateState(phase: phase, previousEngine: name, updatedAt: made)
     }
 
     /// the name an engine's MANIFEST.json gives, when it is one plain name
@@ -77,13 +81,14 @@ public struct EngineUpdateState {
         return name
     }
 
-    /// `{"phase": …, "previousEngine": …, "problem": …}` for status --json
+    /// `{"phase", "previousEngine", "problem", "updatedAt"}` for status --json
     public static func json(_ folders: EnvironmentFolders) -> Data {
-        var object: [String: String] = ["phase": "none", "previousEngine": "", "problem": ""]
+        var object: [String: Any] = ["phase": "none", "previousEngine": "", "problem": "", "updatedAt": 0]
         do {
             let state = try read(folders)
             object["phase"] = state.phase.rawValue
             object["previousEngine"] = state.previousEngine ?? ""
+            object["updatedAt"] = state.updatedAt ?? 0
         } catch {
             object["phase"] = "unreadable"
             object["problem"] = "\(error)"

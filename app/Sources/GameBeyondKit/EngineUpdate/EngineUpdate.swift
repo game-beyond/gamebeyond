@@ -20,7 +20,7 @@ public struct EngineUpdate {
     /// copies everything the update changes, and the new engine, into the
     /// update folder; refused (code 1) with nothing written when it cannot go ahead
     public func begin(engine source: String, label: String) throws {
-        try locked {
+        try locked(refusing: true) {
             EngineRollback.sweep(folders)
             switch try state().phase {
             case .none: break
@@ -92,11 +92,24 @@ public struct EngineUpdate {
         }
     }
 
-    private func locked<Result>(_ body: () throws -> Result) throws -> Result {
+    /// `refusing`: a failure to take the lock is a refusal with nothing changed.
+    /// The lock file goes with the update folder, while still held.
+    private func locked<Result>(refusing: Bool = false, _ body: () throws -> Result) throws -> Result {
         Cancellation.holdSignals()
-        let lock = try FileLock.acquire(EnvironmentFolders.lock, in: folders.support, timeout: 1,
+        let lock: FileLock
+        do {
+            lock = try FileLock.acquire(EnvironmentFolders.lock, in: folders.support, timeout: 1,
                                         busy: "another engine update holds \(folders.root)")
-        defer { lock.release() }
+        } catch let error as RuntimeError where refusing {
+            throw RuntimeError("\(error.message); nothing was changed", code: 1)
+        }
+        defer {
+            if !folders.support.status(EnvironmentFolders.update).exists,
+               !folders.support.status(EnvironmentFolders.removing).exists {
+                folders.support.remove(EnvironmentFolders.lock)
+            }
+            lock.release()
+        }
         return try body()
     }
 }

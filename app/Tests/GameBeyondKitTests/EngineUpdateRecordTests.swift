@@ -93,4 +93,65 @@ func testEngineUpdateRecords(_ t: inout Harness, fresh: () -> UpdateScratch) {
                   ["The graphics choice dxvk isn't in the new engine, so Game uses the default again."],
                   "a choice the new engine lacks is named")
     t.expectEqual(game.phase(), "ready", "and the update still finishes")
+    testEngineUpdateReview(&t, fresh: fresh)
+}
+
+/// What the second review found: extras recorded beside the Windows folder,
+/// records missing their copies or discard folder, leftovers of the renderer
+/// tool and of the lock.
+func testEngineUpdateReview(_ t: inout Harness, fresh: () -> UpdateScratch) {
+    print("engine update review")
+    func code(_ body: () throws -> Void) -> String {
+        do { try body(); return "ok" } catch let error as RuntimeError { return "\(error.code)" } catch is EngineUpdateUnreadable {
+            return "unreadable"
+        } catch { return "other" }
+    }
+    // winetricks' record goes back with the Windows folder, or goes when there was none
+    for had in [true, false] {
+        let game = fresh()
+        if !had { unlink(game.prefix + "/winetricks.log") }
+        let before = game.snapshot()
+        try? game.runUpdate()
+        game.scratch.write("vcrun2005\ncorefonts\n", game.prefix + "/winetricks.log")
+        t.expectEqual(code { try game.tool().rollback() }, "ok", "go back with winetricks.log \(had ? "there" : "absent") before")
+        t.expectEqual(changes(game.snapshot(), from: before), "", "winetricks.log as before (\(had ? "kept" : "none"))")
+    }
+
+    // a record missing its copies, or with a discard that is a link, changes nothing
+    let damages: [(String, (UpdateScratch) -> Void)] = [
+        ("copies moved away", { rename($0.update + "/prefix", $0.scratch.root + "/away-\(UUID().uuidString)") }),
+        ("discard a link", { rmdir($0.update + "/discard"); symlink("/", $0.update + "/discard") }),
+        ("a part's copy missing", { unlink($0.update + "/prefix/user.reg") }),
+    ]
+    for (label, damage) in damages {
+        for switching in [true, false] {
+            let game = fresh()
+            if switching {
+                try? game.tool().begin(engine: game.newEngine, label: "Game")
+                try? game.tool().switchEngine()
+            } else {
+                try? game.runUpdate()
+            }
+            damage(game)
+            let damaged = game.snapshot()
+            let outcome = code { _ = try game.tool().recover(); try game.tool().rollback() }
+            t.expectEqual(outcome, "unreadable", "\(label) (\(switching ? "switching" : "ready")): refused as untrusted")
+            t.expectEqual(changes(game.snapshot(), from: damaged), "", "\(label) (\(switching ? "switching" : "ready")): nothing changed")
+            t.expectEqual(game.phase(), switching ? "switching" : "ready", "\(label): the record still says where it was")
+        }
+    }
+
+    // the renderer tool's temporary receipt from a removal cut short goes
+    let game = fresh()
+    let before = game.snapshot()
+    try? game.tool().begin(engine: game.newEngine, label: "Game")
+    try? game.tool().switchEngine()
+    game.scratch.write("{}", game.prefix + "/.gbe-stage.4242..gamebeyond-renderer.json")
+    t.expectEqual(code { _ = try game.tool().recover() }, "ok", "recovery after a cut-short renderer removal")
+    t.expectEqual(changes(game.snapshot(), from: before), "", "leaves no temporary receipt behind")
+    t.expect(!FileStatus(game.support + "/" + EnvironmentFolders.lock).exists, "and no update lock once the record is gone")
+    try? game.runUpdate()
+    t.expect(FileStatus(game.support + "/" + EnvironmentFolders.lock).exists, "the lock stays while there is a way back")
+    try? game.tool().keep()
+    t.expect(!FileStatus(game.support + "/" + EnvironmentFolders.lock).exists, "and goes with it")
 }

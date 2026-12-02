@@ -63,6 +63,12 @@ extension Folder {
         if fcntl(descriptor, F_FULLFSYNC) != 0 { sync() }
     }
 
+    /// when the folder was made, in seconds since 1970, from the file system
+    public var birthTime: Int? {
+        var info = stat()
+        return fstat(descriptor, &info) == 0 ? Int(info.st_birthtimespec.tv_sec) : nil
+    }
+
     public var device: dev_t? {
         var info = stat()
         return fstat(descriptor, &info) == 0 ? info.st_dev : nil

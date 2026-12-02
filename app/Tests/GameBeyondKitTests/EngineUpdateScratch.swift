@@ -24,6 +24,7 @@ struct UpdateScratch {
         try? FileManager.default.moveItem(atPath: built, toPath: prefix)
         scratch.write("user\n", prefix + "/user.reg")
         scratch.write("userdef\n", prefix + "/userdef.reg")
+        scratch.write("vcrun2005\n", prefix + "/winetricks.log")
         let profile = prefix + "/drive_c/users/tester"
         try? FileManager.default.createDirectory(atPath: profile + "/Desktop", withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(atPath: prefix + "/dosdevices", withIntermediateDirectories: true)
