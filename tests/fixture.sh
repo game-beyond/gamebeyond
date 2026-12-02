@@ -62,174 +62,6 @@ if [ "${1:-}" = start ]; then
 fi
 SH
 
-  cat > "$source/bin/engine-renderer.sh" <<'SH'
-#!/bin/sh
-# Stand-in for GameBeyondEngine's real engine-renderer.sh: modelled on the
-# same renderers.json descriptor and the same command surface, so tests
-# exercise how the runtime actually talks to it rather than a hand-rolled
-# imitation. Every invocation is recorded so a test can assert what the
-# runtime asked for.
-ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
-DESCRIPTOR="$ROOT/share/gamebeyond/renderers/renderers.json"
-printf '%s\n' "$*" >> "${GAMEBEYOND_TEST_RENDERER_LOG:-/dev/null}"
-
-die() { printf 'engine-renderer: %s\n' "$1" >&2; exit 2; }
-
-CMD=${1:-}
-[ $# -gt 0 ] && shift
-API=""; RENDERER=""; PREFIX=""; JSON=0
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --api) shift; API=${1:-} ;;
-    --renderer) shift; RENDERER=${1:-} ;;
-    --prefix) shift; PREFIX=${1:-} ;;
-    --json) JSON=1 ;;
-  esac
-  shift
-done
-
-case "$CMD" in
-  capabilities) cat "$DESCRIPTOR" ;;
-  list) [ "$JSON" = 1 ] && cat "$DESCRIPTOR" || printf 'engine: test\n' ;;
-  env)
-    [ -n "$API" ] || die 'env needs --api'
-    DESCRIPTOR="$DESCRIPTOR" API="$API" RENDERER="$RENDERER" python3 - <<'PY'
-import json, os
-d = json.load(open(os.environ["DESCRIPTOR"]))
-api, renderer = os.environ["API"], os.environ["RENDERER"]
-if not renderer:
-    renderer = d["default_renderer"].get(api, "")
-out = []
-for r in d["renderers"]:
-    if r["id"] != renderer:
-        continue
-    for c in r["apis"]:
-        if c["api"] != api:
-            continue
-        frag = c.get("dll_overrides", "")
-        if frag and frag not in out:
-            out.append(frag)
-print("WINEDLLOVERRIDES=%s" % ";".join(out))
-PY
-    ;;
-  install)
-    [ -n "$API" ] || die 'install needs --api'
-    [ -n "$RENDERER" ] || die 'install needs --renderer'
-    [ -n "$PREFIX" ] || die '--prefix is required'
-    [ -d "$PREFIX/drive_c/windows" ] || die "not a Wine prefix: $PREFIX"
-    DESCRIPTOR="$DESCRIPTOR" API="$API" RENDERER="$RENDERER" PREFIX="$PREFIX" python3 - <<'PY'
-import json, os, sys
-d = json.load(open(os.environ["DESCRIPTOR"]))
-api, renderer, prefix = os.environ["API"], os.environ["RENDERER"], os.environ["PREFIX"]
-try:
-    win32_only = "#arch=win32" in open(os.path.join(prefix, "system.reg")).read().splitlines()
-except OSError:
-    win32_only = False
-bitnesses = [32] if win32_only else [32, 64]
-r = next((r for r in d["renderers"] if r["id"] == renderer), None)
-if r is None:
-    print("engine-renderer: unknown renderer: %s" % renderer, file=sys.stderr)
-    sys.exit(2)
-cells = [c for c in r["apis"] if c["api"] == api and c["bits"] in bitnesses]
-supported = [c for c in cells if c.get("status") == "supported"]
-if not supported:
-    print("engine-renderer: %s cannot serve %s in this prefix:" % (renderer, api), file=sys.stderr)
-    for c in cells:
-        print("  %s-bit: %s" % (c["bits"], c.get("reason", "unavailable")), file=sys.stderr)
-    sys.exit(1)
-receipt_path = os.path.join(prefix, ".gamebeyond-renderer.json")
-try:
-    receipt = json.load(open(receipt_path))
-except Exception:
-    receipt = {"schema": 1, "entries": []}
-def supported_cells(renderer_object, wanted):
-    return [c for c in renderer_object["apis"]
-            if c["api"] == wanted and c["bits"] in bitnesses and c.get("status") == "supported"]
-def fragment(cells):
-    frags = []
-    for c in cells:
-        frag = c.get("dll_overrides", "")
-        if frag and frag not in frags:
-            frags.append(frag)
-    return ";".join(frags)
-# Direct3D 10 and 11 share DLLs, as in the real engine: a payload selected
-# for one of them moves to whatever is selected for the other, or nothing
-# changes. GAMEBEYOND_TEST_RENDERER_SINGLE_LINE prints as engines before that.
-kinds = {x["id"]: x["kind"] for x in d["renderers"]}
-moved = []
-for other in {"d3d10": ["d3d11"], "d3d11": ["d3d10"]}.get(api, []):
-    current = next((e for e in receipt.get("entries", []) if e["api"] == other), None)
-    if current is None or current["renderer"] == renderer or kinds.get(current["renderer"]) != "payload":
-        continue
-    cells_other = supported_cells(r, other)
-    if not cells_other:
-        print("engine-renderer: %s shares DLLs with %s, which is selected as %s here, and %s cannot serve %s; nothing was changed"
-              % (api, other, current["renderer"], renderer, other), file=sys.stderr)
-        sys.exit(1)
-    moved.append((other, cells_other))
-changed = [api] + [other for other, _ in moved]
-receipt["entries"] = [e for e in receipt.get("entries", []) if e["api"] not in changed]
-for name, cells in [(api, supported)] + moved:
-    receipt["entries"].append({
-        "renderer": renderer, "api": name,
-        "bits": sorted(c["bits"] for c in cells),
-        "kind": r["kind"], "files": [],
-    })
-with open(receipt_path, "w") as f:
-    json.dump(receipt, f)
-print("WINEDLLOVERRIDES=%s" % fragment(supported))
-if not os.environ.get("GAMEBEYOND_TEST_RENDERER_SINGLE_LINE"):
-    for other, cells in moved:
-        print("WINEDLLOVERRIDES_%s=%s" % (other, fragment(cells)))
-PY
-    ;;
-  remove)
-    [ -n "$PREFIX" ] || die '--prefix is required'
-    RECEIPT="$PREFIX/.gamebeyond-renderer.json" API="$API" python3 - <<'PY'
-import json, os
-path, api = os.environ["RECEIPT"], os.environ["API"]
-try:
-    doc = json.load(open(path))
-except Exception:
-    doc = {"schema": 1, "entries": []}
-# its partner in the shared Direct3D 10/11 unit goes back to builtin with it
-unit = {"d3d10": ["d3d10", "d3d11"], "d3d11": ["d3d10", "d3d11"]}.get(api, [api])
-dropped = [e["api"] for e in doc.get("entries", []) if not api or e["api"] in unit]
-doc["entries"] = [e for e in doc.get("entries", []) if e["api"] not in dropped]
-with open(path, "w") as f:
-    json.dump(doc, f)
-print("WINEDLLOVERRIDES=")
-if not os.environ.get("GAMEBEYOND_TEST_RENDERER_SINGLE_LINE"):
-    for other in dropped:
-        if other != api:
-            print("WINEDLLOVERRIDES_%s=" % other)
-PY
-    ;;
-  status)
-    [ -n "$PREFIX" ] || die '--prefix is required'
-    if [ "$JSON" = 1 ]; then
-      DESCRIPTOR="$DESCRIPTOR" RECEIPT="$PREFIX/.gamebeyond-renderer.json" python3 - <<'PY'
-import json, os
-d = json.load(open(os.environ["DESCRIPTOR"]))
-try:
-    doc = json.load(open(os.environ["RECEIPT"]))
-except Exception:
-    doc = {"entries": []}
-out = {"engine": d["engine"], "selected": dict(d["default_renderer"]),
-       "verified": {a: True for a in d["default_renderer"]}}
-for e in doc.get("entries", []):
-    out["selected"][e["api"]] = e["renderer"]
-    out["verified"][e["api"]] = True
-print(json.dumps(out))
-PY
-    else
-      printf 'status: test\n'
-    fi
-    ;;
-  *) die "unknown command: $CMD" ;;
-esac
-SH
-
   cat > "$source/bin/wineserver" <<'SH'
 #!/bin/sh
 printf '%s|wineserver %s\n' "$WINEPREFIX" "$*" >> "${GAMEBEYOND_TEST_LOG:-/dev/null}"
@@ -258,7 +90,7 @@ export GST_PLUGIN_SYSTEM_PATH="$_test_root/lib/gstreamer-1.0"
 unset _test_root
 SH
 
-  chmod +x "$source/bin/wine" "$source/bin/wineserver" "$source/bin/engine-renderer.sh"
+  chmod +x "$source/bin/wine" "$source/bin/wineserver"
   printf '{"schema":1,"name":"%s","wine_version":"11.0","target":{"wine_arch_dirs":["i386-windows","x86_64-windows","x86_64-unix"]}}\n' \
     "$name" > "$source/MANIFEST.json"
   printf 'wine-inf' > "$source/share/wine/wine.inf"
@@ -278,7 +110,6 @@ make_renderer_descriptor() {
   "schema": 1,
   "engine": "gamebeyond-engine-test",
   "default_renderer": {"d3d9": "wined3d", "d3d10": "wined3d", "d3d11": "wined3d", "d3d12": "vkd3d"},
-  "install": {"tool": "bin/engine-renderer.sh"},
   "env_contract": {"do_not_override": ["CX_ACTIVE_GRAPHICS_BACKEND"]},
   "renderers": [
     {
@@ -302,7 +133,7 @@ make_renderer_descriptor() {
       ]
     },
     {
-      "id": "dxvk", "name": "DXVK", "kind": "payload",
+      "id": "dxvk", "name": "DXVK", "kind": "payload", "payload": "share/gamebeyond/renderers/dxvk",
       "apis": [
         {"api": "d3d9", "bits": 32, "status": "supported",
          "dlls": ["d3d9"], "dll_overrides": "d3d9=n"},
@@ -328,6 +159,23 @@ make_renderer_descriptor() {
   ]
 }
 JSON
+  make_renderer_payload "$source" dxvk d3d9 d3d10 d3d10core d3d11 dxgi
+}
+
+# Tiny stand-in DLLs, distinct per renderer, architecture and name, with the
+# SHA256SUMS the renderer tool checks every copy against.
+#
+# make_renderer_payload ENGINE RENDERER DLL...
+make_renderer_payload() {
+  local payload="$1/share/gamebeyond/renderers/$2" architecture dll
+  shift 2
+  for architecture in i386-windows x86_64-windows; do
+    mkdir -p "$payload/$architecture"
+    for dll in "$@"; do
+      printf '%s %s %s\n' "${payload##*/}" "$architecture" "$dll" > "$payload/$architecture/$dll.dll"
+    done
+  done
+  (cd "$payload" && shasum -a 256 */*.dll > SHA256SUMS)
 }
 
 # Adds to an engine's descriptor DXMT, a payload for Direct3D 10 and 11 that
@@ -336,22 +184,19 @@ JSON
 #
 # add_shared_renderers ENGINE
 add_shared_renderers() {
-  python3 - "$1/share/gamebeyond/renderers/renderers.json" <<'PY'
-import json, sys
-path = sys.argv[1]
-descriptor = json.load(open(path))
-def cell(api, bits, overrides):
-    return {"api": api, "bits": bits, "status": "supported",
-            "dlls": ["d3d10core", "d3d11", "dxgi"], "dll_overrides": overrides}
-descriptor["renderers"] += [
-    {"id": "dxmt", "name": "DXMT", "kind": "payload",
-     "apis": [cell(api, bits, "d3d10core,d3d11,dxgi=n") for api in ("d3d10", "d3d11") for bits in (32, 64)]},
-    {"id": "eleven", "name": "Eleven", "kind": "payload",
-     "apis": [cell("d3d11", bits, "d3d11=n") for bits in (32, 64)]
-             + [{"api": "d3d10", "bits": bits, "status": "unavailable", "reason": "no Direct3D 10"} for bits in (32, 64)]},
-]
-json.dump(descriptor, open(path, "w"))
-PY
+  local descriptor="$1/share/gamebeyond/renderers/renderers.json"
+  /usr/bin/jq '
+    def cell($api; $bits; $overrides):
+      {api: $api, bits: $bits, status: "supported", dlls: ["d3d10core", "d3d11", "dxgi"], dll_overrides: $overrides};
+    .renderers += [
+      {id: "dxmt", name: "DXMT", kind: "payload", payload: "share/gamebeyond/renderers/dxmt",
+       apis: [("d3d10", "d3d11") as $api | (32, 64) as $bits | cell($api; $bits; "d3d10core,d3d11,dxgi=n")]},
+      {id: "eleven", name: "Eleven", kind: "payload", payload: "share/gamebeyond/renderers/eleven",
+       apis: ([(32, 64) as $bits | cell("d3d11"; $bits; "d3d11=n")]
+              + [(32, 64) as $bits | {api: "d3d10", bits: $bits, status: "unavailable", reason: "no Direct3D 10"}])}]
+  ' "$descriptor" > "$descriptor.new" && mv "$descriptor.new" "$descriptor"
+  make_renderer_payload "$1" dxmt d3d10core d3d11 dxgi
+  make_renderer_payload "$1" eleven d3d10core d3d11 dxgi
 }
 
 # A data root with an engine staged and a Steam environment created by the

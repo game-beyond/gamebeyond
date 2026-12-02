@@ -62,6 +62,9 @@ WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
 # live beside the script rather than under GAMEBEYOND_ROOT, which points at the
 # data directory under test.
 GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
+# The ported operations, in Swift: in a checkout a shim running app/.build's
+# build, in the app bundle the binary itself.
+GAMEBEYOND_SWIFT="${GAMEBEYOND_SWIFT:-$GAMEBEYOND_LIB/../libexec/gamebeyond}"
 for part in exit settings steam renderers d3dmetal graphics performance location \
   engine-release engine-fetch rosetta compact remove-all; do
   source "$GAMEBEYOND_LIB/$part.sh"
@@ -369,9 +372,7 @@ prepare_gamebeyond_environment() {
   export WINEMSYNC="$(plutil -extract WINEMSYNC raw "$PLIST" 2>/dev/null || printf 0)"
   export WINEESYNC="$(plutil -extract WINEESYNC raw "$PLIST" 2>/dev/null || printf 0)"
   export WINEDEBUG="$(plutil -extract WINEDEBUG raw "$PLIST" 2>/dev/null || printf '%s' -all)"
-  # Every active renderer's own fragment, read from the property list rather
-  # than re-run through engine-renderer.sh on every launch. See
-  # lib/renderers.sh's set_renderer_override for why it lives there.
+  # Every selected renderer's own fragment, from the prefix's receipt.
   local renderer_fragment
   renderer_fragment=$(renderer_dll_overrides 2>/dev/null || true)
   export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d${renderer_fragment:+;$renderer_fragment}${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
