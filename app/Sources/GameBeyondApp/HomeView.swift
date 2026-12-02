@@ -85,14 +85,8 @@ struct HomeView: View {
 
     @ViewBuilder private var empty: some View {
         if let unplugged = UnpluggedDisks.notConnected(unpluggedDisks) {
-            ContentUnavailableView {
-                Label(unplugged, systemImage: "externaldrive.badge.xmark")
-            } description: {
-                Text(UnpluggedDisks.connectToSee(unpluggedDisks))
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 30)
-            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+            DiskNotConnectedCard(title: unplugged,
+                                 detail: UnpluggedDisks.connectToSee(unpluggedDisks)) { }
         } else {
             emptyLibrary
         }

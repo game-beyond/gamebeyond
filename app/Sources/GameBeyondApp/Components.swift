@@ -412,3 +412,24 @@ extension Notice where Actions == EmptyView {
         self.init(title: title, detail: detail) {}
     }
 }
+
+/// A disk holding games is unplugged: the same card on Home and on a game's
+/// own page, with whatever can still be done.
+struct DiskNotConnectedCard<Actions: View>: View {
+    let title: String
+    let detail: String
+    @ViewBuilder let actions: Actions
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "externaldrive.badge.xmark")
+        } description: {
+            Text(detail)
+        } actions: {
+            actions
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 30)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+    }
+}

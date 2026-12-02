@@ -131,6 +131,24 @@ struct ControlCenterView: View {
                        detail: "Expected \(GameBeyondPaths.manager). Reinstall the app.")
             }
 
+            // Its disk is unplugged: nothing here can be read or changed, so
+            // say that once, the way Home does, with the one thing left to do.
+            if let client = model.selectedClient, client.state == .offline {
+                let disk = model.diskName(of: client) ?? "Its disk"
+                DiskNotConnectedCard(title: "\(disk) is not connected",
+                                     detail: "Connect it to play \(client.name).") {
+                    Button("Forget \(client.name)…", role: .destructive) { model.remove(client) }
+                }
+            } else {
+                connectedContent
+            }
+        }
+        .padding(30)
+        .frame(maxWidth: 760, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var connectedContent: some View {
             gameCard
 
             if let notice = model.graphicsNotice, notice.environment == model.selected {
@@ -156,10 +174,6 @@ struct ControlCenterView: View {
                 }
             }
             .skeleton(model.loadingDetails)
-        }
-        .padding(30)
-        .frame(maxWidth: 760, alignment: .leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// A launcher lists the games inside it; a game of your own has none, so
@@ -263,9 +277,6 @@ struct ControlCenterView: View {
                     if let client = model.selectedClient { model.remove(client) }
                 }
             }
-        } else if model.selectedClient?.state == .offline {
-            bigButton("Disk Not Connected", symbol: "externaldrive.badge.xmark") {}
-                .disabled(true)
         } else if model.canRetry {
             bigButton("Try Again", symbol: "arrow.clockwise") { model.retry() }
                 .disabled(model.installsBlocked)
@@ -393,9 +404,6 @@ private extension GameBeyondModel {
     /// Under the title, only what the button beside it does not already say.
     var stateDescription: String? {
         if !runtimeAvailable || isInstallingSelected { return nil }
-        if selectedClient?.state == .offline {
-            return "Connect \(selectedFiles?.diskName ?? "its disk") to play."
-        }
         if !wrapperExists {
             return environmentClients.isEmpty
                 ? "Setting up takes a few minutes and about 600 MB." : nil
