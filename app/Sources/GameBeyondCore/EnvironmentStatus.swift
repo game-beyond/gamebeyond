@@ -59,6 +59,12 @@ public struct EnvironmentStatus: Equatable, Sendable, Decodable {
     /// Unix time of the last Play, as a string; empty when never.
     public let lastPlayed: String?
     public let steamRunning: Bool
+    /// The engine update this environment can have, a way back from one, or
+    /// one cut short; all optional, so a runtime without them still decodes.
+    public let engineUpdateAvailable: Bool?
+    public let previousEngine: String?
+    public let engineUpdateInterrupted: Bool?
+    public let engineUpdateProblem: String?
 
     public init(json: Data) throws {
         self = try JSONDecoder().decode(EnvironmentStatus.self, from: json)

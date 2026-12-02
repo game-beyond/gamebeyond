@@ -27,6 +27,8 @@ final class GameBeyondModel: ObservableObject {
     /// False for an environment an older version created. It can be shown,
     /// stopped and removed; nothing else applies to it.
     @Published var supported = true
+    /// Update, Go Back and Keep, or finishing an update cut short
+    @Published var engineUpdate = EngineUpdateOffer.none
     @Published var msync = true
     @Published var homeAccess = false
     @Published var retina = false

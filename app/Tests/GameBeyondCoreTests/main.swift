@@ -826,5 +826,6 @@ testDisks(&t)
 testArt(&t)
 testQuit(&t)
 testRealDoctor(&t)
+testEngineUpdateOffer(&t)
 
 t.report()

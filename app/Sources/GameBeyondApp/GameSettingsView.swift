@@ -95,6 +95,7 @@ struct GameSettingsView: View {
                     Button("Add…") { model.showComponents() }
                         .disabled(model.busy || model.running)
                 }
+                EngineUpdateRow(model: model)
             }
             .padding(Layout.groupPadding)
         } label: {
