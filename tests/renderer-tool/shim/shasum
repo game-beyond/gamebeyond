@@ -1,0 +1,3 @@
+#!/bin/bash
+[ -n "${GBE_BROKEN_SHASUM:-}" ] && exit 1
+exec /usr/bin/shasum "$@"
