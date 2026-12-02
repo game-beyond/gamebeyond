@@ -168,13 +168,35 @@ place_game_renderer() {
   local folder="$1" choice="$2" receipt="$1/.gamebeyond-graphics.json" path
   if [[ -e "$receipt" ]]; then
     while IFS= read -r -d '' path; do
-      [[ ! -f "$path" ]] || /bin/rm -f "$path"
-    done < <(/usr/bin/jq --raw-output0 '.[]' "$receipt" 2>/dev/null)
+      path=$(placed_file "$folder" "$path") || continue
+      /bin/rm -f "$folder/$path"
+    done < <(/usr/bin/jq --raw-output0 '.[] | strings' "$receipt" 2>/dev/null)
     /bin/rm -f "$receipt"
   fi
   [[ "$choice" == dxvk || "$choice" == dxmt ]] || return 0
   copy_game_renderer "$folder" "$choice" "$receipt" ||
     die "could not place $choice beside this game: it has no program we can serve, or it ships these DLLs itself"
+}
+
+# Prints PATH, a receipt entry, relative to FOLDER when it names a regular
+# file inside it: the receipt sits where a Windows program can write, so it
+# is not trusted to name anything else. One already gone is skipped quietly,
+# anything else with a warning. Receipts before this version held absolute
+# paths inside FOLDER; those are taken as relative to it.
+placed_file() {
+  local folder="$1" path="$2" real_folder="" parent=""
+  path=${path#"$folder/"}
+  if [[ -n "$path" && "$path" != /* && "/$path/" != */../* ]]; then
+    [[ -e "$folder/$path" || -L "$folder/$path" ]] || return 1
+    real_folder=$(cd -P "$folder" 2>/dev/null && pwd) || return 1
+    parent=$(cd -P "$(dirname "$folder/$path")" 2>/dev/null && pwd) || parent=""
+  fi
+  if [[ -z "$path" || "$path" == /* || "/$path/" == */../* || -L "$folder/$path" ||
+        ! -f "$folder/$path" || "$parent/" != "$real_folder/"* ]]; then
+    printf 'warning: left %s alone: the graphics receipt may only name files it placed in the game folder\n' "$path" >&2
+    return 1
+  fi
+  printf '%s\n' "$path"
 }
 
 copy_game_renderer() {
@@ -197,7 +219,7 @@ copy_game_renderer() {
   [[ ${#copies[@]} -gt 0 ]] || return 1
   # Recorded before any is copied, so whatever a failed or killed copy placed
   # is taken away like the rest, not mistaken for the game's own next time.
-  /usr/bin/jq -nc '$ARGS.positional' --args "${targets[@]}" > "$receipt" || return 1
+  /usr/bin/jq -nc '$ARGS.positional' --args "${targets[@]#"$folder/"}" > "$receipt" || return 1
   for ((index = 0; index < ${#copies[@]}; index++)); do
     if ! /bin/cp "${copies[index]}" "${targets[index]}"; then
       /bin/rm -f "${targets[@]}" "$receipt"
