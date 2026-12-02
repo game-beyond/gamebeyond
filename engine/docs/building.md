@@ -20,6 +20,9 @@ its corresponding-source bundle.
 
 ## Build
 
+Every command here runs from the engine folder (`engine/` in the GameBeyond
+repository).
+
 ```sh
 # 1. the CrossOver 26.3.0 source drop (SHA-256 pinned in checksums/manifest.json)
 mkdir -p .cache && curl -fL -o .cache/crossover-sources-26.3.0.tar.gz \
@@ -55,7 +58,7 @@ applied nor applicable.
 
 ## Rebuild from a release's source bundle
 
-The `-corresponding-source.tar.xz` asset holds `our-source/` (this repository
+The `-corresponding-source.tar.xz` asset holds `our-source/` (the `engine/` folder
 at the commit that built the release) and `upstream/` (every pinned source
 tarball the shipped components came from).
 

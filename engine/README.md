@@ -8,8 +8,8 @@ drop, plus the patches in `patches/`, plus DXVK, vkd3d, DXMT and MoltenVK for
 Direct3D 9-12 over Vulkan and Metal. The Unix side is x86_64 and runs under
 Rosetta 2.
 
-Players do not need this repository: GameBeyond downloads the engine release
-it is pinned to and checks its SHA-256. This repository exists so that every
+Players do not need this folder: GameBeyond downloads the engine release
+it is pinned to and checks its SHA-256. This folder exists so that every
 binary the app runs can be rebuilt and audited from pinned, hash-checked
 sources.
 
@@ -23,14 +23,14 @@ D3DMetal copy the user supplies; see
 
 ## Releases
 
-Each release is the git tag `v<VERSION>` (currently `1.0.0-beta.1`) on the
-[releases page](https://github.com/game-beyond/gamebeyond-engine/releases),
+Each release is the git tag `engine-v<VERSION>` (currently `1.0.0-beta.1`) on
+GameBeyond's [releases page](https://github.com/game-beyond/gamebeyond/releases),
 with four assets:
 
 | asset | contents |
 | --- | --- |
 | `gamebeyond-engine-<VERSION>.tar.xz` | the engine; unpacks to `gamebeyond-engine-<VERSION>/` |
-| `gamebeyond-engine-<VERSION>-corresponding-source.tar.xz` | every pinned upstream source tarball, this repository at the commit that built it, `SOURCES.md` and `THIRD-PARTY-LICENSES` |
+| `gamebeyond-engine-<VERSION>-corresponding-source.tar.xz` | every pinned upstream source tarball, this folder at the commit that built it, `SOURCES.md` and `THIRD-PARTY-LICENSES` |
 | `*.sha256` for each | `shasum -a 256 -c` format |
 
 To check a release: verify the `.sha256`, then read the engine's
@@ -119,7 +119,7 @@ The engine is Wine (LGPL-2.1-or-later) plus libraries under their own terms
 component's licence text is in the engine's `licenses/` directory and, in the
 source bundle, in `THIRD-PARTY-LICENSES`.
 
-This repository's own files (scripts, tests, documentation and the Wine
+This folder's own files (scripts, tests, documentation and the Wine
 patches) are Copyright (c) 2026 Vaidas Bagdonas and licensed
 LGPL-2.1-or-later; see `LICENSE`. A patch to another project
 (DXVK, DXMT, GLib) is under that project's licence.
