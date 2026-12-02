@@ -35,19 +35,32 @@ renderer_dll_overrides() {
   receipt="$(environment_prefix)/.gamebeyond-renderer.json"
   [[ -e "$receipt" || -L "$receipt" ]] || return 0
   out=$(renderer_tool overrides --prefix "$(environment_prefix)" 2>&1) || status=$?
-  case "$status" in
-    0) printf '%s\n' "$out" | sed -n 's/^WINEDLLOVERRIDES=//p' ;;
-    126|127) die "GameBeyond's runtime is incomplete ($GAMEBEYOND_SWIFT cannot run); reinstall GameBeyond" ;;
-    *) die "this environment's graphics selection cannot be read (${out#engine-renderer: }); choose its Graphics setting again" ;;
-  esac
+  if [[ "$status" == 0 ]]; then
+    printf '%s\n' "$out" | sed -n 's/^WINEDLLOVERRIDES=//p'
+  elif [[ "$status" == 126 || "$status" == 127 ]]; then
+    die "GameBeyond's runtime is incomplete ($GAMEBEYOND_SWIFT cannot run); reinstall GameBeyond"
+  elif receipt_unreadable "$out"; then
+    die "this environment's graphics selection cannot be read; choose its Graphics setting again"
+  else
+    die "GameBeyond's renderer tool failed (exit $status: $(printf '%s' "${out:-no output}" | tail -n 1)); reinstall GameBeyond if this persists"
+  fi
+}
+
+# Only the tool's own words that the receipt is unreadable, which reset fixes;
+# never a crash or a missing tool, which reset would not fix but would undo
+# every API's selection.
+receipt_unreadable() {
+  grep -q 'is not a receipt this tool reads' <<<"$1"
 }
 
 # A receipt the tool cannot read blocks every change but reset. Choosing a
 # renderer again is the way out the launch error names, so it resets first:
 # backups go back and payloads go, then the choice is applied afresh.
 reset_unreadable_receipt() {
-  renderer_tool status --prefix "$(environment_prefix)" --json >/dev/null 2>&1 ||
-    renderer_tool reset --prefix "$(environment_prefix)" >/dev/null 2>&1 || true
+  local out
+  out=$(renderer_tool status --prefix "$(environment_prefix)" --json 2>&1 >/dev/null) && return 0
+  receipt_unreadable "$out" || return 0
+  renderer_tool reset --prefix "$(environment_prefix)" >/dev/null 2>&1 || true
 }
 
 # The tool's WINEDLLOVERRIDES= line on stdout, its warnings on stderr.

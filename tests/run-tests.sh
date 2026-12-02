@@ -1898,6 +1898,16 @@ check_true "and fails rather than starting Wine" "$(run_env shared-game tool win
 run_env shared-game renderer d3d11 dxmt >/dev/null
 check "choosing again gets out of it" "d3d10core,d3d11,dxgi=n" "$(kept_fragments | cut -d'|' -f2)"
 check "and Wine then starts" "0" "$(run_env shared-game tool winecfg >/dev/null; echo $?)"
+# A tool that fails for any other reason is reported as such, and choosing a
+# renderer never resets the other APIs' selections because of it.
+check_true "a failing renderer tool is reported as itself" \
+  "$(GAMEBEYOND_SWIFT=/usr/bin/false run_env shared-game tool winecfg | grep -c 'renderer tool failed (exit 1')"
+printf '#!/bin/sh\n[ "$2" = status ] && { echo "engine-renderer: crashed" >&2; exit 2; }\nexec "%s/libexec/gamebeyond" "$@"\n' \
+  "$FIXTURE_REPO" > "$ROOT/swift-status-fails"
+chmod +x "$ROOT/swift-status-fails"
+GAMEBEYOND_SWIFT="$ROOT/swift-status-fails" run_env shared-game renderer d3d9 dxvk >/dev/null
+check_true "and a status that fails otherwise never resets the other APIs' selections" \
+  "$(/usr/bin/jq -r '[.entries[].api] | join(",")' "$SHARED_RECEIPT" | grep -c 'd3d10,d3d11,d3d9')"
 
 printf 'legacy 32-bit Windows XP profile\n'
 new_fixture
