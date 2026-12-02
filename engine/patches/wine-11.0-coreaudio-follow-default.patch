@@ -1,0 +1,52 @@
+GameBeyond: playback on the default output follows the Mac's default output
+
+winecoreaudio bound every stream to the device that was default when it
+opened. Connecting AirPods mid-game left the game playing to the old device,
+or to nothing, until it was restarted. A render stream opened on the current
+default device now uses Apple's DefaultOutput unit, which moves with the
+system's output as native apps do. Streams on a chosen device are unchanged.
+
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -500,16 +500,31 @@
+     return noErr;
+ }
+ 
++/* GameBeyond: playback opened on the Mac's default output follows it when it
++ * changes (headphones connected mid-game), as native apps do */
++static BOOL is_default_output(AudioDeviceID adevid)
++{
++    AudioObjectPropertyAddress addr = { kAudioHardwarePropertyDefaultOutputDevice,
++            kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
++    AudioDeviceID default_id;
++    UInt32 size = sizeof(default_id);
++
++    return AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size,
++            &default_id) == noErr && default_id == adevid;
++}
++
+ static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID adevid)
+ {
+     AudioComponentInstance unit;
+     AudioComponent comp;
+     AudioComponentDescription desc;
+     OSStatus sc;
++    BOOL follow_default = dataflow == eRender && is_default_output(adevid);
+ 
+     memset(&desc, 0, sizeof(desc));
+     desc.componentType = kAudioUnitType_Output;
+-    desc.componentSubType = kAudioUnitSubType_HALOutput;
++    desc.componentSubType = follow_default ? kAudioUnitSubType_DefaultOutput
++                                           : kAudioUnitSubType_HALOutput;
+     desc.componentManufacturer = kAudioUnitManufacturer_Apple;
+ 
+     if(!(comp = AudioComponentFindNext(NULL, &desc))){
+@@ -544,6 +559,8 @@
+             return NULL;
+         }
+     }
++
++    if(follow_default) return unit;
+ 
+     sc = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+             kAudioUnitScope_Global, 0, &adevid, sizeof(adevid));

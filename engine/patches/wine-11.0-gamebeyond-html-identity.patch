@@ -1,0 +1,24 @@
+GameBeyond: remove CrossOver branding from Wine's built-in HTML registration
+
+The audited source drop registers its built-in Internet Explorer replacement
+as "CrossOver HTML engine" under an uninstall key named CXHTML. That is a
+user-visible product identity inside every fresh prefix. This artifact ships
+Wine's built-in program, not the proprietary CrossOver product, so give the
+entry the GameBeyond identity. Source-drop provenance remains in the artifact
+manifest, licences, and audit documentation.
+
+Applied to sources/crossover-26.3.0/wine by scripts/lib/apply-wine-patches.sh.
+diff -u a/programs/iexplore/iexplore.inf b/programs/iexplore/iexplore.inf
+--- a/programs/iexplore/iexplore.inf
++++ b/programs/iexplore/iexplore.inf
+@@ -40,8 +40,8 @@
+ HKLM,"Software\Microsoft\Internet Explorer","Version",,"9.11.9600.18376"
+ HKLM,"Software\Microsoft\Internet Explorer","W2kVersion",,"9.11.9600.18376"
+ HKLM,"Software\Microsoft\Internet Explorer","svcVersion",,"11.0.9600.18376"
+-HKLM,"Software\Microsoft\Windows\CurrentVersion\Uninstall\CXHTML","DisplayName",,"CrossOver HTML engine"
+-HKLM,"Software\Microsoft\Windows\CurrentVersion\Uninstall\CXHTML","UninstallString",,"iexplore -unregserver"
++HKLM,"Software\Microsoft\Windows\CurrentVersion\Uninstall\GameBeyondHTML","DisplayName",,"GameBeyond HTML engine"
++HKLM,"Software\Microsoft\Windows\CurrentVersion\Uninstall\GameBeyondHTML","UninstallString",,"iexplore -unregserver"
+ 
+ 
+ [Strings]

@@ -1,0 +1,89 @@
+GameBeyond: search GAMEBEYOND_DLLPATH_FIRST for builtins before the engine
+
+A user-supplied D3DMetal ships its own builtin d3d12/dxgi/d3d11 modules
+and unix halves. Wine binds a unix library only to a builtin image, so they
+cannot go into a prefix as native DLLs, and WINEDLLPATH is searched after
+the engine's own lib/wine, where Wine's modules of the same names win.
+CrossOver solves this from its closed launcher through prepend_dll_path()
+(CW Hack 24067); this exposes the same ordering through one environment
+variable, so the engine tree is never modified.
+GAMEBEYOND_DLLPATH_FIRST_EXCLUDE lists programs by file name (colon-separated,
+any case) that keep the engine's own builtins: Rockstar Games Launcher hangs
+with D3DMetal's dxgi, while the games it starts inherit the environment and
+keep D3DMetal.
+
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -383,17 +383,63 @@
+     if (path_len > dll_path_maxlen)
+         dll_path_maxlen = path_len;
+ }
++
++static BOOL dll_path_first_set;
++
++/* GameBeyond: GAMEBEYOND_DLLPATH_FIRST_EXCLUDE lists programs (colon-separated
++ * file names, any case) that keep the engine's own builtins, such as a
++ * launcher that breaks with D3DMetal; the games it starts still get it */
++static void exclude_dll_path_first( const WCHAR *image )
++{
++    const char *list = getenv( "GAMEBEYOND_DLLPATH_FIRST_EXCLUDE" );
++    const WCHAR *name = image;
++    char base[MAX_PATH];
++    unsigned int i, len;
++
++    if (!dll_path_first_set || !list || !image) return;
++    for (; *image; image++) if (*image == '\\' || *image == '/') name = image + 1;
++    for (i = 0; name[i] && i < sizeof(base) - 1; i++)
++        base[i] = name[i] >= 'A' && name[i] <= 'Z' ? name[i] + 'a' - 'A' : name[i] < 128 ? name[i] : '?';
++    base[i] = 0;
++    len = i;
+ 
++    while (*list)
++    {
++        const char *end = strchr( list, ':' );
++        unsigned int n = end ? end - list : strlen( list );
++
++        for (i = 0; i < n && i < len; i++)
++            if ((list[i] >= 'A' && list[i] <= 'Z' ? list[i] + 'a' - 'A' : list[i]) != base[i]) break;
++        if (n == len && i == n)
++        {
++            for (i = 0; dll_paths[i]; i++) dll_paths[i] = dll_paths[i + 1];
++            dll_path_first_set = FALSE;
++            return;
++        }
++        list += n;
++        if (*list) list++;
++    }
++}
++
+ static void set_dll_path(void)
+ {
+     char *p, *path = getenv( "WINEDLLPATH" );
++    /* GameBeyond: a builtin search directory ahead of the engine's own, for a
++     * user-supplied D3DMetal. CrossOver reaches the same effect from its
++     * closed launcher through prepend_dll_path() (CW Hack 24067). */
++    char *first = getenv( "GAMEBEYOND_DLLPATH_FIRST" );
+     int i, count = 0;
+ 
+     if (path) for (p = path, count = 1; *p; p++) if (*p == ':') count++;
+ 
+-    dll_paths = malloc( (count + 2) * sizeof(*dll_paths) );
++    dll_paths = malloc( (count + 3) * sizeof(*dll_paths) );
+     count = 0;
+ 
++    if (first && *first)
++    {
++        dll_paths[count++] = strdup( first );
++        dll_path_first_set = TRUE;
++    }
+     if (!build_dir) dll_paths[count++] = dll_dir;
+ 
+     if (path)
+@@ -2231,6 +2277,7 @@
+     init_startup_info();
+     *(ULONG_PTR *)&peb->CloudFileFlags = get_image_address();
+     set_load_order_app_name( main_wargv[0] );
++    exclude_dll_path_first( main_wargv[0] );
+     init_thread_stack( teb, 0, 0, 0 );
+     NtCreateKeyedEvent( &keyed_event, GENERIC_READ | GENERIC_WRITE, NULL, 0 );
+     load_ntdll();

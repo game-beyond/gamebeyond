@@ -1,0 +1,22 @@
+[binaries]
+c = 'x86_64-w64-mingw32-clang'
+cpp = 'x86_64-w64-mingw32-clang++'
+ar = 'x86_64-w64-mingw32-ar'
+strip = 'x86_64-w64-mingw32-strip'
+windres = 'x86_64-w64-mingw32-windres'
+
+# lld stamps the PE header with the wall clock by default, which alone makes
+# every rebuild of identical source hash differently. The M5 probe PEs are
+# linked with the same flag for the same reason.
+[built-in options]
+c_link_args = ['-Wl,--no-insert-timestamp']
+cpp_link_args = ['-Wl,--no-insert-timestamp']
+
+[properties]
+needs_exe_wrapper = true
+
+[host_machine]
+system = 'windows'
+cpu_family = 'x86_64'
+cpu = 'x86_64'
+endian = 'little'

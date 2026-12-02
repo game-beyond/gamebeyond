@@ -1,0 +1,30 @@
+# meson cross file: the PE half of DXMT v0.74 (x86).
+#
+# Upstream's build-win32.txt names the same llvm-mingw drivers; this file
+# exists so the build reads a tracked, path-free cross file from this repo
+# rather than one unpacked from a downloaded source tree.
+#
+# lld stamps the PE header with the wall clock by default, which alone makes
+# every rebuild of identical source hash differently. scripts/build-dxmt.sh
+# asserts a zero TimeDateStamp on every DLL it stages, so this flag is load
+# bearing rather than decorative.
+
+[binaries]
+c       = 'i686-w64-mingw32-gcc'
+cpp     = 'i686-w64-mingw32-g++'
+ar      = 'i686-w64-mingw32-ar'
+strip   = 'i686-w64-mingw32-strip'
+windres = 'i686-w64-mingw32-windres'
+
+[built-in options]
+c_link_args   = ['-Wl,--no-insert-timestamp']
+cpp_link_args = ['-Wl,--no-insert-timestamp']
+
+[properties]
+needs_exe_wrapper = true
+
+[host_machine]
+system     = 'windows'
+cpu_family = 'x86'
+cpu        = 'i686'
+endian     = 'little'

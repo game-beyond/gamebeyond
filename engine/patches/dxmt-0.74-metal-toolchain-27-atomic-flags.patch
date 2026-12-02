@@ -1,0 +1,18 @@
+Metal Toolchain 27 added a fifth memory-flags argument to the
+__metal_atomic_fetch_add_explicit builtin; older toolchains take four.
+Pass it only where the compiler defines __METAL_MEMORY_FLAGS_NONE__.
+
+--- a/src/airconv/shaders/air_tessellation.metal	2026-10-03 21:34:23
++++ b/src/airconv/shaders/air_tessellation.metal	2026-10-03 21:34:23
+@@ -150,7 +150,11 @@
+ 
+ int
+ get_next_index(threadgroup int *out_count) {
++#ifdef __METAL_MEMORY_FLAGS_NONE__
++  return __metal_atomic_fetch_add_explicit(out_count, 1, int(memory_order_relaxed), __METAL_MEMORY_SCOPE_THREADGROUP__, __METAL_MEMORY_FLAGS_NONE__);
++#else
+   return __metal_atomic_fetch_add_explicit(out_count, 1, int(memory_order_relaxed), __METAL_MEMORY_SCOPE_THREADGROUP__);
++#endif
+ }
+ 
+ template <partitioning partition>

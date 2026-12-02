@@ -1,0 +1,85 @@
+GameBeyond: a render or capture endpoint whose Mac device is gone opens the default
+
+mmdevapi lists the endpoints once per process. Rockstar Games Launcher was
+started with AirPods as the output; after they were put away, its sound card
+check still got the AirPods endpoint as the default, and winecoreaudio could
+not resolve that endpoint's device UID any more, so GetMixFormat and
+Initialize failed and the launcher refused to start Red Dead Redemption 2
+("No compatible sound playback device", 7002.1) until the session restarted.
+An endpoint whose device UID no longer resolves now uses the Mac's current
+default device for its flow; with wine-11.0-coreaudio-follow-default.patch
+such a playback stream then also follows later default changes.
+
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -709,8 +709,25 @@
+     return S_OK;
+ }
+ 
+-static AudioDeviceID dev_id_from_device(const char *device)
++static AudioDeviceID get_default_device(EDataFlow flow)
+ {
++    AudioObjectPropertyAddress addr = { flow == eCapture ? kAudioHardwarePropertyDefaultInputDevice
++                                                         : kAudioHardwarePropertyDefaultOutputDevice,
++            kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
++    AudioDeviceID default_id;
++    UInt32 size = sizeof(default_id);
++
++    if(AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size,
++            &default_id) != noErr)
++        return kAudioObjectUnknown;
++    return default_id;
++}
++
++/* GameBeyond: a device that is gone (AirPods put away) resolves to the current
++ * default, so a long-running process whose endpoint list was taken while it
++ * was present can still open the default endpoint */
++static AudioDeviceID dev_id_from_device(const char *device, EDataFlow flow)
++{
+     AudioDeviceID id;
+     CFStringRef uid;
+     UInt32 size;
+@@ -729,11 +746,13 @@
+     CFRelease(uid);
+     if(sc != noErr){
+         WARN("Failed to get device ID for UID %s: %x\n", device, (int)sc);
+-        return kAudioObjectUnknown;
++        id = kAudioObjectUnknown;
+     }
+ 
+-    if (id == kAudioObjectUnknown)
+-        WARN("Failed to get device ID for UID %s\n", device);
++    if (id == kAudioObjectUnknown){
++        id = get_default_device(flow);
++        WARN("No device for UID %s, using the default device %u\n", device, (unsigned int)id);
++    }
+ 
+     return id;
+ }
+@@ -761,7 +780,7 @@
+ 
+     stream->period = params->period;
+     stream->period_frames = muldiv(params->period, stream->fmt->nSamplesPerSec, 10000000);
+-    stream->dev_id = dev_id_from_device(params->device);
++    stream->dev_id = dev_id_from_device(params->device, params->flow);
+     stream->flow = params->flow;
+     stream->flags = params->flags;
+     stream->share = params->share;
+@@ -1045,7 +1064,7 @@
+     UInt32 size;
+     OSStatus sc;
+     int i;
+-    const AudioDeviceID dev_id = dev_id_from_device(params->device);
++    const AudioDeviceID dev_id = dev_id_from_device(params->device, params->flow);
+ 
+     params->fmt->Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+ 
+@@ -1144,7 +1163,7 @@
+     AudioStreamBasicDescription dev_desc;
+     AudioConverterRef converter;
+     AudioComponentInstance unit;
+-    const AudioDeviceID dev_id = dev_id_from_device(params->device);
++    const AudioDeviceID dev_id = dev_id_from_device(params->device, params->flow);
+ 
+     unit = get_audiounit(params->flow, dev_id);
+ 

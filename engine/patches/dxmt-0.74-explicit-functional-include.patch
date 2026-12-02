@@ -1,0 +1,22 @@
+DXMT v0.74: include <functional> and <string_view> where they are used.
+
+sha1_util.hpp specialises std::hash and std::equal_to for Sha1Digest and
+constructs std::string_view, but includes neither header. It compiled for
+upstream because the llvm-mingw 20231017 libc++ that dxmt's configure.sh
+downloads pulls both in through <string>; the llvm-mingw this repository pins
+(20260826) does not, and the specialisation of std::equal_to then fails with
+"explicit specialization of undeclared template struct 'equal_to'".
+
+No behavioural change: two standard headers, added where the standard already
+requires them.
+
+--- a/src/util/sha1/sha1_util.hpp
++++ b/src/util/sha1/sha1_util.hpp
+@@ -13,5 +13,7 @@
+ #include <cstdint>
+ #include <cstring>
++#include <functional>
+ #include <string>
++#include <string_view>
+ #include "./sha1.h"
+ namespace dxmt {
