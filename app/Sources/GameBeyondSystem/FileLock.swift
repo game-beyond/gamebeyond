@@ -29,7 +29,9 @@ public final class FileLock {
                 return FileLock(descriptor: descriptor)
             }
             if errno == ELOOP { throw RuntimeError("refusing: \(shown) is not a regular file", code: 2) }
-            guard errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR else {
+            // openat with O_EXLOCK answers ENOENT, not EWOULDBLOCK, while another
+            // process creating the same file holds its lock
+            guard errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR || errno == ENOENT else {
                 throw RuntimeError.system("cannot lock \(shown)")
             }
             try Cancellation.check()
