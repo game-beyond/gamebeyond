@@ -55,7 +55,9 @@ and try another **Graphics** choice; each one says what it is for.
 
 ## Apple's D3DMetal
 
-Many games from recent years use DirectX 12 and need Apple's D3DMetal. If you
+Many recent games use DirectX 12. GameBeyond runs it on its own, but Apple's
+D3DMetal is the path we use for them, and the only one with ray tracing and
+DLSS. If you
 have not added it yet, see
 [step 3 of INSTALL.md](INSTALL.md#3-add-apples-d3dmetal). Games added after
 that use it automatically; for one added earlier, choose **Apple D3DMetal** in
@@ -64,8 +66,7 @@ its Graphics setting.
 With D3DMetal, a game's settings also show **DLSS upscaling**. Turn it on for
 a game that offers NVIDIA DLSS: Apple's MetalFX then does the upscaling, and
 frame generation where the game has it (how that looks is not yet checked).
-Some games offer DLSS only on NVIDIA
-cards and may still grey it out.
+Some games offer DLSS only on NVIDIA cards and may still grey it out.
 
 ## Windows extras
 
@@ -75,9 +76,9 @@ installing; GameBeyond fetches what it needs.
 
 ## The Windows engine
 
-Each game keeps the Windows engine it was made with. When a GameBeyond update
-brings a different engine, Home offers to download it, and games added after
-that use it.
+Each game or launcher keeps the Windows engine it was made with. When a
+GameBeyond update brings a different engine, Home offers to download it, and
+games added after that use it.
 
 <!-- engine-update: add once merged -->
 
@@ -92,8 +93,8 @@ Windows files, every game installed in it and their saves.
   Steam and the Rockstar Games Launcher, **Repair** under **Windows tools** in
   the launcher's settings reapplies the fix.
 - **A game will not start or runs badly**: try another Graphics choice. A
-  DirectX 12 game needs Apple's D3DMetal (see above); without it, set its
-  Graphics to **Built-in**, which runs some of them.
+  DirectX 12 game should use Apple's D3DMetal (see above); without it,
+  set its Graphics to **Built-in**, which runs some of them.
 - **Online games with strict anti-cheat** (Valorant, Call of Duty and
   similar) cannot work. They need real Windows, and no setting changes that.
 - **Anything else**: open an

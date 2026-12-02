@@ -13,7 +13,8 @@ covers adding and playing games.
   same disk, plus the games themselves. Games can live on an external drive: the
   first game there costs about 1.2 GB and each further one about 15 MB, plus
   the game.
-- Apple's Rosetta and Apple's D3DMetal, both free (steps 2 and 3).
+- Rosetta, and for many recent games D3DMetal; both free from Apple (steps 2
+  and 3).
 - Your own game accounts (Steam, Rockstar and so on) or your own game discs.
   GameBeyond contains no games.
 
@@ -45,8 +46,9 @@ GameBeyond shows a row at the top of Home for anything that is missing:
 
 ## 3. Add Apple's D3DMetal
 
-Many games from recent years use DirectX 12, and Apple's D3DMetal is what runs
-them. It is Apple's software under Apple's own licence, so GameBeyond neither
+Many recent games use DirectX 12. GameBeyond runs it on its own, but Apple's
+D3DMetal is the path we use for them, and the only one with ray tracing and
+DLSS. It is Apple's software under Apple's own licence, so GameBeyond neither
 includes nor downloads it, and you add your own copy once:
 
 1. On GameBeyond's Home, under **Settings**, find **Apple's D3DMetal** and
@@ -69,10 +71,11 @@ That is the app installed. Next: [add a game](ADDING-GAMES.md).
 
 GameBeyond updates itself. It checks once a day, downloads a new version
 quietly and installs it when you quit GameBeyond. Every update is signed, and
-GameBeyond installs only one whose signature matches its own key. To look now, choose **Check
-for Updates…** in the GameBeyond menu. If you choose **Install and Relaunch**
-while a game, a launcher or a download is still running, the relaunch waits
-until it has finished; quitting instead asks first, as it would anyway.
+GameBeyond installs only one whose signature matches its own key. To look now,
+choose **Check for Updates…** in the GameBeyond menu. If you choose **Install
+and Relaunch** while a game, a launcher or a download is still running, the
+relaunch waits until it has finished; quitting instead asks first, as it would
+anyway.
 
 To update by hand, download the new `.dmg` from
 [Releases](https://github.com/game-beyond/gamebeyond/releases/latest) and
@@ -82,17 +85,19 @@ are not inside the app and stay as they are.
 If a new version uses a different Windows engine, Home offers it with a
 **Download** button. Games you add after that use the new engine; games you
 already have keep the one they were made with. Engines no game uses any more
-are removed.
+are removed when the new one downloads.
 
 ## Removing
 
 1. In GameBeyond, go to Home, then **Settings**, and click **Remove
    Everything…**. That deletes every game you added, the games installed in
-   them and their saves, the engine, downloaded installers and Windows extras,
-   your D3DMetal copy and GameBeyond's settings: everything GameBeyond put on
-   your Mac. Connect any disk you moved games to first; a
-   game on a disk that is not connected is kept, and GameBeyond names it.
+   them and their saves, the engine, downloaded installers, downloads for
+   Windows extras and your D3DMetal copy: everything in GameBeyond's folder,
+   and its settings. Connect any disk you moved games to first; a game on a
+   disk that is not connected is kept, and GameBeyond names it.
 2. Move GameBeyond from Applications to the Trash.
+
+macOS keeps small graphics shader caches of its own, which it clears itself.
 
 If GameBeyond will not open, delete the folder
 `~/Library/Application Support/GameBeyond` instead. Games you moved to another

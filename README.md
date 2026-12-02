@@ -46,7 +46,9 @@ game then takes little more than its own files.
 | Battle.net, Epic, GOG, EA, Ubisoft | Install, but barely tested. |
 | Online games with strict anti-cheat | Will not work. Valorant, Call of Duty and the like need real Windows. |
 
-Many games from recent years use DirectX 12 and need Apple's D3DMetal. It is
+Many recent games use DirectX 12. GameBeyond runs it on its own, but Apple's
+D3DMetal is the path we use for them, and the only one with ray tracing and
+DLSS. It is
 Apple's software under Apple's own licence, so GameBeyond does not include it
 and you add your own copy once
 ([INSTALL.md, step 3](INSTALL.md#3-add-apples-d3dmetal)). In our tests, which
@@ -56,7 +58,7 @@ run outside any game ([tests/graphics-probes](tests/graphics-probes)):
 | --- | --- | --- |
 | DirectX 12 | Works | Works |
 | Ray tracing | Works | No |
-| DLSS (handed to Apple's MetalFX) | Works | No |
+| Games' DLSS option, done by Apple's MetalFX | Works | No |
 | Frame generation | Accepted; the picture is not checked | No |
 | HDR | Accepted; the picture is not checked (seen working in Red Dead Redemption 2) | No |
 
@@ -77,7 +79,8 @@ kinds of report help.
   `engine-v*` tags and never inside the app: the app downloads the release
   pinned in `lib/engine-release.sh` and checks its SHA-256. After an app update
   that pins another engine, the app offers it; new games use it, existing ones
-  keep theirs, and engines nothing uses are removed.
+  keep theirs, and engines nothing uses are removed when the new one
+  downloads.
 - `compat/` holds small fixes that make the Steam and Rockstar launchers'
   sign-in windows work under Wine.
 - Everything the app creates lives in
