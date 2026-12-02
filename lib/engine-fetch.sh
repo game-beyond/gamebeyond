@@ -84,6 +84,7 @@ download_gamebeyond_engine() {
   # --replace: a valid engine under this name was handled above, so whatever
   # is there now is damaged and the verified release should take its place.
   stage_gamebeyond_engine "$ENGINE_UNPACK/$ENGINE_RELEASE_NAME" --replace
+  mark_engine_released "$ENGINE_RELEASE_NAME"
   /bin/rm -f "$archive"
   trap - INT TERM HUP
   eval "$signal_traps"

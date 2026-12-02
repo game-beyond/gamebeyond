@@ -280,6 +280,14 @@ check "while the older one is still staged" "$OLD_NAME" "$(doctor_value gameBeyo
 # Litter from earlier releases: an engine no environment holds, and the
 # partial download of a release that is no longer pinned.
 make_engine_source "$ROOT/Engines/gamebeyond-engine-0.8.0" gamebeyond-engine-0.8.0
+mkdir -p "$ROOT/Engines/.released"
+: > "$ROOT/Engines/.released/gamebeyond-engine-0.8.0"
+# Not downloaded: a local build engine-stage put there, maybe newer than any
+# release; and a link, which is only a name.
+make_engine_source "$RELEASES/gamebeyond-engine-dev" gamebeyond-engine-dev
+run engine-stage "$RELEASES/gamebeyond-engine-dev" >/dev/null
+make_engine_source "$RELEASES/linked" gamebeyond-engine-linked
+ln -s "$RELEASES/linked" "$ROOT/Engines/gamebeyond-engine-linked"
 printf partial > "$ROOT/Engines/.downloads/gamebeyond-engine-0.8.0.tar.xz.part"
 # Another command creating an environment holds its lock: nothing it may be
 # cloning goes.
@@ -302,6 +310,10 @@ check "downloads nothing the second time" "0" "$(grep -c Downloading <<<"$FETCHE
 check "removes an engine no environment uses" "0" "$(staged gamebeyond-engine-0.8.0)"
 check "keeps the engine an environment still uses" "1" "$(staged "$OLD_NAME")"
 check "and the fixture's, which Steam uses" "1" "$(staged gamebeyond-engine-test)"
+check "keeps a local build it did not download" "1" "$(staged gamebeyond-engine-dev)"
+check "removes a link no environment uses" "0" \
+  "$([[ -L "$ROOT/Engines/gamebeyond-engine-linked" ]] && echo 1 || echo 0)"
+check "but not what it pointed at" "1" "$([[ -x "$RELEASES/linked/bin/wine" ]] && echo 1 || echo 0)"
 check "removes the base built on the old engine" "0" \
   "$([[ -e "$ROOT/Environments/.base.app" ]] && echo 1 || echo 0)"
 check "leaves nothing being removed behind" "0" \
@@ -310,6 +322,23 @@ run_env newer create >/dev/null
 check "a new environment gets the pinned engine" "$RELEASE_NAME" \
   "$(plutil -extract name raw "$ROOT/Environments/newer.app/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json")"
 check "from a base rebuilt on it" "$RELEASE_NAME" "$(base_engine)"
+fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" >/dev/null
+check "keeps a base built on the current engine" "$RELEASE_NAME" "$(base_engine)"
+# A create waits for the engines lock rather than have its base or engine
+# removed from under it.
+sleep 30 &
+LOCK_HOLDER=$!
+printf '%s\n' "$LOCK_HOLDER" > "$ROOT/Engines/.lock"
+run_env waiting create >/dev/null &
+CREATING=$!
+sleep 2
+check "a create waits while an engine command runs" "0" \
+  "$([[ -e "$ROOT/Environments/waiting.app" ]] && echo 1 || echo 0)"
+kill "$LOCK_HOLDER" 2>/dev/null; wait "$LOCK_HOLDER" 2>/dev/null || true
+wait "$CREATING"
+check "and goes on once it ends" "1" \
+  "$([[ -f "$ROOT/Environments/waiting.app/Contents/Info.plist" ]] && echo 1 || echo 0)"
+check "releasing the lock it took" "0" "$([[ -e "$ROOT/Engines/.lock" ]] && echo 1 || echo 0)"
 # A rollback point an environment keeps holds its engine as much as the
 # environment itself does.
 mkdir -p "$ROOT/Environments/steam.app/Contents/SharedSupport/.engine-update/engine"
@@ -323,6 +352,15 @@ ln -s /nonexistent/away.app "$ROOT/Environments/away.app"
 fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" >/dev/null
 check "keeps old engines while a game's disk is not connected" "1" "$(staged "$OLD_NAME")"
 /bin/rm "$ROOT/Environments/away.app"
+# Nor what a game whose folder cannot be read holds.
+UNREADABLE="$ROOT/Environments/unreadable.app/Contents"
+mkdir -p "$UNREADABLE/SharedSupport/gamebeyond-engine"
+cp "$ROOT/Engines/$OLD_NAME/MANIFEST.json" "$UNREADABLE/SharedSupport/gamebeyond-engine/"
+chmod 000 "$UNREADABLE"
+fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" >/dev/null
+check "keeps old engines while a game's folder cannot be read" "1" "$(staged "$OLD_NAME")"
+chmod 755 "$UNREADABLE"
+/bin/rm -rf "$ROOT/Environments/unreadable.app"
 # A removal cut short is finished, never left as a partial engine.
 mkdir -p "$ROOT/Engines/.removing-gamebeyond-engine-0.7.0/bin"
 fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" >/dev/null
@@ -341,6 +379,11 @@ kill "$LOCK_HOLDER" 2>/dev/null; wait "$LOCK_HOLDER" 2>/dev/null || true
 check_true "a lock whose holder is gone is taken over" \
   "$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" | grep -c "staged: $ROOT/Engines/$RELEASE_NAME")"
 check "and released after" "0" "$([[ -e "$ROOT/Engines/.lock" ]] && echo 1 || echo 0)"
+# A lock that is a link to nothing is stale, and only the link goes.
+ln -s "$RELEASES/lock-target" "$ROOT/Engines/.lock"
+check_true "a lock that cannot be read is taken over" \
+  "$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" | grep -c "staged: $ROOT/Engines/$RELEASE_NAME")"
+check "without writing through it" "0" "$([[ -e "$RELEASES/lock-target" ]] && echo 1 || echo 0)"
 
 printf 'fresh environments\n'
 new_fixture

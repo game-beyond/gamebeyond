@@ -291,6 +291,8 @@ stage_gamebeyond_engine() {
     [[ ! -e "$incoming" ]] || die "temporary engine path already exists: $incoming"
     ENGINE_SWAP="$target|$previous|$incoming"
     on_exit settle_engine_swap
+    # engine-fetch marks it again when this is the release it downloaded
+    unmark_engine_released "$name"
     printf 'Staging %s...\n' "$name"
     cp -c -R "$source" "$incoming" 2>/dev/null || ditto "$source" "$incoming" ||
       die 'could not stage GameBeyondEngine'
@@ -740,6 +742,8 @@ create_wrapper() {
   # Before a new one could take its place.
   sweep_leftovers "$ENVIRONMENTS"
   [[ ! -e "$WRAPPER" ]] || die "refusing to overwrite existing wrapper: $WRAPPER"
+  # until the engine is cloned, so engine-fetch removes neither it nor the base
+  lock_engines --wait
   gamebeyond_engine_source >/dev/null 2>&1 ||
     die 'GameBeyondEngine is not staged; run: gamebeyond engine-fetch'
   base=$(base_env_for_profile "$profile")
@@ -759,6 +763,7 @@ create_wrapper() {
   fi
   refresh_env_paths
   install_gamebeyond_engine
+  unlock_engines
   apply_environment_defaults
   DISCARD_ON_EXIT=""
   printf 'Ready.\n'
