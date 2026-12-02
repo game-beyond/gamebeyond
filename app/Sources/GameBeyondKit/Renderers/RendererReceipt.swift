@@ -16,12 +16,12 @@ public struct ReceiptFile: Codable, Equatable, Sendable {
         self.displaced = displaced
     }
 
-    /// only a DLL directly in the prefix's system32 or syswow64 is ever acted on
-    public var isInside: Bool {
+    /// only a DLL the engine's descriptor names, directly in the prefix's
+    /// system32 or syswow64, is ever acted on
+    public func isInside(_ dllNames: Set<String>) -> Bool {
         for directory in ["drive_c/windows/system32/", "drive_c/windows/syswow64/"] where path.hasPrefix(directory) {
             let name = path.dropFirst(directory.count)
-            guard name.hasSuffix(".dll") else { return false }
-            return RendererDescriptor.isDLLName(String(name.dropLast(4)))
+            return name.hasSuffix(".dll") && dllNames.contains(String(name.dropLast(4)))
         }
         return false
     }
@@ -42,7 +42,7 @@ public struct ReceiptEntry: Codable, Equatable, Sendable {
         self.files = files
     }
 
-    public var validFiles: [ReceiptFile] { files.filter(\.isInside) }
+    public func validFiles(_ dllNames: Set<String>) -> [ReceiptFile] { files.filter { $0.isInside(dllNames) } }
 }
 
 /// The prefix's .gamebeyond-renderer.json, schema 2: what each api has
@@ -69,12 +69,11 @@ public struct RendererReceipt: Codable, Equatable, Sendable {
     }
 
     /// the prefix's receipt; a missing one reads as empty
-    public static func read(prefix: String, engine: String) throws -> RendererReceipt {
-        let path = prefix + "/" + fileName
-        guard FileStatus(path).exists else { return RendererReceipt() }
-        guard let data = RegularFile.read(path), let receipt = decode(data) else {
+    public static func read(_ layout: PrefixLayout, engine: String) throws -> RendererReceipt {
+        guard layout.rootFolder.status(fileName).exists else { return RendererReceipt() }
+        guard let data = layout.rootFolder.read(fileName), let receipt = decode(data) else {
             throw RuntimeError(
-                "\(path) is not a receipt this tool reads; run: gamebeyond renderer-tool reset --prefix \(prefix) --engine \(engine), then choose the graphics setting again",
+                "\(layout.path(fileName)) is not a receipt this tool reads; run: gamebeyond renderer-tool reset --prefix \(layout.root) --engine \(engine), then choose the graphics setting again",
                 code: 2)
         }
         return receipt
@@ -86,17 +85,17 @@ public struct RendererReceipt: Codable, Equatable, Sendable {
         return ((try? encoder.encode(self)) ?? Data()) + Data("\n".utf8)
     }
 
-    public var ignoredPaths: Int {
-        entries.flatMap(\.files).filter { !$0.isInside }.count
+    public func ignoredPaths(_ dllNames: Set<String>) -> Int {
+        entries.flatMap(\.files).filter { !$0.isInside(dllNames) }.count
     }
 
     /// valid paths recorded for an api
-    public func recordedPaths(api: String) -> Set<String> {
-        Set(entries.filter { $0.api == api }.flatMap(\.validFiles).map(\.path))
+    public func recordedPaths(api: String, _ dllNames: Set<String>) -> Set<String> {
+        Set(entries.filter { $0.api == api }.flatMap { $0.validFiles(dllNames) }.map(\.path))
     }
 
     /// other apis recorded with a valid file among paths
-    public func apisSharing(with api: String, paths: Set<String>) -> [String] {
-        entries.filter { $0.api != api && $0.validFiles.contains { paths.contains($0.path) } }.map(\.api)
+    public func apisSharing(with api: String, paths: Set<String>, _ dllNames: Set<String>) -> [String] {
+        entries.filter { $0.api != api && $0.validFiles(dllNames).contains { paths.contains($0.path) } }.map(\.api)
     }
 }

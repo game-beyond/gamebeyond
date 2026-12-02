@@ -16,6 +16,10 @@ public struct FileStatus: Equatable, Sendable {
             self.init(kind: .missing, size: 0, mode: 0)
             return
         }
+        self.init(info)
+    }
+
+    public init(_ info: stat) {
         let kind: FileKind
         switch info.st_mode & S_IFMT {
         case S_IFREG: kind = .regular
@@ -51,16 +55,5 @@ public enum FilePaths {
     public static func name(_ path: String) -> String {
         guard let slash = path.lastIndex(of: "/") else { return path }
         return String(path[path.index(after: slash)...])
-    }
-
-    /// bytes free to an unprivileged writer on the volume holding path
-    public static func availableBytes(_ path: String) -> UInt64? {
-        var volume = statfs()
-        guard statfs(path, &volume) == 0 else { return nil }
-        return UInt64(volume.f_bavail) * UInt64(volume.f_bsize)
-    }
-
-    public static func canWrite(_ directory: String) -> Bool {
-        access(directory, W_OK | X_OK) == 0
     }
 }

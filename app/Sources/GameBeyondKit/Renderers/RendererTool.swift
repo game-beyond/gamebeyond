@@ -62,11 +62,12 @@ public struct RendererTool {
         let layout = try PrefixLayout.open(prefix)
         let lock = try self.lock(layout)
         defer { lock.release() }
-        RendererSweep.leftovers(layout)
+        RendererSweep.leftovers(layout, dllNames: descriptor.dllNameSet)
         try RendererSweep.unrecorded(layout, receipt: RendererReceipt(), descriptor: descriptor, out: out)
-        let receipt = layout.path(RendererReceipt.fileName)
-        if FileStatus(receipt).exists {
-            guard unlink(receipt) == 0 else { throw RuntimeError("could not remove the receipt", code: 2) }
+        if layout.rootFolder.status(RendererReceipt.fileName).exists {
+            guard layout.rootFolder.remove(RendererReceipt.fileName) else {
+                throw RuntimeError("could not remove the receipt", code: 2)
+            }
             out("  removed the receipt")
         }
         try printOverrides(api: "d3d11", renderer: nil, changed: rendererAPIs)
@@ -80,16 +81,17 @@ public struct RendererTool {
     /// one change at a time per prefix; signals are held from here on
     private func lock(_ layout: PrefixLayout) throws -> FileLock {
         Cancellation.holdSignals()
-        return try FileLock.acquire(layout.path(Self.lockName), timeout: 60,
+        return try FileLock.acquire(Self.lockName, in: layout.rootFolder, timeout: 60,
                                     busy: "another renderer change has held this prefix for a minute; try again")
     }
 
     /// the sweeps every change starts with, and the receipt they leave
     private func prepare(_ layout: PrefixLayout) throws -> RendererReceipt {
-        RendererSweep.leftovers(layout)
-        let receipt = try RendererReceipt.read(prefix: layout.root, engine: descriptor.engineRoot)
-        if receipt.ignoredPaths > 0 {
-            warn("ignoring \(receipt.ignoredPaths) receipt path(s) outside the prefix's system directories; those files are left as they are")
+        RendererSweep.leftovers(layout, dllNames: descriptor.dllNameSet)
+        let receipt = try RendererReceipt.read(layout, engine: descriptor.engineRoot)
+        let ignored = receipt.ignoredPaths(descriptor.dllNameSet)
+        if ignored > 0 {
+            warn("ignoring \(ignored) receipt path(s) outside the prefix's system directories or this engine's DLLs; those files are left as they are")
         }
         try RendererSweep.unrecorded(layout, receipt: receipt, descriptor: descriptor, out: out)
         try Cancellation.check()
@@ -98,15 +100,16 @@ public struct RendererTool {
 
     private func apply(_ layout: PrefixLayout, receipt: RendererReceipt, drop: Set<String>, additions: [NewEntry]) throws {
         var states: [String: PathState] = [:]
-        for path in RendererPlan.touchedPaths(receipt: receipt, drop: drop, additions: additions) {
-            let file = layout.path(path)
-            let current = FileStatus(file), backup = FileStatus(file + RendererPlan.backupSuffix)
+        let names = descriptor.dllNameSet
+        for path in RendererPlan.touchedPaths(receipt: receipt, drop: drop, additions: additions, dllNames: names) {
+            guard let (folder, file) = layout.locate(path) else { continue }
+            let current = folder.status(file), backup = folder.status(file + RendererPlan.backupSuffix)
             states[path] = PathState(current: current.kind,
-                                     currentHash: current.kind == .regular ? SHA256File.hash(file) : nil,
+                                     currentHash: current.kind == .regular ? folder.hash(file) : nil,
                                      backup: backup.kind, backupSize: backup.size)
         }
         let change = try RendererPlan.make(receipt: receipt, drop: drop, additions: additions,
-                                           states: states, knownHashes: descriptor.knownHashes())
+                                           states: states, knownHashes: descriptor.knownHashes(), dllNames: names)
         try RendererTransaction.apply(change, layout: layout, warn: warn)
     }
 

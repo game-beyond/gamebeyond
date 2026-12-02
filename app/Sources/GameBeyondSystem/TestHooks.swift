@@ -10,10 +10,14 @@ public enum TestHooks {
     nonisolated(unsafe) private static var environment = ProcessInfo.processInfo.environment
     nonisolated(unsafe) private static var counts: [String: Int] = [:]
 
-    /// replaces the variables read, for tests running in-process
-    public static func configure(_ variables: [String: String]) {
+    nonisolated(unsafe) private static var observer: ((String, Int) -> Void)?
+
+    /// replaces the variables read, for tests running in-process; `observer`
+    /// runs before each counted step, so a test can change the disk there
+    public static func configure(_ variables: [String: String], observer: ((String, Int) -> Void)? = nil) {
         environment = variables
         counts = [:]
+        self.observer = observer
     }
 
     public static var hashFails: Bool { environment["GAMEBEYOND_TEST_HASH_FAILS"] == "1" }
@@ -23,6 +27,7 @@ public enum TestHooks {
     static func step(_ kind: String) throws {
         let number = (counts[kind] ?? 0) + 1
         counts[kind] = number
+        observer?(kind, number)
         if environment["GAMEBEYOND_TEST_PAUSE_\(kind.uppercased())"] == String(number) {
             if let state = environment["GAMEBEYOND_TEST_STATE"] {
                 FileManager.default.createFile(atPath: state + "/mark", contents: nil)

@@ -52,8 +52,8 @@ extension RendererDescriptor {
             let reasons = layout.hostedBits.map { "\n  \($0)-bit: \(cell(renderer.id, api: api, bits: $0)?.reason ?? "")" }
             throw RuntimeError("\(renderer.id) cannot serve \(api) in this prefix:" + reasons.joined(), code: 1)
         }
-        let touched = Set(first.addition.entry.files.map(\.path)).union(receipt.recordedPaths(api: api))
-        let recorded = receipt.apisSharing(with: api, paths: touched)
+        let touched = Set(first.addition.entry.files.map(\.path)).union(receipt.recordedPaths(api: api, dllNameSet))
+        let recorded = receipt.apisSharing(with: api, paths: touched, dllNameSet)
         var additions = [first.addition]
         var notes = first.notes
         var apis = [api]
@@ -79,7 +79,7 @@ extension RendererDescriptor {
     public func removalAPIs(api: String?, receipt: RendererReceipt) -> [String] {
         let recorded = receipt.entries.map(\.api)
         guard let api else { return Array(Set(recorded)).sorted() }
-        let wanted = Set([api] + receipt.apisSharing(with: api, paths: receipt.recordedPaths(api: api)))
+        let wanted = Set([api] + receipt.apisSharing(with: api, paths: receipt.recordedPaths(api: api, dllNameSet), dllNameSet))
         return Array(Set(recorded.filter(wanted.contains))).sorted()
     }
 }

@@ -58,31 +58,32 @@ public enum RendererPlan {
     public static let backupSuffix = ".gbe-displaced"
 
     /// every path the change touches: the dropped entries' valid ones and the new ones
-    public static func touchedPaths(receipt: RendererReceipt, drop: Set<String>, additions: [NewEntry]) -> [String] {
+    public static func touchedPaths(receipt: RendererReceipt, drop: Set<String>, additions: [NewEntry],
+                                    dllNames: Set<String>) -> [String] {
         let removed = removedEntries(receipt: receipt, drop: drop, additions: additions)
-        let paths = removed.flatMap(\.validFiles).map(\.path) + additions.flatMap(\.entry.files).map(\.path)
+        let paths = removed.flatMap { $0.validFiles(dllNames) }.map(\.path) + additions.flatMap(\.entry.files).map(\.path)
         return Array(Set(paths)).sorted()
     }
 
     public static func make(
         receipt: RendererReceipt, drop: Set<String>, additions: [NewEntry],
-        states: [String: PathState], knownHashes: Set<String>
+        states: [String: PathState], knownHashes: Set<String>, dllNames: Set<String>
     ) throws -> RendererChange {
         let removed = removedEntries(receipt: receipt, drop: drop, additions: additions)
         let known = knownHashes.union(receipt.entries.flatMap(\.files).compactMap(\.sha256))
-        let trusted = displacedPaths(receipt.entries)
-        let removedDisplaced = displacedPaths(removed)
+        let trusted = displacedPaths(receipt.entries, dllNames)
+        let removedDisplaced = displacedPaths(removed, dllNames)
         var payloads: [String: PayloadFile] = [:]
         for addition in additions {
             payloads.merge(addition.payloads) { first, _ in first }
         }
         var steps: [PathStep] = []
         var displaced: [String: Bool] = [:]
-        for path in touchedPaths(receipt: receipt, drop: drop, additions: additions) {
+        for path in touchedPaths(receipt: receipt, drop: drop, additions: additions, dllNames: dllNames) {
             let state = states[path] ?? PathState(current: .missing)
             for (kind, name) in [(state.current, path), (state.backup, path + backupSuffix)]
-            where kind == .directory || kind == .other {
-                throw RuntimeError("refusing: \(name) is not a regular file; nothing was changed", code: 2)
+            where kind != .missing && kind != .regular {
+                throw RuntimeError("refusing: \(name) is not a regular file; nothing was changed", code: 1)
             }
             let present = state.current != .missing
             var backup = BackupStep.none
@@ -135,8 +136,8 @@ public enum RendererPlan {
         return receipt.entries.filter { gone.contains($0.api) }
     }
 
-    static func displacedPaths(_ entries: [ReceiptEntry]) -> Set<String> {
-        Set(entries.flatMap(\.validFiles).filter { $0.displaced == true }.map(\.path))
+    static func displacedPaths(_ entries: [ReceiptEntry], _ dllNames: Set<String>) -> Set<String> {
+        Set(entries.flatMap { $0.validFiles(dllNames) }.filter { $0.displaced == true }.map(\.path))
     }
 
     /// by api, then bits, keeping the order of equal ones

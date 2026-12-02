@@ -64,19 +64,7 @@ func testTransaction(_ t: inout Harness) {
     unlink(piped + "/drive_c/windows/system32/d3d9.dll")
     mkfifo(piped + "/drive_c/windows/system32/d3d9.dll", 0o644)
     before = Scratch.snapshot(piped)
-    t.expectEqual(refusal { try tool().install(api: "d3d9", renderer: "dxvk", prefix: piped) }, 2,
+    t.expectEqual(refusal { try tool().install(api: "d3d9", renderer: "dxvk", prefix: piped) }, 1,
                   "a FIFO at a payload DLL path is refused")
     t.expectEqual(Scratch.snapshot(piped), before, "before any change: it is not backed up as an original")
-}
-
-/// the exit code a refusal carries, 0 if there was none
-private func refusal(_ body: () throws -> Void) -> Int32 {
-    do {
-        try body()
-        return 0
-    } catch let error as RuntimeError {
-        return error.code
-    } catch {
-        return -1
-    }
 }

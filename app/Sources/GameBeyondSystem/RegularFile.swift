@@ -6,7 +6,11 @@ import Foundation
 public enum RegularFile {
     /// a read-only descriptor, or nil unless path is itself a regular file
     public static func open(_ path: String) -> Int32? {
-        let descriptor = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        checked(Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC))
+    }
+
+    /// the descriptor if it is a regular file; closed and nil otherwise
+    static func checked(_ descriptor: Int32) -> Int32? {
         guard descriptor >= 0 else { return nil }
         var info = stat()
         guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
@@ -17,15 +21,22 @@ public enum RegularFile {
     }
 
     public static func read(_ path: String, limit: Int = 64 << 20) -> Data? {
-        guard let descriptor = open(path) else { return nil }
+        open(path).flatMap { read(descriptor: $0, limit: limit) }
+    }
+
+    /// reads to the end and closes the descriptor
+    static func read(descriptor: Int32, limit: Int) -> Data? {
         defer { close(descriptor) }
         var data = Data()
-        var ok = true
-        try? chunks(descriptor) { chunk in
-            data.append(contentsOf: chunk)
-            if data.count > limit { ok = false; throw RuntimeError("too large") }
+        do {
+            try chunks(descriptor) { chunk in
+                data.append(contentsOf: chunk)
+                if data.count > limit { throw RuntimeError("too large") }
+            }
+        } catch {
+            return nil
         }
-        return ok ? data : nil
+        return data
     }
 
     /// calls body with each chunk read until the end; throws on a read error

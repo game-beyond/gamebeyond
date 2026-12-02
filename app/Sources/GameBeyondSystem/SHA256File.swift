@@ -4,7 +4,12 @@ import Darwin
 public enum SHA256File {
     /// the lowercase hex sha256 of a regular file, streamed; nil for anything else
     public static func hash(_ path: String) -> String? {
-        guard !TestHooks.hashFails, let descriptor = RegularFile.open(path) else { return nil }
+        guard !TestHooks.hashFails else { return nil }
+        return RegularFile.open(path).flatMap(hash(descriptor:))
+    }
+
+    /// hashes to the end and closes the descriptor
+    static func hash(descriptor: Int32) -> String? {
         defer { close(descriptor) }
         var hasher = SHA256()
         do {

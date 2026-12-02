@@ -21,7 +21,7 @@ func testPlan(_ t: inout Harness) {
     func step(_ receipt: RendererReceipt, drop: Set<String> = [], additions: [NewEntry], _ state: PathState,
               known: Set<String> = [ours]) -> PathStep? {
         let change = try? RendererPlan.make(receipt: receipt, drop: drop, additions: additions,
-                                            states: [path: state], knownHashes: known)
+                                            states: [path: state], knownHashes: known, dllNames: ["d3d9"])
         return change?.steps.first
     }
     let originalThere = PathState(current: .regular, currentHash: "c" + String(repeating: "0", count: 63))
@@ -50,18 +50,18 @@ func testPlan(_ t: inout Harness) {
     removal = step(recorded(displaced: true), drop: ["d3d9"], additions: [], PathState(current: .regular, currentHash: ours))
     t.expect(removal?.holdCurrent == false, "a displaced original whose backup is gone keeps the file there")
 
-    for kind in [FileKind.other, .directory] {
+    for kind in [FileKind.other, .directory, .symlink] {
         let refused = try? RendererPlan.make(receipt: RendererReceipt(), drop: [], additions: [addition()],
-                                             states: [path: PathState(current: kind)], knownHashes: [])
+                                             states: [path: PathState(current: kind)], knownHashes: [], dllNames: ["d3d9"])
         t.expect(refused == nil, "a \(kind) at a DLL path is refused, not backed up")
         let backupRefused = try? RendererPlan.make(receipt: RendererReceipt(), drop: [], additions: [addition()],
-                                                   states: [path: PathState(current: .missing, backup: kind)], knownHashes: [])
+                                                   states: [path: PathState(current: .missing, backup: kind)], knownHashes: [], dllNames: ["d3d9"])
         t.expect(backupRefused == nil, "a \(kind) at a backup path is refused")
     }
 
     let change = try? RendererPlan.make(
         receipt: RendererReceipt(entries: [ReceiptEntry(renderer: "dxvk", api: "d3d9", bits: [64], kind: "payload", files: [])]),
-        drop: [], additions: [addition("d3d11"), addition("d3d10")], states: [path: originalThere], knownHashes: [])
+        drop: [], additions: [addition("d3d11"), addition("d3d10")], states: [path: originalThere], knownHashes: [], dllNames: ["d3d9"])
     t.expectEqual(change?.receipt.entries.map(\.api) ?? [], ["d3d10", "d3d11", "d3d9"], "entries sorted by api")
     t.expectEqual(change?.receipt.entries.first?.files.first?.displaced, true, "a backed-up path is recorded displaced")
     t.expectEqual(change?.steps.count, 1, "a path shared by two entries is touched once")

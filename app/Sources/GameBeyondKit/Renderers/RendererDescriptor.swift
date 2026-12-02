@@ -135,6 +135,9 @@ public struct RendererDescriptor: Sendable {
         return out
     }
 
+    /// the only names this tool ever touches in a prefix
+    public var dllNameSet: Set<String> { Set(dllNames()) }
+
     /// every DLL name a renderer installs for an api, or for all apis
     public func dllNames(api: String? = nil) -> [String] {
         let names = renderers.flatMap(\.apis).filter { api == nil || $0.api == api }.flatMap(\.dlls)

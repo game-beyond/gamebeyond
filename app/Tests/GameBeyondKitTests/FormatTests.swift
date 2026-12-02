@@ -16,11 +16,12 @@ func testFormats(_ t: inout Harness) {
              "a path that is no string is refused")
     for path in ["../victim.dll", "drive_c/windows/system32/../../../victim.dll", "/elsewhere/victim.dll",
                  "drive_c/windows/system32/d3d9.dll\n../../../victim.dll", "drive_c/windows/system32/sub/d3d9.dll",
-                 "drive_c/windows/system32/d3d9.exe", "drive_c/windows/system32/.dll"] {
-        t.expect(!ReceiptFile(bits: 64, path: path, dll: nil, sha256: nil, displaced: nil).isInside,
-                 "a path outside system32/syswow64 is ignored: \(path.debugDescription)")
+                 "drive_c/windows/system32/d3d9.exe", "drive_c/windows/system32/.dll",
+                 "drive_c/windows/system32/kernel32.dll"] {
+        t.expect(!ReceiptFile(bits: 64, path: path, dll: nil, sha256: nil, displaced: nil).isInside(["d3d9", "d3d10_1"]),
+                 "a path outside system32/syswow64 or the engine's DLLs is ignored: \(path.debugDescription)")
     }
-    t.expect(ReceiptFile(bits: 32, path: "drive_c/windows/syswow64/d3d10_1.dll", dll: nil, sha256: nil, displaced: nil).isInside,
+    t.expect(ReceiptFile(bits: 32, path: "drive_c/windows/syswow64/d3d10_1.dll", dll: nil, sha256: nil, displaced: nil).isInside(["d3d9", "d3d10_1"]),
              "a DLL directly in syswow64 is acted on")
     let receipt = RendererReceipt(entries: [ReceiptEntry(renderer: "dxvk", api: "d3d9", bits: [32], kind: "payload", files: [])])
     t.expectEqual(RendererReceipt.decode(receipt.encoded()), receipt, "a written receipt reads back")

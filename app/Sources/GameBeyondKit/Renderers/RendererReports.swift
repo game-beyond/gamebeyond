@@ -8,14 +8,12 @@ extension RendererTool {
     /// one of its DLLs is a payload nobody recorded
     public func statusJSON(prefix: String) throws {
         let layout = try PrefixLayout.open(prefix)
-        let receipt = try RendererReceipt.read(prefix: layout.root, engine: descriptor.engineRoot)
-        let known = descriptor.knownHashes()
+        let receipt = try RendererReceipt.read(layout, engine: descriptor.engineRoot)
+        let known = descriptor.knownHashes(), names = descriptor.dllNameSet
         var selected = OrderedPairs<String>(), verified = OrderedPairs<Bool>()
         for api in orderedAPIs(descriptor.defaultRenderer.keys) {
             let stray = descriptor.dllNames(api: api).contains { name in
-                RendererSweep.systemDirectories.contains { directory in
-                    SHA256File.hash(layout.path("\(directory)/\(name).dll")).map(known.contains) ?? false
-                }
+                layout.systemFolders.contains { $0.folder.hash("\(name).dll").map(known.contains) ?? false }
             }
             selected[api] = descriptor.defaultRenderer[api]
             verified[api] = !(stray && !receipt.entries.contains { $0.api == api })
@@ -23,8 +21,9 @@ extension RendererTool {
         for entry in receipt.entries {
             selected[entry.api] = entry.renderer
             verified[entry.api] = entry.files.allSatisfy { file in
-                guard file.isInside, let recorded = file.sha256 else { return false }
-                return SHA256File.hash(layout.path(file.path)) == recorded
+                guard file.isInside(names), let recorded = file.sha256,
+                      let (folder, name) = layout.locate(file.path) else { return false }
+                return folder.hash(name) == recorded
             }
         }
         out("{\n  \"engine\": \(JSONText.quote(descriptor.engine)),\n  \"selected\": \(selected.json { JSONText.quote($0) }),\n  \"verified\": \(verified.json { $0 ? "true" : "false" })\n}")
@@ -32,7 +31,7 @@ extension RendererTool {
 
     public func status(prefix: String) throws {
         let layout = try PrefixLayout.open(prefix)
-        let receipt = try RendererReceipt.read(prefix: layout.root, engine: descriptor.engineRoot)
+        let receipt = try RendererReceipt.read(layout, engine: descriptor.engineRoot)
         for api in rendererAPIs {
             if let entry = receipt.entries.first(where: { $0.api == api }) {
                 out("  \(pad(api, 6)) \(entry.renderer)")
@@ -45,7 +44,7 @@ extension RendererTool {
     /// the WINEDLLOVERRIDES fragment of every receipt entry, joined
     public func overrides(prefix: String) throws {
         let layout = try PrefixLayout.open(prefix)
-        let receipt = try RendererReceipt.read(prefix: layout.root, engine: descriptor.engineRoot)
+        let receipt = try RendererReceipt.read(layout, engine: descriptor.engineRoot)
         var fragments: [String] = []
         for entry in receipt.entries {
             guard let fragment = try? descriptor.fragment(api: entry.api, renderer: entry.renderer),
