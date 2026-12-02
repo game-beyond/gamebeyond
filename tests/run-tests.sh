@@ -178,6 +178,9 @@ new_fixture
 OLD_APP=$(mktemp -d)
 TMPDIRS+=("$OLD_APP")
 cp -R "$FIXTURE_REPO/bin" "$FIXTURE_REPO/lib" "$OLD_APP/"
+# and its Swift half, which a copy of the checkout shim would not find
+mkdir -p "$OLD_APP/libexec"
+ln -s "$FIXTURE_REPO/app/.build/release/gamebeyond" "$OLD_APP/libexec/gamebeyond"
 sed -i '' "s/^ENGINE_RELEASE_VERSION=.*/ENGINE_RELEASE_VERSION='0.9.0'/" "$OLD_APP/lib/engine-release.sh"
 OLD_NAME=gamebeyond-engine-0.9.0
 RELEASES=$(mktemp -d)
