@@ -1,8 +1,8 @@
-.build/
-.cache/
-artifacts/
-sources/
-toolchains/
+/.build/
+/.cache/
+/artifacts/
+/sources/
+/toolchains/
 *.log
 # checked-in test input that happens to be a captured Wine debug log
 !tests/fixtures/*.log
