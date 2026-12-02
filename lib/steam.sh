@@ -278,6 +278,8 @@ install_client() {
   refresh_env_paths
   [[ -z "$location" ]] || require_destination "$location"
   lock_environment "$id"
+  # it may start Wine in an environment whose engine update was cut short
+  [[ ! -d "$WRAPPER" ]] || finish_interrupted_engine_update
   ensure_environment
   OLD_COPY_KEPT=""
   place_environment "$location"
