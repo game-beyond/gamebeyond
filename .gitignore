@@ -12,3 +12,4 @@ app/Resources/Steam.icns
 /site-preview/
 /.playwright-mcp/
 /.wt/
+.claude/
