@@ -548,16 +548,17 @@ doctor_json() {
     beta_engine=$(cd "$beta_engine" && pwd -P)
     beta_name=$(basename "$beta_engine")
   fi
-  printf '{\n'
-  printf '  "macOS": "%s",\n' "$(sw_vers -productVersion)"
-  printf '  "architecture": "%s",\n' "$(uname -m)"
-  printf '  "freeDisk": "%s",\n' "$(df -h "$HOME" | awk 'NR==2 {print $4}')"
-  printf '  "rosetta": %s,\n' "$rosetta"
   size=$(engine_release_megabytes)
-  printf '  "engineDownloadMegabytes": %s,\n' "${size:-null}"
-  printf '  "d3dmetal": "%s",\n' "$(d3dmetal_latest)"
-  printf '  "gameBeyondEngine": "%s"\n' "$beta_name"
-  printf '}\n'
+  # jq, not printf: a folder name may hold a quote, a backslash or a newline
+  /usr/bin/jq -n \
+    --arg macOS "$(sw_vers -productVersion)" \
+    --arg architecture "$(uname -m)" \
+    --arg freeDisk "$(df -h "$HOME" | awk 'NR==2 {print $4}')" \
+    --argjson rosetta "$rosetta" \
+    --argjson engineDownloadMegabytes "${size:-null}" \
+    --arg d3dmetal "$(d3dmetal_latest)" \
+    --arg gameBeyondEngine "$beta_name" \
+    '{$macOS, $architecture, $freeDisk, $rosetta, $engineDownloadMegabytes, $d3dmetal, $gameBeyondEngine}'
 }
 
 doctor() {
@@ -1350,31 +1351,36 @@ status_json() {
   [[ -n "$(find "$CEF_ROOT" -maxdepth 2 -name steamwebhelper_real.exe -print -quit 2>/dev/null)" ]] && fix='true'
   environment_running && running='true'
 
-  printf '{\n'
-  printf '  "wrapper": "%s",\n' "$WRAPPER"
-  printf '  "dataRoot": "%s",\n' "$DATA_ROOT"
-  printf '  "environments": "%s",\n' "$ENVIRONMENTS"
-  printf '  "supported": %s,\n' "$supported"
-  printf '  "engine": "%s",\n' "$engine"
-  printf '  "profile": "%s",\n' "$(current_profile)"
-  printf '  "desktop": "%s",\n' "$(current_desktop)"
-  printf '  "msync": %s,\n' "$msync"
-  printf '  "windows": "%s",\n' "$(windows_version)"
-  printf '  "homeAccess": "%s",\n' "$(home_access)"
-  printf '  "retina": "%s",\n' "$(retina)"
-  printf '  "d3dmetal": "%s",\n' "$(d3dmetal_version)"
-  printf '  "d3dmetalAvailable": "%s",\n' "$(d3dmetal_latest)"
-  printf '  "dlss": "%s",\n' "$(dlss)"
-  printf '  "dlssAvailable": %s,\n' "$(dlss_available)"
-  printf '  "installedComponents": %s,\n' "$(installed_components_json)"
-  printf '  "steamInstalled": %s,\n' "$steam"
-  printf '  "steamUIFix": %s,\n' "$fix"
-  printf '  "running": %s,\n' "$running"
-  printf '  "activeRenderers": %s,\n' "$active_renderers"
-  printf '  "icon": "%s",\n' "$(environment_icon)"
-  printf '  "lastPlayed": "%s",\n' "$(last_played)"
-  printf '  "steamRunning": %s\n' "$(steam_running && echo true || echo false)"
-  printf '}\n'
+  # jq, not printf: a path, a name or a folder may hold a quote, a backslash
+  # or a newline, and one unescaped breaks the app's whole page
+  /usr/bin/jq -n \
+    --arg wrapper "$WRAPPER" \
+    --arg dataRoot "$DATA_ROOT" \
+    --arg environments "$ENVIRONMENTS" \
+    --argjson supported "$supported" \
+    --arg engine "$engine" \
+    --arg profile "$(current_profile)" \
+    --arg desktop "$(current_desktop)" \
+    --argjson msync "$msync" \
+    --arg windows "$(windows_version)" \
+    --arg homeAccess "$(home_access)" \
+    --arg retina "$(retina)" \
+    --arg d3dmetal "$(d3dmetal_version)" \
+    --arg d3dmetalAvailable "$(d3dmetal_latest)" \
+    --arg dlss "$(dlss)" \
+    --argjson dlssAvailable "$(dlss_available)" \
+    --argjson installedComponents "$(installed_components_json)" \
+    --argjson steamInstalled "$steam" \
+    --argjson steamUIFix "$fix" \
+    --argjson running "$running" \
+    --argjson activeRenderers "$active_renderers" \
+    --arg icon "$(environment_icon)" \
+    --arg lastPlayed "$(last_played)" \
+    --argjson steamRunning "$(steam_running && echo true || echo false)" \
+    '{$wrapper, $dataRoot, $environments, $supported, $engine, $profile, $desktop, $msync,
+      $windows, $homeAccess, $retina, $d3dmetal, $d3dmetalAvailable, $dlss, $dlssAvailable,
+      $installedComponents, $steamInstalled, $steamUIFix, $running, $activeRenderers, $icon,
+      $lastPlayed, $steamRunning}'
 }
 
 status() {

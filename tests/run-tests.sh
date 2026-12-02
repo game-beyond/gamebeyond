@@ -1619,6 +1619,12 @@ run windows win81 >/dev/null
 check_true "a linked hive stays linked and is written where it leads" \
   "$([[ -L "$USER_REG" ]] && grep -c '"Version"="win81"' "$ROOT/user.reg.real")"
 rm "$USER_REG" && mv "$ROOT/user.reg.real" "$USER_REG"
+# Registry keys ignore case: written into a header spelled otherwise, a value
+# reads back.
+printf '\n[Software\\\\Wine\\\\mac driver] 1788606174\n"RetinaMode"="n"\n' >> "$USER_REG"
+run retina on >/dev/null
+check "a value under a header in other case reads back" "on:1" \
+  "$(status_field retina):$(grep -ci '^\[Software\\\\Wine\\\\Mac Driver\]' "$USER_REG")"
 check_true "rejects a version Wine does not know" \
   "$(run windows win95 | grep -c 'error:')"
 
@@ -2124,6 +2130,21 @@ check "and leaves no file of it behind" "0" "$(find "$GAME_DIR" -name '*.dll' | 
 chmod 755 "$GAME_DIR/tools"
 check "so the next try places it" "64 d3d11" "$(run graphics dxvk --game 620 >/dev/null; cat "$GAME_DIR/bin/d3d11.dll" 2>/dev/null)"
 run graphics auto --game 620 >/dev/null
+
+# The receipt sits where a Windows program can write: it names nothing
+# outside the game, and no link, that is then deleted.
+OUTSIDE_DLL="$STEAM_DIR/steamapps/common/outside.dll"
+printf 'mine\n' > "$OUTSIDE_DLL"
+printf 'mine\n' > "$ROOT/absolute.dll"
+printf 'mine\n' > "$ROOT/linked.dll"
+ln -s "$ROOT/linked.dll" "$GAME_DIR/bin/link.dll"
+/usr/bin/jq -nc --arg absolute "$ROOT/absolute.dll" '["../outside.dll", $absolute, "bin/link.dll"]' \
+  > "$GAME_DIR/.gamebeyond-graphics.json"
+RECEIPT_OUT=$(run graphics auto --game 620)
+check "a crafted graphics receipt touches nothing it should not" "mine:mine:mine:1" \
+  "$(cat "$OUTSIDE_DLL"):$(cat "$ROOT/absolute.dll"):$(cat "$ROOT/linked.dll"):$([[ -L "$GAME_DIR/bin/link.dll" ]] && echo 1)"
+check "and says so for each" "3" "$(grep -c '^warning: left .* alone' <<<"$RECEIPT_OUT")"
+rm -f "$GAME_DIR/bin/link.dll" "$OUTSIDE_DLL"
 
 run_env mygame new-env 'My Game' >/dev/null
 own_graphics() {
@@ -2758,6 +2779,18 @@ check_true "and one cleanup that dies skips no other" \
   "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c \
        'source "$1"; root=$2; first() { : > "$root/first-ran"; }; failing() { die broken; }; on_exit first; on_exit failing' \
        _ "$FIXTURE_REPO/bin/gamebeyond" "$ROOT" >/dev/null 2>&1; [[ -e "$ROOT/first-ran" ]] && echo 1)"
+
+# Printed as JSON by jq: a quote or a backslash in a path or a folder name
+# keeps it one valid document.
+ODD_NAME='He said "hi" \ there'
+ODD_ROOT="$ROOT/$ODD_NAME"
+mkdir -p "$ODD_ROOT/D3DMetal/$ODD_NAME/external" "$ODD_ROOT/D3DMetal/$ODD_NAME/wine"
+: > "$ODD_ROOT/D3DMetal/$ODD_NAME/external/libd3dshared.dylib"
+make_fixture "$ODD_ROOT" >/dev/null 2>&1
+odd_json() { GAMEBEYOND_ROOT="$ODD_ROOT" GAMEBEYOND_DATA="$ODD_ROOT" "$FIXTURE_REPO/bin/gamebeyond" "$1" --json; }
+check "status --json stays valid with a quote and a backslash" "$ODD_ROOT|$ODD_NAME" \
+  "$(odd_json status | /usr/bin/jq -er '.dataRoot + "|" + .d3dmetalAvailable')"
+check "doctor --json too" "$ODD_NAME" "$(odd_json doctor | /usr/bin/jq -er '.d3dmetal')"
 
 printf 'packaging\n'
 # gamebeyond sources lib/*.sh, so a bundle without them runs nothing.

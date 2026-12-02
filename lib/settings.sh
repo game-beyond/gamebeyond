@@ -191,7 +191,8 @@ home_access() {
 # backslashes; user.reg doubles them in its section headers.
 user_reg_value() {
   REG_HEADER="[${1//\\/\\\\}]" REG_NAME="\"$2\"=" awk '
-    /^\[/ { inside = index($0, ENVIRON["REG_HEADER"]) == 1; next }
+    # registry keys ignore case, as set_reg_value matches them
+    /^\[/ { inside = index(tolower($0), tolower(ENVIRON["REG_HEADER"])) == 1; next }
     inside && index($0, ENVIRON["REG_NAME"]) == 1 {
       value = substr($0, length(ENVIRON["REG_NAME"]) + 1)
       gsub(/^"|"$/, "", value)
