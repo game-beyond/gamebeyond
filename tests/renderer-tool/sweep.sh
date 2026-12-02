@@ -10,7 +10,7 @@ tree() {   # files with mode and hash, receipt normalised to prefix-relative pat
   (cd "$1" && find . -print0 | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
     [ "$f" = ./.gamebeyond-renderer.lock ] && continue
     if [ "$f" = ./.gamebeyond-renderer.json ]; then
-      echo "receipt: $(/usr/bin/jq -c 'del(.schema) | .entries[].files[] |= del(.prefix_path) | .entries[].files[].path |= sub(".*/drive_c/"; "drive_c/")' "$f")"
+      echo "receipt: $(/usr/bin/jq -S -c 'del(.schema) | .entries[].files[] |= del(.prefix_path) | .entries[].files[].path |= sub(".*/drive_c/"; "drive_c/")' "$f")"
     elif [ -d "$f" ]; then echo "D $f $(stat -f %Lp "$f")"
     else echo "F $f $(stat -f %Lp "$f") $(shasum -a 256 < "$f" | cut -c1-16)"; fi
   done)
@@ -19,10 +19,10 @@ tree() {   # files with mode and hash, receipt normalised to prefix-relative pat
 step() {   # step <prefix> <args...>: one command's output, exit code and resulting tree
   local p=$1; shift
   echo "## $*"
-  /bin/bash "$TOOL" "$@" --prefix "$p" >"$W/out" 2>"$W/err"; echo "exit $?"
+  "$TOOL" "$@" --prefix "$p" >"$W/out" 2>"$W/err"; echo "exit $?"
   sed 's/^/out: /' "$W/out"; sed 's/^/err: /' "$W/err"
-  /bin/bash "$TOOL" status --prefix "$p" | sed 's/^/status: /'
-  /bin/bash "$TOOL" status --prefix "$p" --json | /usr/bin/jq -c . | sed 's/^/json: /'
+  "$TOOL" status --prefix "$p" | sed 's/^/status: /'
+  "$TOOL" status --prefix "$p" --json | /usr/bin/jq -S -c . | sed 's/^/json: /'
   tree "$p"
 }
 
@@ -61,8 +61,8 @@ done
 echo; echo "=== prefix-free commands"
 for args in "list" "list --json" "capabilities" "env --api d3d10 --renderer dxvk" "env --api d3d11" \
             "env --api d3d12" "help" "install --api d3d11" "env --api d3d13" "bogus"; do
-  echo "## $args"; /bin/bash "$TOOL" $args 2>&1 | shasum -a 256 | cut -c1-16; echo "exit ${PIPESTATUS[0]}"
+  echo "## $args"; "$TOOL" $args 2>&1 | shasum -a 256 | cut -c1-16; echo "exit ${PIPESTATUS[0]}"
 done
 for args in "remove" "status" "install --api d3d11 --renderer dxvk --prefix /nonexistent"; do
-  echo "## $args"; /bin/bash "$TOOL" $args 2>&1; echo "exit $?"
+  echo "## $args"; "$TOOL" $args 2>&1; echo "exit $?"
 done

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # renderer tool harness: runs each case against old and new tool copies.
-#   harness.sh <old|new> [case...]
+#   harness.sh <old|new> [case...]   (run.sh lays out old/ and new/ and runs this)
 set -u
 S=$(cd "$(dirname "$0")" && pwd -P)
 WHICH=$1; shift
@@ -12,8 +12,8 @@ ok()  { echo "  PASS $*"; pass=$((pass + 1)); }
 bad() { echo "  FAIL $*"; fail=$((fail + 1)); }
 check() { local name=$1; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
 
-run() { /bin/bash "$TOOL" "$@"; }
-shimmed() { PATH="$SHIM:$PATH" /bin/bash "$TOOL" "$@"; }
+run() { "$TOOL" "$@"; }
+shimmed() { PATH="$SHIM:$PATH" "$TOOL" "$@"; }
 
 # mkprefix <dir> [win32]: originals for d3d9, d3d11, dxgi, d3d10; none for d3d10_1, d3d10core
 mkprefix() {
@@ -33,6 +33,8 @@ snapshot() {
     [ "$f" = ./.gamebeyond-renderer.lock ] && continue
     if [ -L "$f" ]; then echo "L $f"
     elif [ -d "$f" ]; then echo "D $f"
+    elif [ "$f" = ./.gamebeyond-renderer.json ]; then   # by content, not by bytes
+      echo "F $f $({ /usr/bin/jq -S . "$f" 2>/dev/null || cat "$f"; } | shasum -a 256 | cut -c1-16)"
     else echo "F $f $(stat -f %z "$f") $(shasum -a 256 < "$f" | cut -c1-16)"; fi
   done)
 }
@@ -209,7 +211,7 @@ interrupt() {   # interrupt <shim-var> <call> [group]: SIGINT during that cp/mv 
   before=$(snapshot "$CASE/p"); mkdir "$CASE/state"
   set -m
   env "$var=$call" GBE_SHIM_STATE="$CASE/state" PATH="$SHIM:$PATH" \
-    /bin/bash "$TOOL" install --api d3d10 --renderer dxmt --prefix "$CASE/p" >"$CASE/out" 2>&1 &
+    "$TOOL" install --api d3d10 --renderer dxmt --prefix "$CASE/p" >"$CASE/out" 2>&1 &
   pid=$!
   set +m
   local tries=0
@@ -268,9 +270,9 @@ case_a3_refuse() {
   for d in dxvk dxmt; do ln -s "$SHARE/$d" "$engine/share/gamebeyond/renderers/$d"; done
   /usr/bin/jq '(.renderers[] | select(.id == "dxmt") | .apis[] | select(.api == "d3d10")) |= (.status = "unavailable" | .reason = "test")'     "$SHARE/renderers.json" > "$engine/share/gamebeyond/renderers/renderers.json"
   new_case; mkprefix "$CASE/p"
-  /bin/bash "$engine/bin/engine-renderer.sh" install --api d3d10 --renderer dxvk --prefix "$CASE/p" >/dev/null
+  "$engine/bin/engine-renderer.sh" install --api d3d10 --renderer dxvk --prefix "$CASE/p" >/dev/null
   before=$(snapshot "$CASE/p")
-  /bin/bash "$engine/bin/engine-renderer.sh" install --api d3d11 --renderer dxmt --prefix "$CASE/p" >"$CASE/out" 2>&1; rc=$?
+  "$engine/bin/engine-renderer.sh" install --api d3d11 --renderer dxmt --prefix "$CASE/p" >"$CASE/out" 2>&1; rc=$?
   check "a3: install refused (exit $rc)" [ $rc = 1 ]
   check "a3: refusal names the shared API" grep -q "shares DLLs with d3d10" "$CASE/out"
   check "a3: refused install changes nothing" same_tree "$CASE/p" "$before"
@@ -341,7 +343,7 @@ kill_matrix() {   # kill_matrix <label> <setup-commands> <command>: SIGKILL at e
     mkdir "$CASE/state"
     set -m
     env GBE_SLOW_MV=$at GBE_SHIM_STATE="$CASE/state" PATH="$SHIM:$PATH" \
-      /bin/bash "$TOOL" $command --prefix "$CASE/p" >/dev/null 2>&1 &
+      "$TOOL" $command --prefix "$CASE/p" >/dev/null 2>&1 &
     pid=$!
     set +m
     reached=0
@@ -400,21 +402,25 @@ case_lock_edges() {
   new_case; mkprefix "$CASE/p"; mkfifo "$CASE/p/.gamebeyond-renderer.lock"
   run install --api d3d9 --renderer dxvk --prefix "$CASE/p" >/dev/null 2>"$CASE/err"; rc=$?
   check "lock: a FIFO lock is refused ($rc)" [ $rc = 2 ]
-  engine="$S/engine-noperl"; rm -rf "$engine"; mkdir -p "$engine/bin"
-  sed 's|^PERL=/usr/bin/perl|PERL=/nonexistent/perl|' "$TOOL" > "$engine/bin/engine-renderer.sh"; ln -s "$S/$WHICH/share" "$engine/share"
-  new_case; mkprefix "$CASE/p"
-  /bin/bash "$engine/bin/engine-renderer.sh" install --api d3d9 --renderer dxvk --prefix "$CASE/p" >/dev/null 2>"$CASE/err"; rc=$?
-  check "lock: no perl stops with a clear error ($rc)" eval '[ $rc = 2 ] && grep -q "perl is missing" "$CASE/err" && [ ! -e "$CASE/p/.gamebeyond-renderer.json" ]'
-  # no child of the tool holds the lock: while a rename is paused, only perl has it open
+  # the shell tool's lock is held by a perl child; the Swift tool holds it itself
+  if grep -q '^PERL=' "$TOOL"; then
+    engine="$S/engine-noperl"; rm -rf "$engine"; mkdir -p "$engine/bin"
+    sed 's|^PERL=/usr/bin/perl|PERL=/nonexistent/perl|' "$TOOL" > "$engine/bin/engine-renderer.sh"; ln -s "$S/$WHICH/share" "$engine/share"
+    chmod +x "$engine/bin/engine-renderer.sh"
+    new_case; mkprefix "$CASE/p"
+    "$engine/bin/engine-renderer.sh" install --api d3d9 --renderer dxvk --prefix "$CASE/p" >/dev/null 2>"$CASE/err"; rc=$?
+    check "lock: no perl stops with a clear error ($rc)" eval '[ $rc = 2 ] && grep -q "perl is missing" "$CASE/err" && [ ! -e "$CASE/p/.gamebeyond-renderer.json" ]'
+  fi
+  # no child of the tool holds the lock: while a rename is paused, only the holder has it open
   new_case; mkprefix "$CASE/p"; mkdir "$CASE/state"
   set -m
-  env GBE_SLOW_MV=2 GBE_SHIM_STATE="$CASE/state" PATH="$SHIM:$PATH" /bin/bash "$TOOL" install --api d3d9 --renderer dxvk --prefix "$CASE/p" >/dev/null 2>&1 &
+  env GBE_SLOW_MV=2 GBE_SHIM_STATE="$CASE/state" PATH="$SHIM:$PATH" "$TOOL" install --api d3d9 --renderer dxvk --prefix "$CASE/p" >/dev/null 2>&1 &
   local pid=$!
   set +m
   while [ ! -e "$CASE/state/mark" ]; do sleep 0.05; done
   local holders; holders=$(lsof -t "$CASE/p/.gamebeyond-renderer.lock" 2>/dev/null | while read -r h; do ps -o comm= -p "$h"; done | sort -u | tr '\n' ' ')
   wait $pid
-  check "lock: only perl holds the lock while the tool runs ($holders)" [ "$holders" = "/usr/bin/perl " ]
+  check "lock: only ${LOCK_HOLDER:-/usr/bin/perl} holds the lock while the tool runs ($holders)" [ "$holders" = "${LOCK_HOLDER:-/usr/bin/perl} " ]
 }
 
 case_receipt_shapes() {
