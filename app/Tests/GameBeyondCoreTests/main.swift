@@ -590,14 +590,16 @@ t.expect(SystemReport.parse(reportJSON)?.offersEngineDownload == false,
          "nothing is offered while the pinned engine is here")
 t.expect(noBeta?.offersEngineDownload == true, "the first engine is offered")
 t.expect(noBeta?.engineUpdateAvailable == false, "and not as an update")
-// After an app update that pins a newer engine, the older one still works.
+// After an app update that pins another engine, the staged one still works.
 let olderEngine = SystemReport.parse(reportJSON.replacingOccurrences(
     of: "\"pinnedEngineStaged\": true", with: "\"pinnedEngineStaged\": false, \"engineDownloadMegabytes\": 228"))
-t.expect(olderEngine?.engineUpdateAvailable == true, "an older engine alone means a newer one is offered")
+t.expect(olderEngine?.engineUpdateAvailable == true, "another engine alone means the pinned one is offered")
 t.expect(olderEngine?.offersEngineDownload == true, "with the same download row")
 t.expect(olderEngine?.isReady == true, "and nothing is blocked meanwhile")
-t.expectEqual(olderEngine?.engineDownloadPrompt, "A newer Windows engine is available (about 228 MB).",
-              "says it is newer, and its size")
+// neutral: the staged one may be a newer local build, not an older release
+t.expectEqual(olderEngine?.engineDownloadPrompt,
+              "This version of GameBeyond uses a different Windows engine (about 228 MB).",
+              "says it is a different one, and its size")
 t.expectEqual(olderEngine?.engineDownloadDetail,
               "New games will use it. Your games keep the one they have.",
               "says what changes")

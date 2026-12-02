@@ -16,7 +16,7 @@ extension GameBeyondModel {
 
 /// The first-run offer. Nothing installs or plays without the engine, so
 /// until it is here this is the first thing on Home and in Add a Game. After
-/// an app update that pins a newer engine it offers that one instead.
+/// an app update that pins another engine it offers that one instead.
 struct EngineDownloadRow: View {
     @ObservedObject var model: GameBeyondModel
 
