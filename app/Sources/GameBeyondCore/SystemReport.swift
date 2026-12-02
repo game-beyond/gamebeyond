@@ -13,6 +13,9 @@ public struct SystemReport: Equatable, Sendable, Decodable {
     public let gameBeyondEngine: String?
     /// The size of the engine download, nil while the release is not pinned.
     public let engineDownloadMegabytes: Int?
+    /// Whether the engine this app pins is downloaded. After an app update
+    /// it is not, while the older one stays in use for new games.
+    public let pinnedEngineStaged: Bool
 
     /// The newest copy of Apple's D3DMetal the user has added; empty or
     /// absent when there is none.
@@ -31,10 +34,23 @@ public struct SystemReport: Equatable, Sendable, Decodable {
     /// Nothing can be installed or played until the engine is downloaded.
     public var needsEngine: Bool { (gameBeyondEngine ?? "").isEmpty }
 
+    /// An older engine works, so this is an offer, not a requirement.
+    public var engineUpdateAvailable: Bool { !needsEngine && !pinnedEngineStaged }
+
+    public var offersEngineDownload: Bool { needsEngine || engineUpdateAvailable }
+
     /// What the download offer says, with its size when it is known.
     public var engineDownloadPrompt: String {
         let size = engineDownloadMegabytes.map { " (about \($0) MB)" } ?? ""
-        return "GameBeyond needs its Windows engine\(size)."
+        return engineUpdateAvailable
+            ? "A newer Windows engine is available\(size)."
+            : "GameBeyond needs its Windows engine\(size)."
+    }
+
+    public var engineDownloadDetail: String {
+        engineUpdateAvailable
+            ? "New games will use it. Your games keep the one they have."
+            : "Downloaded once, for every game."
     }
 
     public static func parse(_ output: String) -> SystemReport? {
