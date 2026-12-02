@@ -1,0 +1,22 @@
+GameBeyond: keep the chosen Vulkan library while D3DMetal is the backend
+
+CodeWeavers' CX_LIBVULKAN hook is honoured only while
+CX_ACTIVE_GRAPHICS_BACKEND reads "wined3d". A launcher environment on a
+user-supplied D3DMetal exports "d3dmetal" for every process, so a game in it
+that draws through Vulkan instead (DXVK placed beside one game, DXVK for
+Direct3D 9, vkd3d) fell back to the Khronos loader, which hides MoltenVK from
+callers that do not ask for portability enumeration: DXVK 1.10 then fails with
+"Failed to create Vulkan 1.1 instance". D3DMetal does not use Vulkan, so the
+two never conflict.
+
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -3005,7 +3005,7 @@
+     /* CW HACK 25909: Allow specifying libvulkan */
+     if (!(libvulkan = getenv( "CX_LIBVULKAN" )) ||
+         !(graphics_backend = getenv( "CX_ACTIVE_GRAPHICS_BACKEND" )) ||
+-        strcmp( graphics_backend, "wined3d" ))
++        (strcmp( graphics_backend, "wined3d" ) && strcmp( graphics_backend, "d3dmetal" )))
+         libvulkan = SONAME_LIBVULKAN;
+     else
+         ERR( "Using %s\n", libvulkan );

@@ -1,0 +1,16 @@
+DXMT v0.74: include <iterator> where std::back_inserter is used.
+
+include/ftl.hpp calls std::back_inserter but includes only <algorithm> and
+friends. The libc++ in llvm-mingw 20260826 no longer pulls <iterator> in
+through them, so every file including ftl.hpp failed to compile.
+
+--- a/include/ftl.hpp	2026-10-03 21:35:34
++++ b/include/ftl.hpp	2026-10-03 21:35:34
+@@ -3,6 +3,7 @@
+ #include <utility>
+ #include <vector>
+ #include <algorithm>
++#include <iterator>
+ 
+ template <class Tp, typename Func>
+ auto operator | (const std::vector<Tp> &vec, Func &&f)  {

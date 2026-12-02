@@ -1,0 +1,58 @@
+GameBeyond: answer the TRIM storage property, from upstream Wine
+
+mountmgr.sys returned NOT_SUPPORTED for StorageDeviceTrimProperty.
+Rockstar Games Launcher 1.0.110 queries the disk's storage properties
+while mapping disks and then reports 0 bytes free on C:. Backports the
+upstream Wine handling: TRIM enabled, plus the header-sized first query,
+and the DEVICE_TRIM_DESCRIPTOR definition.
+
+diff --color -ru a/dlls/mountmgr.sys/device.c b/dlls/mountmgr.sys/device.c
+--- a/dlls/mountmgr.sys/device.c	2026-11-08 20:30:09
++++ b/dlls/mountmgr.sys/device.c	2026-11-08 20:30:34
+@@ -1619,6 +1619,30 @@
+         }
+         break;
+     }
++    case StorageDeviceTrimProperty:
++    {
++        DEVICE_TRIM_DESCRIPTOR *d = irp->AssociatedIrp.SystemBuffer;
++
++        if (irpsp->Parameters.DeviceIoControl.OutputBufferLength < sizeof(STORAGE_DESCRIPTOR_HEADER))
++            status = STATUS_INVALID_PARAMETER;
++        else
++        {
++            if (irpsp->Parameters.DeviceIoControl.OutputBufferLength < sizeof(*d))
++            {
++                d->Version = d->Size = sizeof(*d);
++                irp->IoStatus.Information = sizeof(STORAGE_DESCRIPTOR_HEADER);
++            }
++            else
++            {
++                FIXME( "Returning TRUE for StorageDeviceTrimProperty.\n" );
++                d->Version = d->Size = sizeof(*d);
++                d->TrimEnabled = TRUE;
++                irp->IoStatus.Information = sizeof(*d);
++            }
++            status = STATUS_SUCCESS;
++        }
++        break;
++    }
+ 
+     default:
+         FIXME( "Unsupported property %#x\n", query->PropertyId );
+diff --color -ru a/include/ntddstor.h b/include/ntddstor.h
+--- a/include/ntddstor.h	2026-11-08 20:30:09
++++ b/include/ntddstor.h	2026-11-08 20:30:34
+@@ -266,6 +266,12 @@
+     BOOLEAN                     IncursSeekPenalty;
+ } DEVICE_SEEK_PENALTY_DESCRIPTOR, *PDEVICE_SEEK_PENALTY_DESCRIPTOR;
+ 
++typedef struct _DEVICE_TRIM_DESCRIPTOR {
++    DWORD                       Version;
++    DWORD                       Size;
++    BOOLEAN                     TrimEnabled;
++} DEVICE_TRIM_DESCRIPTOR, *PDEVICE_TRIM_DESCRIPTOR;
++
+ typedef struct _STORAGE_DESCRIPTOR_HEADER {
+     ULONG                       Version;
+     ULONG                       Size;

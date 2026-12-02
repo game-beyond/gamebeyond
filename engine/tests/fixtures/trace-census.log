@@ -1,0 +1,9 @@
+0110:trace:d3d11:d3d11_device_context_Draw iface 0x7ffe1234, vertex_count 4, start_vertex_location 0.
+0110:trace:d3d11:d3d11_device_context_Draw iface 0x7ffe1234, vertex_count 4, start_vertex_location 0.
+0110:trace:d3d:wined3d_device_context_draw context 0xdeadbeef, start_idx 0, index_count 4.
+0110:trace:vulkan:thunk32_vkGetEventStatus args 0x00123456, event 12345678
+0110:warn:d3d:wined3d_query_get_data Query 0x1111 is busy.
+0110:err:vulkan:vulkan_init_once Using libMoltenVK.dylib
+0110:fixme:d3d:adapter_vk_init_driver_info Failed to retrieve GPU description for device "Apple M3 Pro" 106b:1b0003f1.
+this line has no wine debug prefix and must be ignored
+0110:trace:d3d11:d3d11_device_context_Draw iface 0x00007ff8abcd, vertex_count 4, start_vertex_location 0.

@@ -10,6 +10,17 @@ body:
     validations:
       required: true
   - type: dropdown
+    id: area
+    attributes:
+      label: Part
+      description: Where the problem is, if you know
+      options:
+        - Not sure
+        - App
+        - Engine (the Wine build in engine/)
+    validations:
+      required: false
+  - type: dropdown
     id: launcher
     attributes:
       label: Launcher

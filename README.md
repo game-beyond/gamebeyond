@@ -60,9 +60,9 @@ kinds of report help.
 
 - `app/` is a native SwiftUI app. It calls `bin/gamebeyond`, a Bash command
   that does every Wine operation (`lib/` holds its parts).
-- [GameBeyondEngine](https://github.com/game-beyond/gamebeyond-engine) is the
-  Wine build that runs the games. It is built from open source in its own
-  repository and is never inside the app: the app downloads the release
+- [`engine/`](engine) is GameBeyondEngine, the Wine build that runs the
+  games. It is built from open source, released on its own `engine-v*` tags
+  and never inside the app: the app downloads the release
   pinned in `lib/engine-release.sh` on first run and checks its SHA-256.
 - `compat/` holds small fixes that make the Steam and Rockstar launchers'
   sign-in windows work under Wine.
@@ -91,7 +91,9 @@ that publishes it.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). The app bundle holds this repository's code
+MIT, see [LICENSE](LICENSE), except [`engine/`](engine), which is
+LGPL-2.1-or-later, see [engine/LICENSE](engine/LICENSE): a file is under the
+nearest LICENSE in its folder or above. The app bundle holds the app's code
 and [Sparkle](https://sparkle-project.org), which updates the app (MIT; its
 notice ships in the bundle as `runtime/LICENSE.sparkle`). GameBeyondEngine is
 LGPL-2.1-or-later Wine plus libraries under their own licences, each shipped

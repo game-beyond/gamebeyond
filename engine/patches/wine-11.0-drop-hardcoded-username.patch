@@ -1,0 +1,100 @@
+GameBeyond: drop CodeWeavers' hardcoded Windows user name (CrossOver Hack 12735)
+
+The audited CrossOver 26.3.0 Wine drop forces the Windows user name to
+"crossover" in two places, which is how a fresh prefix ends up with
+C:\users\crossover and how GetUserName() answers inside the engine. That is
+CrossOver product branding, not a technical requirement, and it must not
+surface in GameBeyond.
+
+  dlls/advapi32/advapi.c   GetUserNameA/W return the literal unless the
+                           CX_REPORT_REAL_USERNAME escape hatch is set.
+  dlls/shell32/shellpath.c %USERPROFILE% expands to <profiles>\crossover.
+
+Both hunks restore upstream Wine 11.0 behaviour: the name comes from
+WINEUSERNAME, and %USERPROFILE% is built from GetUserNameW().
+
+Upstream then derives WINEUSERNAME from the Unix account, which would make a
+prefix's identity depend on whoever created it. The third hunk stops
+ntdll from overwriting a WINEUSERNAME the caller exported, so the engine can
+pin one stable identity; with nothing exported, upstream behaviour is
+unchanged. bin/engine-env.sh and scripts/create-prefix.sh export "gamebeyond".
+
+Applied to sources/crossover-26.3.0/wine by scripts/lib/apply-wine-patches.sh.
+diff -u a/dlls/advapi32/advapi.c b/dlls/advapi32/advapi.c
+--- a/dlls/advapi32/advapi.c
++++ b/dlls/advapi32/advapi.c
+@@ -48,16 +48,6 @@
+     DWORD len = GetEnvironmentVariableA( "WINEUSERNAME", name, *size );
+     BOOL ret;
+ 
+-    /* CrossOver Hack 12735: Use a consistent username */
+-    if (!getenv( "CX_REPORT_REAL_USERNAME" ))
+-    {
+-        len = sizeof("crossover");
+-        if ((ret = (len <= *size))) strcpy( name, "crossover" );
+-        else SetLastError( ERROR_INSUFFICIENT_BUFFER );
+-        *size = len;
+-        return ret;
+-    }
+-
+     if (!len) return FALSE;
+     if ((ret = (len < *size))) len++;
+     else SetLastError( ERROR_INSUFFICIENT_BUFFER );
+@@ -72,16 +62,6 @@
+ {
+     DWORD len = GetEnvironmentVariableW( L"WINEUSERNAME", name, *size );
+     BOOL ret;
+-
+-    /* CrossOver Hack 12735: Use a consistent username */
+-    if (!getenv( "CX_REPORT_REAL_USERNAME" ))
+-    {
+-        len = ARRAY_SIZE( L"crossover" );
+-        if ((ret = (len <= *size))) wcscpy( name, L"crossover" );
+-        else SetLastError( ERROR_INSUFFICIENT_BUFFER );
+-        *size = len;
+-        return ret;
+-    }
+ 
+     if (!len) return FALSE;
+     if ((ret = (len < *size))) len++;
+diff -u a/dlls/ntdll/unix/env.c b/dlls/ntdll/unix/env.c
+--- a/dlls/ntdll/unix/env.c	2026-09-12 11:31:13
++++ b/dlls/ntdll/unix/env.c	2026-09-12 11:31:40
+@@ -1029,6 +1029,7 @@
+  */
+ static void add_dynamic_environment( WCHAR **env, SIZE_T *pos, SIZE_T *size )
+ {
++    static const WCHAR wineusernameW[] = {'W','I','N','E','U','S','E','R','N','A','M','E'};
+     unsigned int i;
+     char str[22];
+ 
+@@ -1048,7 +1049,11 @@
+     snprintf( str, sizeof(str), "WINEDLLDIR%u", i );
+     append_envW( env, pos, size, str, NULL );
+     add_system_dll_path_var( env, pos, size );
+-    append_envA( env, pos, size, "WINEUSERNAME", user_name );
++    /* GameBeyond: upstream derives the Windows user name from the Unix account,
++     * which makes a prefix's identity depend on whoever created it. An explicit
++     * WINEUSERNAME in the environment is the engine's own identity, so keep it. */
++    if (!find_env_var( *env, *pos, wineusernameW, ARRAY_SIZE(wineusernameW) ))
++        append_envA( env, pos, size, "WINEUSERNAME", user_name );
+     if (unix_cp.CodePage != CP_UTF8)
+     {
+         snprintf( str, sizeof(str), "%u", unix_cp.CodePage );
+diff -u a/dlls/shell32/shellpath.c b/dlls/shell32/shellpath.c
+--- a/dlls/shell32/shellpath.c	2026-09-12 11:31:13
++++ b/dlls/shell32/shellpath.c	2026-09-12 11:31:30
+@@ -2632,10 +2632,11 @@
+         }
+         else if (!wcsnicmp(szTemp, L"%USERPROFILE%", lstrlenW(L"%USERPROFILE%")))
+         {
+-            /* CrossOver Hack 12735 */
+-            static const WCHAR userName[] = {'c','r','o','s','s','o','v','e','r',0};
++            WCHAR userName[MAX_PATH];
++            DWORD userLen = MAX_PATH;
+ 
+             lstrcpyW(szDest, szProfilesPrefix);
++            GetUserNameW(userName, &userLen);
+             PathAppendW(szDest, userName);
+             PathAppendW(szDest, szTemp + lstrlenW(L"%USERPROFILE%"));
+         }

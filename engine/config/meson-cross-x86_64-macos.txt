@@ -1,0 +1,36 @@
+# meson cross file: x86_64 Mach-O on an arm64 macOS host.
+#
+# The engine's unix side is x86_64, so every L1-L3
+# library meson builds is a cross build even though the OS is the same.
+# meson cannot infer this from the host, hence this file.
+#
+# Deliberately path-free so it is reproducible from any checkout: the staged
+# prefix is injected by scripts/setup-deps.sh through PKG_CONFIG_LIBDIR and
+# -Dc_args/-Dc_link_args, never hard-coded here.
+#
+# needs_exe_wrapper = false is a factual claim about this host, not a shortcut:
+# Rosetta 2 executes x86_64 Mach-O binaries directly, so meson's compiled
+# feature probes really do run. scripts/check-host.sh asserts Rosetta first.
+
+[binaries]
+c       = ['clang',   '-arch', 'x86_64']
+cpp     = ['clang++', '-arch', 'x86_64']
+objc    = ['clang',   '-arch', 'x86_64']
+objcpp  = ['clang++', '-arch', 'x86_64']
+ar      = 'ar'
+ranlib  = 'ranlib'
+strip   = 'strip'
+ld      = 'ld'
+nm      = 'nm'
+pkg-config = 'pkg-config'
+
+[host_machine]
+system     = 'darwin'
+kernel     = 'xnu'
+subsystem  = 'macos'
+cpu_family = 'x86_64'
+cpu        = 'x86_64'
+endian     = 'little'
+
+[properties]
+needs_exe_wrapper = false

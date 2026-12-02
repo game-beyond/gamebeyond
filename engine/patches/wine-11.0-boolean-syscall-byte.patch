@@ -1,0 +1,27 @@
+GameBeyond: test only the byte of NtQueryDirectoryObject's BOOLEAN arguments
+
+A Windows caller may set a BOOLEAN stack argument with a byte store and leave
+the rest of the slot stale; the x86-64 syscall dispatcher copies the slot
+whole, and clang on macOS assumes a char argument arrives zero-extended, so it
+tests 32 bits. `restart` then reads TRUE on every call and enumeration of an
+object directory never ends: GetLogicalDrives() spins forever. Rockstar Games
+Launcher's folder picker froze on it and its install dialog showed 0 bytes free.
+Same fix as protium's 0001-ntdll-test-only-the-byte-of-a-BOOLEAN-syscall-argument.
+
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -2081,9 +2081,13 @@
+                                         ULONG *context, ULONG *ret_size )
+ {
+     unsigned int status, i, count, total_len, pos, used_size, used_count, strpool_head;
+-    ULONG index = restart ? 0 : *context;
++    ULONG index;
+     struct directory_entry *entries;
++
++    /* only the low byte is defined; make the compiler forget it assumed more */
++    __asm__( "" : "+r" (single_entry), "+r" (restart) );
+ 
++    index = restart ? 0 : *context;
+     if (!(entries = malloc( size ))) return STATUS_NO_MEMORY;
+ 
+     SERVER_START_REQ( get_directory_entries )

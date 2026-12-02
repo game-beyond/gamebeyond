@@ -1,0 +1,23 @@
+# meson native file: the unix half of DXMT v0.74 (winemetal.so, airconv).
+#
+# Upstream's build-osx.txt names a bare `clang`, which on this arm64 host would
+# produce an arm64 winemetal.so that the engine's x86_64 unix side cannot load.
+# The engine's unix side is x86_64 Mach-O, so the
+# "native" machine for this build is x86_64 under Rosetta 2, exactly as in
+# config/meson-cross-x86_64-macos.txt. DXMT's own meson.build also appends
+# `-arch x86_64`; saying it here as well means meson's compiler probes are run
+# with the architecture the output actually has, rather than inferring arm64
+# and being corrected afterwards.
+#
+# Path-free by design: the LLVM 15 prefix is passed by scripts/build-dxmt.sh
+# through -Dnative_llvm_path, never hard-coded here.
+
+[binaries]
+c      = ['clang',   '-arch', 'x86_64']
+cpp    = ['clang++', '-arch', 'x86_64']
+objc   = ['clang',   '-arch', 'x86_64']
+objcpp = ['clang++', '-arch', 'x86_64']
+ar     = 'ar'
+ranlib = 'ranlib'
+strip  = 'strip'
+nm     = 'nm'

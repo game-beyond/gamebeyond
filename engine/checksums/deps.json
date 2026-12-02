@@ -1,0 +1,283 @@
+{
+  "schema": 1,
+  "recorded_utc": "2026-09-06",
+  "target": {
+    "unix_side": "x86_64-apple-darwin",
+    "pe_archs": "i386,x86_64",
+    "build_host": "arm64-apple-darwin",
+    "stage_prefix": ".build/stage",
+    "toolchain_prefix": "toolchains"
+  },
+  "homebrew_l0": {
+    "note": "L0 build tools only. These run on the build host and merely emit output, so the native arm64 Homebrew builds are correct here. They are never link inputs: scripts/setup-deps.sh sets PKG_CONFIG_LIBDIR to the staged prefix alone, so no Homebrew .pc file is ever visible to an L1-L4 build.",
+    "formulae": [
+      "meson",
+      "ninja",
+      "cmake",
+      "bison",
+      "automake",
+      "libtool"
+    ],
+    "not_pinned_reason": "Homebrew does not support per-formula version pinning across upgrades. Versions actually used are recorded by scripts/check-host.sh output at the milestone gate; none of them contribute code to the artifact."
+  },
+  "downloads": [
+    {
+      "id": "llvm-mingw",
+      "version": "20260826",
+      "role": "L0 PE cross-compiler (i686 + x86_64), vendored",
+      "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20260826/llvm-mingw-20260826-ucrt-macos-universal.tar.xz",
+      "file": "llvm-mingw-20260826-ucrt-macos-universal.tar.xz",
+      "sha256": "48bedd161f14ae25a3646cb750b57ee3188e97e34bd3c52240c1810aa74d6a7f",
+      "size_bytes": 124220620,
+      "extract_to": "toolchains/llvm-mingw-20260826",
+      "strip_components": 1
+    },
+    {
+      "id": "glslang-validator",
+      "version": "11.7.0",
+      "role": "L0 build-only shader compiler for the audited DXVK 1.10.3 sources",
+      "url": "https://github.com/KhronosGroup/glslang/releases/download/11.7.0/glslang-master-osx-Release.zip",
+      "file": "glslang-11.7.0-osx-release.zip",
+      "sha256": "ecf9559dc8ea36df1e6ca7fb335c42fbdb4f1683f68087f2d3fa3dd2f854a835",
+      "size_bytes": 5963120,
+      "extract_to": "toolchains/glslang-11.7.0",
+      "provenance": "Official Khronos glslang 11.7.0 macOS Release asset. Its glslangValidator is x86_64 Mach-O, matching the Rosetta build/tool path. Only bin/glslangValidator is used; no glslang library enters the engine artifact."
+    },
+    {
+      "id": "libffi",
+      "version": "3.4.8",
+      "role": "L1, glib dependency (gobject closures)",
+      "url": "https://github.com/libffi/libffi/releases/download/v3.4.8/libffi-3.4.8.tar.gz",
+      "file": "libffi-3.4.8.tar.gz",
+      "sha256": "bc9842a18898bfacb0ed1252c4febcc7e78fa139fd27fdc7a3e30d9d9356119b",
+      "size_bytes": 1397992,
+      "not_in_source_drop": "glib/subprojects/libffi.wrap is a git wrap with no pinned hash; an upstream release tarball is pinnable, a shallow git clone is not."
+    },
+    {
+      "id": "pcre2",
+      "version": "10.42",
+      "role": "L1, glib dependency (gregex)",
+      "url": "https://github.com/PhilipHazel/pcre2/releases/download/pcre2-10.42/pcre2-10.42.tar.bz2",
+      "file": "pcre2-10.42.tar.bz2",
+      "sha256": "8d36cd8cb6ea2a4c2bb358ff6411b0c788633a2a45dabbf1aeb4b701d1b5e840",
+      "size_bytes": 1799866,
+      "cross_check": "byte-identical to the hash CodeWeavers' own glib/subprojects/pcre2.wrap pins, so this is the exact pcre2 their glib expects."
+    },
+    {
+      "id": "proxy-libintl",
+      "version": "0.4",
+      "role": "L1, glib dependency (dependency('intl'); macOS libc has no gettext)",
+      "url": "https://codeload.github.com/frida/proxy-libintl/tar.gz/refs/tags/0.4",
+      "file": "proxy-libintl-0.4.tar.gz",
+      "sha256": "13ef3eea0a3bc0df55293be368dfbcff5a8dd5f4759280f28e030d1494a5dffb",
+      "size_bytes": 13033,
+      "cross_check": "same project and tag glib/subprojects/proxy-libintl.wrap points at, fetched as a pinnable tarball instead of a git wrap."
+    },
+    {
+      "id": "gvdb",
+      "version": "0854af0fdb6d527a8d1999835ac2c5059976c210",
+      "role": "L1, glib subproject (gio GVariant database, gsettings)",
+      "url": "https://gitlab.gnome.org/GNOME/gvdb/-/archive/0854af0fdb6d527a8d1999835ac2c5059976c210/gvdb-0854af0fdb6d527a8d1999835ac2c5059976c210.tar.gz",
+      "file": "gvdb-0854af0f.tar.gz",
+      "sha256": "08352e54e8216d9001820c627c62858585465b51dc557cc22f0f4770ed182ebd",
+      "size_bytes": 20837,
+      "not_in_source_drop": "glib/subprojects/gvdb is an empty git submodule in the drop; glib/subprojects/gvdb.wrap pins this exact commit, which is what this tarball is.",
+      "caveat": "GitLab generates archive tarballs on demand, so the SHA-256 is a property of this snapshot rather than a publisher-signed value. If it ever changes, setup-deps.sh stops rather than building from an unverified source; re-pin only after diffing the tree against the wrap's commit."
+    },
+    {
+      "id": "sdl2",
+      "version": "2.32.10",
+      "role": "L1, Wine --with-sdl (game controller support)",
+      "url": "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz",
+      "file": "SDL2-2.32.10.tar.gz",
+      "sha256": "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165",
+      "size_bytes": 7630262,
+      "not_in_source_drop": "CrossOver links SDL2 but does not ship its source; latest SDL 2.x, because Wine 11 checks pkg-config sdl2, not sdl3."
+    },
+    {
+      "id": "libusb",
+      "version": "1.0.28",
+      "role": "L1, Wine --with-usb (wineusb.sys)",
+      "url": "https://github.com/libusb/libusb/releases/download/v1.0.28/libusb-1.0.28.tar.bz2",
+      "file": "libusb-1.0.28.tar.bz2",
+      "sha256": "966bb0d231f94a474eaae2e67da5ec844d3527a1f386456394ff432580634b29",
+      "size_bytes": 658053,
+      "not_in_source_drop": true
+    },
+    {
+      "id": "vulkan-headers",
+      "version": "vulkan-sdk-1.4.357.0",
+      "role": "L3, headers for the Vulkan loader",
+      "url": "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.357.0.tar.gz",
+      "file": "Vulkan-Headers-vulkan-sdk-1.4.357.0.tar.gz",
+      "sha256": "e87dce08116151f6b6d7de6b6faf41498e87e6cf848ff16fa3bd5402190ad4a3",
+      "size_bytes": 3376379
+    },
+    {
+      "id": "vulkan-loader",
+      "version": "vulkan-sdk-1.4.357.0",
+      "role": "L3, libvulkan.1.dylib \u2014 the library Wine's --with-vulkan probe links and winevulkan dlopens",
+      "url": "https://github.com/KhronosGroup/Vulkan-Loader/archive/refs/tags/vulkan-sdk-1.4.357.0.tar.gz",
+      "file": "Vulkan-Loader-vulkan-sdk-1.4.357.0.tar.gz",
+      "sha256": "54f2537df22313768da0317dda2abdaaab7711b4081c48c869a79db343d0ae70",
+      "size_bytes": 1820868,
+      "see": "docs/building.md"
+    },
+    {
+      "id": "nettle",
+      "version": "3.10",
+      "role": "L1, gnutls dependency",
+      "url": "https://ftp.gnu.org/gnu/nettle/nettle-3.10.tar.gz",
+      "file": "nettle-3.10.tar.gz",
+      "sha256": "b4c518adb174e484cb4acea54118f02380c7133771e7e9beb98a0787194ee47c",
+      "size_bytes": 2640485,
+      "not_in_source_drop": "The drop's gnutls/nettle is a git export missing its top-level Makefile.in (tools/, testsuite/ and examples/ keep theirs), so config.status aborts and nettle cannot be built as shipped. Verified equivalent: a recursive comparison between this upstream 3.10 tarball and the drop's tree reports zero files with differing content; upstream only *adds* generated artefacts (Makefile.in, configure, config.h.in, keymap.h, rotors.h, desdata.stamp, stamp-h.in and the manual). Same version, no CodeWeavers patch lost."
+    },
+    {
+      "id": "moltenvk-glslang-source",
+      "version": "fa9c3deb49e035a8abcabe366f26aac010f6cbfb",
+      "role": "L0/L3 source-only dependency for the CodeWeavers MoltenVK shader converter",
+      "url": "https://github.com/KhronosGroup/glslang/archive/fa9c3deb49e035a8abcabe366f26aac010f6cbfb.tar.gz",
+      "file": "glslang-fa9c3deb49e035a8abcabe366f26aac010f6cbfb.tar.gz",
+      "sha256": "dc52424b8d3b302038068537084dfc557c870a9bfaec77c1ee025bba38148177",
+      "size_bytes": 3858944,
+      "provenance": "Exact revision named by MoltenVK/ExternalRevisions/glslang_repo_revision in the source drop. Built as x86_64 static libraries and linked into the Apache-2.0 MoltenVK dylib; never installed system-wide."
+    },
+    {
+      "id": "moltenvk-cereal-source",
+      "version": "51cbda5f30e56c801c07fe3d3aba5d7fb9e6cca4",
+      "role": "L0/L3 header-only dependency for the CodeWeavers MoltenVK pipeline cache",
+      "url": "https://github.com/USCiLab/cereal/archive/51cbda5f30e56c801c07fe3d3aba5d7fb9e6cca4.tar.gz",
+      "file": "cereal-51cbda5f30e56c801c07fe3d3aba5d7fb9e6cca4.tar.gz",
+      "sha256": "26361b539fe50eee308b564faa2742166d2922a7ab0bd4870ac55708581228c8",
+      "size_bytes": 336138,
+      "provenance": "Exact revision named by MoltenVK/ExternalRevisions/cereal_repo_revision in the source drop. Header-only build input; never installed system-wide."
+    },
+    {
+      "id": "llvm15-source",
+      "version": "15.0.7",
+      "role": "L0 source for the x86_64 macOS LLVM 15 that DXMT's airconv links",
+      "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.7/llvm-project-15.0.7.src.tar.xz",
+      "file": "llvm-project-15.0.7.src.tar.xz",
+      "sha256": "8b5fcb24b4128cf04df1b0b9410ce8b1a729cb3c544e6da885d234280dedeac6",
+      "size_bytes": 110936452,
+      "extract_to": ".build/work/llvm15",
+      "why_from_source": "DXMT emits AIR, which is LLVM 15 bitcode, so upstream pins LLVM major 15 exactly (dxmt v0.74 configure.sh clones llvmorg-15.0.7). This host's only LLVM is Homebrew's arm64 22.1.8, which is wrong on both counts. The engine's unix side is x86_64 Mach-O, so the library DXMT links must be x86_64 too; a Homebrew arm64 LLVM cannot stand in.",
+      "build_note": "Built by scripts/setup-deps.sh llvm15-darwin with LLVM_TARGETS_TO_BUILD=\"\" and LLVM_BUILD_TOOLS=Off, matching upstream: airconv only constructs IR and writes bitcode, so no code-generation backend is wanted. Build-time only; libLLVM*.a is statically linked into winemetal.so and no LLVM binary is installed system-wide.",
+      "licence": "Apache-2.0 WITH LLVM-exception (llvm/LICENSE.TXT in the archive)"
+    },
+    {
+      "id": "dxmt-source",
+      "version": "v0.74",
+      "role": "L3 source for the D3D10/11-over-Metal renderer payload",
+      "url": "https://github.com/3Shain/dxmt/archive/refs/tags/v0.74.tar.gz",
+      "file": "dxmt-v0.74.tar.gz",
+      "sha256": "c4f700c9659d32738ac334668a19c461981eb8437c47f9ea7b13aaf49a448bc7",
+      "size_bytes": 637028,
+      "provenance": "Official upstream 3Shain/dxmt tag v0.74 (annotated tag 62bb68fdac00671701f1ba479258811d460fe21e -> commit cc59982abcf49b6e595b2e7c82fac46c2f3d2dc6). Pinned because the audited CrossOver 26.3 payload reports version v0.74, so this is the apples-to-apples comparison; see docs/source-audit.md §4.",
+      "licence": "MIT, \"Copyright (c) 2023 Feifan He\" (LICENSE in the archive)",
+      "patched": "patches/dxmt-0.74-explicit-functional-include.patch \u2014 src/util/sha1/sha1_util.hpp specialises std::hash and std::equal_to and uses std::string_view without including <functional> or <string_view>. Upstream gets them transitively from the llvm-mingw 20231017 libc++ its configure.sh downloads; the llvm-mingw pinned here (20260826) does not. No behavioural change.",
+      "caveat": "GitHub generates tag archives on demand. The SHA-256 is a property of this snapshot, not a publisher-signed value; if it ever changes, setup-deps.sh stops rather than building from an unverified source."
+    },
+    {
+      "id": "dxmt-directx-headers",
+      "version": "9df86f2341616ef1888ae59919feaa6d4fad693d",
+      "role": "L3, dxmt submodule include/native/directx",
+      "url": "https://github.com/misyltoad/mingw-directx-headers/archive/9df86f2341616ef1888ae59919feaa6d4fad693d.tar.gz",
+      "file": "mingw-directx-headers-9df86f23.tar.gz",
+      "sha256": "9c1b8bbfd2d6c758fac4d93c2808a46bc1eee429fe656b4f21b29e02615aa8aa",
+      "size_bytes": 473287,
+      "not_in_source_drop": "A GitHub tag archive omits submodule contents, and dxmt's root meson.build refuses to configure without include/native/directx/d3d11.h. This is the exact gitlink commit dxmt v0.74 pins, fetched as a pinnable tarball instead of a git submodule clone.",
+      "licence": "MinGW-w64 headers licence (COPYING.MinGW-w64.txt in the archive)",
+      "note": "dxmt's other submodule, external/nvapi, is only entered when -Denable_nvapi=true. scripts/build-dxmt.sh leaves that option off, so NVIDIA's nvapi headers are neither downloaded nor pinned here."
+    }
+  ],
+  "from_source_drop": [
+    {
+      "id": "freetype",
+      "version": "2.13.x",
+      "path": "freetype",
+      "build": "autotools",
+      "role": "L1, Wine --with-freetype"
+    },
+    {
+      "id": "glib",
+      "version": "2.78.0",
+      "path": "glib",
+      "build": "meson",
+      "role": "L1, GStreamer dependency"
+    },
+    {
+      "id": "gmp",
+      "version": "6.3.0",
+      "path": "gnutls/gmp",
+      "build": "autotools",
+      "role": "L1, nettle/gnutls dependency"
+    },
+    {
+      "id": "gnutls",
+      "version": "3.8.3",
+      "path": "gnutls/gnutls",
+      "build": "autotools",
+      "role": "L1, Wine --with-gnutls (schannel)"
+    },
+    {
+      "id": "gstreamer",
+      "version": "1.24.4",
+      "path": "gstreamer",
+      "build": "meson (core + gst-plugins-base only)",
+      "role": "L2, Wine --with-gstreamer"
+    },
+    {
+      "id": "moltenvk",
+      "version": "1.2.10",
+      "path": "MoltenVK",
+      "build": "clang (Command Line Tools) via scripts/build-moltenvk.sh",
+      "role": "L3, libMoltenVK.dylib \u2014 the Vulkan ICD (Metal driver) shipped in the artifact",
+      "why_from_source": "The drop's MoltenVK is CodeWeavers-patched: MVKDevice.mm initFeatures() forces geometryShader (\"XXX Required by DXVK for D3D10\") and shaderCullDistance (\"XXX Required by DXVK for 10level9\"), neither of which the Khronos v1.2.10-rc2 release asset advertises. DXVK's D3D10 path needs both, so the prebuilt asset is not a substitute.",
+      "build_note": "Upstream builds only through xcodebuild, which this Command-Line-Tools host does not have. scripts/build-moltenvk.sh expresses the same clang/framework link directly and asserts the pinned ExternalRevisions hashes before compiling.",
+      "external_revisions": {
+        "SPIRV-Cross": "d52dc12d8237ad031137850b682b38201736206c (vendored at MoltenVK/External/SPIRV-Cross)",
+        "glslang": "fa9c3deb49e035a8abcabe366f26aac010f6cbfb (downloaded \u2014 see moltenvk-glslang-source)",
+        "cereal": "51cbda5f30e56c801c07fe3d3aba5d7fb9e6cca4 (downloaded \u2014 see moltenvk-cereal-source)"
+      },
+      "licences_staged": [
+        "moltenvk",
+        "moltenvk-glslang",
+        "moltenvk-spirv-cross",
+        "moltenvk-cereal"
+      ],
+      "see": "docs/building.md"
+    },
+    {
+      "id": "dxvk",
+      "version": "1.10.3",
+      "path": "dxvk",
+      "build": "meson/ninja cross to i386+x86_64 PE via scripts/build-dxvk.sh",
+      "role": "L3, optional D3D9/10/11-over-Vulkan renderer payload under share/gamebeyond/renderers/dxvk",
+      "build_note": "Built with the pinned llvm-mingw and the pinned build-only glslangValidator. Not a Wine builtin and never installed over one: the artifact carries the DLLs as a payload for a caller to install into a prefix as native.",
+      "patched": "patches/dxvk-1.10.3-explicit-algorithm-include.patch \u2014 a missing <algorithm> include and two mingw-w64 15 redefinition guards; no behavioural change.",
+      "licences_staged": [
+        "dxvk"
+      ],
+      "see": "docs/app-integration.md"
+    },
+    {
+      "id": "vkd3d",
+      "version": "1.18",
+      "path": "vkd3d",
+      "build": "autotools cross to x86_64 PE via scripts/build-vkd3d-pe.sh",
+      "role": "L3, the drop's standalone vkd3d built as three separate PE DLLs (libvkd3d-1, libvkd3d-shader-1, libvkd3d-utils-1) under .build/renderer/vkd3d. Not part of any packaged artifact: it exists so the standalone build shape can be driven reproducibly and compared against Wine's bundled copy.",
+      "not_the_same_as_wine_bundled": "The standalone and wine/libs/vkd3d trees both report 1.18 but are materially different source snapshots. Wine archives its bundled tree into wined3d.dll and d3d12.dll calls the re-exported API. Substituting the standalone shared DLLs therefore moves source, build flags, CRT, LTO, symbol visibility and linkage together, so no result may be reported as a linkage-only or static-versus-shared A/B.",
+      "build_note": "Built with the pinned llvm-mingw (ucrt) and this repository's own Wine-built widl and winebuild; the Vulkan headers come from the pinned vulkan-headers stage and the SPIR-V pair from the drop's SPIRV-Cross copy, never from wine/libs/vkd3d. SONAME_LIBVULKAN is declared as vulkan-1.dll because a PE cross build cannot probe the host loader.",
+      "configure_deviation": "--without-metal cannot be passed: vkd3d 1.18's configure.ac defines AM_CONDITIONAL([am__fastdepOBJC]) only inside the Metal probe's failure branch, so the flag makes configure abort with 'conditional \"am__fastdepOBJC\" was never defined'. The probe is allowed to run and resolves to no against the PE compiler; the script asserts that outcome in the summary and in config.h. See docs/source-audit.md \u00a75.",
+      "scope": "x86_64 only. i386 is refused by name, not silently ignored.",
+      "licence_staged_to": ".build/renderer/vkd3d/LICENSE (verbatim from the drop; this component is not shipped in artifacts/)",
+      "see": "docs/source-audit.md \u00a75"
+    }
+  ],
+  "notes": [
+    "Every download above is verified by SHA-256 before use; scripts/setup-deps.sh refuses to build from an unverified archive and never falls back to an unpinned source.",
+    ".cache/deps/, .build/ and toolchains/ are git-ignored; this manifest is the tracked record."
+  ]
+}

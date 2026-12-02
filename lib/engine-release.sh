@@ -1,5 +1,5 @@
 # The GameBeyondEngine release this version of GameBeyond is pinned to, as
-# GameBeyondEngine's scripts/package.sh produces it: one xz tarball holding a
+# engine/scripts/package.sh produces it: one xz tarball holding a
 # single top-level directory named after the artifact.
 #
 # ENGINE_RELEASE_SHA256 is the first field of the .tar.xz.sha256 that
@@ -11,7 +11,7 @@ ENGINE_RELEASE_BYTES='228102872'
 
 ENGINE_RELEASE_NAME="gamebeyond-engine-$ENGINE_RELEASE_VERSION"
 ENGINE_RELEASE_ASSET="$ENGINE_RELEASE_NAME.tar.xz"
-ENGINE_RELEASE_DEFAULT_URL="https://github.com/game-beyond/gamebeyond-engine/releases/download/v$ENGINE_RELEASE_VERSION/$ENGINE_RELEASE_ASSET"
+ENGINE_RELEASE_DEFAULT_URL="https://github.com/game-beyond/gamebeyond/releases/download/engine-v$ENGINE_RELEASE_VERSION/$ENGINE_RELEASE_ASSET"
 # Overridable so the tests can fetch a tiny fake archive over file://.
 ENGINE_RELEASE_URL="${GAMEBEYOND_ENGINE_URL:-$ENGINE_RELEASE_DEFAULT_URL}"
 ENGINE_RELEASE_SHA256="${GAMEBEYOND_ENGINE_SHA256:-$ENGINE_RELEASE_SHA256}"

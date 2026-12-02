@@ -1,0 +1,24 @@
+glib 2.78.0: drop distutils from gdbus-codegen
+
+The Python standard library removed distutils in 3.12 (PEP 632). The build host
+runs Python 3.14, so gdbus-codegen aborts with ModuleNotFoundError and glib
+cannot generate gio/gdbus-daemon-generated.c.
+
+LooseVersion is used here only to order 'Since:' annotations in generated
+documentation; a tuple key over the dot-separated components is equivalent for
+the version strings glib's own XML actually carries. Upstream removed the
+distutils dependency the same way after 2.78.
+
+Applied by scripts/setup-deps.sh to the working copy under .build/work.
+sources/ is never modified.
+
+--- a/gio/gdbus-2.0/codegen/utils.py
++++ b/gio/gdbus-2.0/codegen/utils.py
+@@ -22 +21,0 @@
+-import distutils.version
+@@ -169 +168,4 @@
+-    return (distutils.version.LooseVersion(v), key[1])
++    return (
++        tuple(int(p) if p.isdigit() else p for p in v.split(".")),
++        key[1],
++    )

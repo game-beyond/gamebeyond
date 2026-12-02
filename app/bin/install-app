@@ -27,8 +27,8 @@ printf 'Linked %s -> %s\n' "$LINK" "$APP"
 # Developer-beta convenience: stage the current locally built GameBeyondEngine
 # without inflating the app bundle by more than a gigabyte. A released app
 # downloads the pinned engine instead (gamebeyond engine-fetch).
-ENGINE_ARTIFACTS="$REPO/../GameBeyondEngine/artifacts"
-ENGINE_VERSION_FILE="$REPO/../GameBeyondEngine/VERSION"
+ENGINE_ARTIFACTS="$REPO/engine/artifacts"
+ENGINE_VERSION_FILE="$REPO/engine/VERSION"
 ENGINE_ARTIFACT=''
 if [[ -f "$ENGINE_VERSION_FILE" ]]; then
   ENGINE_VERSION=$(tr -d '[:space:]' <"$ENGINE_VERSION_FILE")
@@ -37,7 +37,7 @@ if [[ -f "$ENGINE_VERSION_FILE" ]]; then
 fi
 if [[ -n "$ENGINE_ARTIFACT" ]]; then
   # --replace because a rebuilt engine keeps its version name: without it this
-  # step failed for good the first time the sibling checkout was rebuilt.
+  # step failed for good the first time the engine was rebuilt.
   "$APP/Contents/Resources/runtime/bin/gamebeyond" engine-stage "$ENGINE_ARTIFACT" --replace
 else
   printf 'warning: current local GameBeyondEngine artifact not found; beta engine was not staged\n' >&2

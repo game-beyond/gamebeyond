@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "recorded_utc": "2026-09-06",
+  "artifacts": [
+    {
+      "id": "crossover-sources-26.3.0",
+      "role": "primary",
+      "url": "https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz",
+      "sha256": "ac99c8ca4b3848f3e81784135f023df266b61c2345726ea55a50b3e030dd6872",
+      "size_bytes": 149054023,
+      "entries": 50394,
+      "extract_to": "sources/crossover-26.3.0",
+      "tar_strip_components": 1,
+      "http": {
+        "status": 200,
+        "server": "Apache",
+        "content_type": "application/x-gzip",
+        "content_length": "149054023",
+        "last_modified": "Tue, 21 Jul 2026 14:56:58 GMT",
+        "etag": "\"8e26247-657203c0f05ea\"",
+        "headers_file": ".cache/headers-crossover-sources-26.3.0.txt"
+      }
+    },
+    {
+      "id": "wine-11.0",
+      "role": "reference-baseline",
+      "purpose": "upstream diff baseline for auditing CodeWeavers patches; not a build input",
+      "url": "https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz",
+      "sha256": "c07a6857933c1fc60dff5448d79f39c92481c1e9db5aa628db9d0358446e0701",
+      "size_bytes": 33172240,
+      "headers_file": ".cache/headers-wine-11.0.txt"
+    }
+  ],
+  "notes": [
+    "No signature or published checksum was found alongside the CodeWeavers tarball; authenticity rests on TLS to media.codeweavers.com plus the recorded SHA-256. See docs/source-audit.md.",
+    ".cache/ and sources/ are git-ignored; this manifest is the tracked record."
+  ]
+}
