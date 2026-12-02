@@ -246,6 +246,102 @@ check_true "reports the download size as JSON the app can read" \
   "$(run doctor --json | python3 -c 'import json,sys; print("engineDownloadMegabytes" in json.load(sys.stdin))' |
      grep -c True)"
 
+printf 'engine after an app update\n'
+new_fixture
+# The app before the update: this runtime pinned to an older release.
+OLD_APP=$(mktemp -d)
+TMPDIRS+=("$OLD_APP")
+cp -R "$FIXTURE_REPO/bin" "$FIXTURE_REPO/lib" "$OLD_APP/"
+sed -i '' "s/^ENGINE_RELEASE_VERSION=.*/ENGINE_RELEASE_VERSION='0.9.0'/" "$OLD_APP/lib/engine-release.sh"
+OLD_NAME=gamebeyond-engine-0.9.0
+RELEASES=$(mktemp -d)
+TMPDIRS+=("$RELEASES")
+for name in "$OLD_NAME" "$RELEASE_NAME"; do
+  make_engine_source "$RELEASES/$name" "$name"
+  tar -cJf "$RELEASES/$name.tar.xz" -C "$RELEASES" "$name"
+done
+release_sha() { shasum -a 256 "$RELEASES/$1.tar.xz" | awk '{print $1}'; }
+fetch_with() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENGINE_URL="file://$RELEASES/$2.tar.xz" \
+    GAMEBEYOND_ENGINE_SHA256="$(release_sha "$2")" "$1/bin/gamebeyond" engine-fetch 2>&1
+}
+doctor_value() { run doctor --json | jq -r ".$1"; }
+staged() { [[ -d "$ROOT/Engines/$1" ]] && echo 1 || echo 0; }
+base_engine() {
+  plutil -extract name raw "$ROOT/Environments/.base.app/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json" 2>/dev/null
+}
+fetch_with "$OLD_APP" "$OLD_NAME" >/dev/null
+GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=older "$OLD_APP/bin/gamebeyond" create >/dev/null 2>&1
+check "the old app's environment uses its engine" "$OLD_NAME" \
+  "$(plutil -extract name raw "$ROOT/Environments/older.app/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json")"
+check "reports the engine this app pins" "$RELEASE_NAME" "$(doctor_value pinnedEngine)"
+check "and that it is not here yet" "false" "$(doctor_value pinnedEngineStaged)"
+check "while the older one is still staged" "$OLD_NAME" "$(doctor_value gameBeyondEngine)"
+# Litter from earlier releases: an engine no environment holds, and the
+# partial download of a release that is no longer pinned.
+make_engine_source "$ROOT/Engines/gamebeyond-engine-0.8.0" gamebeyond-engine-0.8.0
+printf partial > "$ROOT/Engines/.downloads/gamebeyond-engine-0.8.0.tar.xz.part"
+# Another command creating an environment holds its lock: nothing it may be
+# cloning goes.
+sleep 30 &
+LOCK_HOLDER=$!
+printf '%s\n' "$LOCK_HOLDER" > "$ROOT/Environments/.creating.app.lock"
+FETCHED=$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME")
+check_true "stages the pinned engine" "$(grep -c "staged: $ROOT/Engines/$RELEASE_NAME" <<<"$FETCHED")"
+check "points new environments at it" "$ROOT/Engines/$RELEASE_NAME" "$(readlink "$ROOT/Engines/current")"
+check "removes the partial download of another release" "0" \
+  "$(find "$ROOT/Engines/.downloads" -name '*.part' | grep -c .)"
+check "keeps an unused engine while another command may clone it" "1" "$(staged gamebeyond-engine-0.8.0)"
+check "and the base it may clone" "$OLD_NAME" "$(base_engine)"
+kill "$LOCK_HOLDER" 2>/dev/null; wait "$LOCK_HOLDER" 2>/dev/null || true
+/bin/rm -f "$ROOT/Environments/.creating.app.lock"
+check "the pinned engine counts as staged" "true" "$(doctor_value pinnedEngineStaged)"
+# The next fetch finds it here and only clears up.
+FETCHED=$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME")
+check "downloads nothing the second time" "0" "$(grep -c Downloading <<<"$FETCHED")"
+check "removes an engine no environment uses" "0" "$(staged gamebeyond-engine-0.8.0)"
+check "keeps the engine an environment still uses" "1" "$(staged "$OLD_NAME")"
+check "and the fixture's, which Steam uses" "1" "$(staged gamebeyond-engine-test)"
+check "removes the base built on the old engine" "0" \
+  "$([[ -e "$ROOT/Environments/.base.app" ]] && echo 1 || echo 0)"
+check "leaves nothing being removed behind" "0" \
+  "$(find "$ROOT/Engines" "$ROOT/Environments" -maxdepth 1 -name '.removing-*' | grep -c .)"
+run_env newer create >/dev/null
+check "a new environment gets the pinned engine" "$RELEASE_NAME" \
+  "$(plutil -extract name raw "$ROOT/Environments/newer.app/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json")"
+check "from a base rebuilt on it" "$RELEASE_NAME" "$(base_engine)"
+# A rollback point an environment keeps holds its engine as much as the
+# environment itself does.
+mkdir -p "$ROOT/Environments/steam.app/Contents/SharedSupport/.engine-update/engine"
+cp "$ROOT/Engines/$OLD_NAME/MANIFEST.json" "$ROOT/Environments/steam.app/Contents/SharedSupport/.engine-update/engine/"
+run_env older remove-env older >/dev/null
+fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" >/dev/null
+check "keeps an engine kept to go back to" "1" "$(staged "$OLD_NAME")"
+/bin/rm -rf "$ROOT/Environments/steam.app/Contents/SharedSupport/.engine-update"
+# What a game on a disk that is not connected holds cannot be known.
+ln -s /nonexistent/away.app "$ROOT/Environments/away.app"
+fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" >/dev/null
+check "keeps old engines while a game's disk is not connected" "1" "$(staged "$OLD_NAME")"
+/bin/rm "$ROOT/Environments/away.app"
+# A removal cut short is finished, never left as a partial engine.
+mkdir -p "$ROOT/Engines/.removing-gamebeyond-engine-0.7.0/bin"
+fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" >/dev/null
+check "removes the old engine once nothing holds it" "0" "$(staged "$OLD_NAME")"
+check "finishes a removal cut short" "0" \
+  "$([[ -e "$ROOT/Engines/.removing-gamebeyond-engine-0.7.0" ]] && echo 1 || echo 0)"
+check "never removes the engine in use" "1" "$(staged "$RELEASE_NAME")"
+sleep 30 &
+LOCK_HOLDER=$!
+printf '%s\n' "$LOCK_HOLDER" > "$ROOT/Engines/.lock"
+check_true "one engine command at a time" \
+  "$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" | grep -c 'busy with another command')"
+check_true "staging waits its turn too" \
+  "$(run engine-stage "$ROOT/engine-source" | grep -c 'busy with another command')"
+kill "$LOCK_HOLDER" 2>/dev/null; wait "$LOCK_HOLDER" 2>/dev/null || true
+check_true "a lock whose holder is gone is taken over" \
+  "$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" | grep -c "staged: $ROOT/Engines/$RELEASE_NAME")"
+check "and released after" "0" "$([[ -e "$ROOT/Engines/.lock" ]] && echo 1 || echo 0)"
+
 printf 'fresh environments\n'
 new_fixture
 check_true "create refuses when no engine is staged" \

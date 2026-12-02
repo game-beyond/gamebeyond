@@ -38,15 +38,21 @@ download_engine_archive() {
 }
 
 fetch_gamebeyond_engine() {
-  local archive actual size signal_traps
   [[ -n "$ENGINE_RELEASE_SHA256" ]] ||
     die "this GameBeyond has no checksum for GameBeyondEngine $ENGINE_RELEASE_VERSION; set ENGINE_RELEASE_SHA256 in lib/engine-release.sh"
+  lock_engines
+  remove_other_engine_downloads
   # Already here: staging it again only relinks it.
   if validate_gamebeyond_engine "$GAMEBEYOND_ENGINES/$ENGINE_RELEASE_NAME"; then
     stage_gamebeyond_engine "$GAMEBEYOND_ENGINES/$ENGINE_RELEASE_NAME"
-    return 0
+  else
+    download_gamebeyond_engine
   fi
+  remove_unused_engines
+}
 
+download_gamebeyond_engine() {
+  local archive actual size signal_traps
   mkdir -p "$ENGINE_DOWNLOADS"
   archive="$ENGINE_DOWNLOADS/$ENGINE_RELEASE_ASSET.part"
   remove_engine_unpack

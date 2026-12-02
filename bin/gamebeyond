@@ -63,7 +63,7 @@ WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
 # data directory under test.
 GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 for part in exit settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch rosetta compact remove-all; do
+  engine-release engine-fetch engine-cleanup rosetta compact remove-all; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -272,7 +272,7 @@ stage_gamebeyond_engine() {
   name=$(manifest_value "$source/MANIFEST.json" name) &&
     [[ -n "$name" && "$name" != */* && "$name" != . && "$name" != .. ]] ||
     die 'GameBeyondEngine manifest has no safe artifact name'
-  mkdir -p "$GAMEBEYOND_ENGINES"
+  lock_engines
   sweep_engine_swaps
   target="$GAMEBEYOND_ENGINES/$name"
   # A rebuilt artifact usually keeps its version name, so refusing outright
@@ -541,8 +541,9 @@ stop_environment() {
 # The app shows these on Home, so a new machine's gaps are visible without a
 # terminal. Structured for the same reason status --json is.
 doctor_json() {
-  local rosetta='false' beta_engine='' beta_name='' size
+  local rosetta='false' beta_engine='' beta_name='' size pinned_staged='false'
   ! rosetta_installed || rosetta='true'
+  ! validate_gamebeyond_engine "$GAMEBEYOND_ENGINES/$ENGINE_RELEASE_NAME" || pinned_staged='true'
   beta_engine=$(gamebeyond_engine_source 2>/dev/null || true)
   if [[ -n "$beta_engine" ]]; then
     beta_engine=$(cd "$beta_engine" && pwd -P)
@@ -558,7 +559,10 @@ doctor_json() {
     --argjson engineDownloadMegabytes "${size:-null}" \
     --arg d3dmetal "$(d3dmetal_latest)" \
     --arg gameBeyondEngine "$beta_name" \
-    '{$macOS, $architecture, $freeDisk, $rosetta, $engineDownloadMegabytes, $d3dmetal, $gameBeyondEngine}'
+    --arg pinnedEngine "$ENGINE_RELEASE_NAME" \
+    --argjson pinnedEngineStaged "$pinned_staged" \
+    '{$macOS, $architecture, $freeDisk, $rosetta, $engineDownloadMegabytes, $d3dmetal, $gameBeyondEngine,
+      $pinnedEngine, $pinnedEngineStaged}'
 }
 
 doctor() {
@@ -1448,7 +1452,8 @@ Commands:
   games               list installed Steam games
   status [--json]     show engine, install, and process state
   engine-fetch        download, check and stage the GameBeyondEngine release
-                      this version is pinned to (lib/engine-release.sh)
+                      this version is pinned to (lib/engine-release.sh), then
+                      remove engines and bases no environment uses
   engine-stage PATH [--replace]
                       stage a GameBeyondEngine artifact for new environments.
                       --replace re-stages one that kept its version name after
