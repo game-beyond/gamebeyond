@@ -1,7 +1,8 @@
 # Releasing the engine
 
 How to cut a GameBeyond Engine release. The version is the tracked `VERSION`
-file; the tag is `v<VERSION>`.
+file; the tag is `engine-v<VERSION>`, in the GameBeyond repository whose
+`engine/` folder this is.
 
 ## What a release is
 
@@ -13,7 +14,7 @@ binary):
 | --- | --- |
 | `gamebeyond-engine-<VERSION>.tar.xz` | the engine; unpacks to one directory, `gamebeyond-engine-<VERSION>/` (`bin/`, `lib/`, `licenses/`, `share/`, `MANIFEST.json`) |
 | `gamebeyond-engine-<VERSION>.tar.xz.sha256` | `shasum -a 256` line: `<hex>  gamebeyond-engine-<VERSION>.tar.xz` |
-| `gamebeyond-engine-<VERSION>-corresponding-source.tar.xz` | `SOURCES.md`, `THIRD-PARTY-LICENSES`, `upstream/` (every pinned source tarball), `our-source/` (`git archive` of the commit that built it) |
+| `gamebeyond-engine-<VERSION>-corresponding-source.tar.xz` | `SOURCES.md`, `THIRD-PARTY-LICENSES`, `upstream/` (every pinned source tarball), `our-source/` (`git archive` of `engine/` at the commit that built it) |
 | `gamebeyond-engine-<VERSION>-corresponding-source.tar.xz.sha256` | same format |
 
 GitHub release assets must each be under 2 GB; xz brings the 1.1 GB tree well
@@ -68,12 +69,12 @@ under that.
 
    The last line must print exactly `gamebeyond-engine-<VERSION>`.
 
-6. **Tag and publish** (from the repository root):
+6. **Tag and publish** (from `engine/`):
 
    ```sh
    V=$(cat VERSION)
-   git tag "v$V" && git push origin "v$V"
-   gh release create "v$V" --prerelease --title "GameBeyond Engine $V" \
+   git tag "engine-v$V" && git push origin "engine-v$V"
+   gh release create "engine-v$V" --prerelease --latest=false --title "GameBeyond Engine $V" \
      --notes "Wine 11.0 runtime for GameBeyond. Source: the corresponding-source asset." \
      .build/dist/gamebeyond-engine-$V.tar.xz \
      .build/dist/gamebeyond-engine-$V.tar.xz.sha256 \
@@ -81,6 +82,7 @@ under that.
      .build/dist/gamebeyond-engine-$V-corresponding-source.tar.xz.sha256
    ```
 
+   `--latest=false` keeps the app release as the latest on the releases page.
    Drop `--prerelease` for a non-beta version. Tag the commit `package.sh`
    recorded in `our-source/`, so the tag and the source bundle agree.
 
