@@ -46,6 +46,10 @@ struct ControlCenterView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .top, spacing: 0) { addProblems }
+            // the sidebar already says where you are; the window keeps its
+            // name for the Window menu and Mission Control
+            .toolbar(removing: .title)
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         }
         .navigationSplitViewColumnWidth(min: 220, ideal: 250)
         .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
