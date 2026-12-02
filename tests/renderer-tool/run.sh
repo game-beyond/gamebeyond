@@ -48,7 +48,7 @@ chmod +x "$WORK/old/bin/engine-renderer.sh" "$WORK/new/bin/engine-renderer.sh"
 
 case "$MODE" in
   old) "$WORK/harness.sh" old "$@" ;;
-  new) LOCK_HOLDER=$(cd "$(dirname "$BINARY")" && pwd -P)/gamebeyond "$WORK/harness.sh" new "$@" ;;
+  new) LOCK_HOLDER=$BINARY "$WORK/harness.sh" new "$@" ;;
   sweep)
     "$WORK/sweep.sh" old "$WORK/sweep-old" > "$WORK/old.txt" 2>&1
     "$WORK/sweep.sh" new "$WORK/sweep-new" > "$WORK/new.txt" 2>&1
