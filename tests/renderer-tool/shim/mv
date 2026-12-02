@@ -1,0 +1,6 @@
+#!/bin/bash
+if [ -n "${GBE_SLOW_MV:-}" ]; then
+  n=$(( $(cat "$GBE_SHIM_STATE/mv" 2>/dev/null || echo 0) + 1 )); echo $n > "$GBE_SHIM_STATE/mv"
+  [ "$n" = "$GBE_SLOW_MV" ] && { touch "$GBE_SHIM_STATE/mark"; sleep 2; }
+fi
+exec /bin/mv "$@"

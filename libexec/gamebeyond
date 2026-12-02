@@ -1,0 +1,4 @@
+#!/bin/sh
+# checkout shim: the app bundle ships the binary here instead; build it with
+# swift build -c release --package-path app --product gamebeyond
+exec "$(cd "$(dirname "$0")/.." && pwd -P)/app/.build/release/gamebeyond" "$@"

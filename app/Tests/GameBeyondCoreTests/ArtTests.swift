@@ -1,5 +1,6 @@
 import Foundation
 import GameBeyondCore
+import TestHarness
 
 /// A launcher title's program, Steam store matching, and what Home says
 /// about unplugged disks.

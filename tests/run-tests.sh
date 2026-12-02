@@ -97,6 +97,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# the runtime reaches its Swift half through libexec/gamebeyond: no tests without it
+printf 'swift runtime build\n'
+swift build -c release --package-path "$FIXTURE_REPO/app" --product gamebeyond >/dev/null || {
+  printf 'ABORT: the gamebeyond Swift product did not build\n' >&2
+  exit 1
+}
+
 printf 'engine staging\n'
 new_fixture
 check_true "stages the engine outside the app bundle" \
@@ -1962,18 +1969,16 @@ cp "$RECEIPT" "$ROOT/receipt.saved"
 printf '{"entries": [{"api": "d3d11", "renderer": "dxvk"}]} junk' > "$RECEIPT"
 check "a receipt with trailing junk reads as no selection" "{}" \
   "$(run status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"]))')"
-cp "$ROOT/receipt.saved" "$RECEIPT"
-RENDERER_TOOL="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/engine-renderer.sh"
-mv "$RENDERER_TOOL" "$RENDERER_TOOL.real"
-printf '#!/bin/sh\n[ "$1" = status ] && { printf "{\\"selected\\": {}}\\n{}\\n"; exit 0; }\nexec "$0.real" "$@"\n' \
-  > "$RENDERER_TOOL"
-chmod +x "$RENDERER_TOOL"
-check "an engine status of two documents falls back to none" "{}" \
+printf '{"schema": 2, "entries": []}\n{}\n' > "$RECEIPT"
+check "a receipt of two documents falls back to none" "{}" \
   "$(run renderers --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["active"]))')"
-printf '#!/bin/sh\n[ "$1" = capabilities ] && { printf "{}\\n{}\\n"; exit 0; }\nexec "$0.real" "$@"\n' > "$RENDERER_TOOL"
+cp "$ROOT/receipt.saved" "$RECEIPT"
+DESCRIPTOR="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/share/gamebeyond/renderers/renderers.json"
+cp "$DESCRIPTOR" "$ROOT/descriptor.saved"
+printf '{}\n{}\n' > "$DESCRIPTOR"
 check_true "unreadable capabilities say what is wrong and what to do" \
   "$(run renderers --json | grep -c 'not one JSON object.*created again')"
-mv "$RENDERER_TOOL.real" "$RENDERER_TOOL"
+cp "$ROOT/descriptor.saved" "$DESCRIPTOR"
 
 # Direct3D 10 and 11 share DLLs, so the engine moves them as one: each API's
 # kept fragment follows what the tool says it moved, so none names DLLs that
@@ -1981,10 +1986,18 @@ mv "$RENDERER_TOOL.real" "$RENDERER_TOOL"
 new_fixture
 run new-env 'Shared Game' >/dev/null
 add_shared_renderers "$ROOT/Environments/shared-game.app/Contents/SharedSupport/gamebeyond-engine"
-SHARED_PLIST="$ROOT/Environments/shared-game.app/Contents/Info.plist"
+SHARED_ENGINE="$ROOT/Environments/shared-game.app/Contents/SharedSupport/gamebeyond-engine"
+SHARED_RECEIPT="$ROOT/Environments/shared-game.app/Contents/SharedSupport/prefix/.gamebeyond-renderer.json"
+# each API's fragment as the receipt now selects it, empty for none
 kept_fragments() {
-  printf '%s|%s' "$(plutil -extract 'GameBeyond Renderer d3d10' raw "$SHARED_PLIST" 2>/dev/null)" \
-    "$(plutil -extract 'GameBeyond Renderer d3d11' raw "$SHARED_PLIST" 2>/dev/null)"
+  local api renderer fragments=()
+  for api in d3d10 d3d11; do
+    renderer=$(/usr/bin/jq -r --arg api "$api" 'first(.entries[] | select(.api == $api) | .renderer) // empty' \
+      "$SHARED_RECEIPT" 2>/dev/null)
+    fragments+=("$([[ -z "$renderer" ]] || "$FIXTURE_REPO/libexec/gamebeyond" renderer-tool env --engine "$SHARED_ENGINE" \
+      --api "$api" --renderer "$renderer" | sed 's/^WINEDLLOVERRIDES=//')")
+  done
+  printf '%s|%s' "${fragments[0]}" "${fragments[1]}"
 }
 shared_launch_overrides() {
   GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=shared-game bash -c \
@@ -2008,11 +2021,32 @@ run_env shared-game renderer d3d10 dxmt >/dev/null
 run_env shared-game renderer d3d11 dxmt >/dev/null
 run_env shared-game graphics builtin >/dev/null
 check "Graphics Built-in clears them too" "|" "$(kept_fragments)"
-# An engine printing only the first line moves nothing else: as before.
-run_env shared-game renderer d3d10 dxvk >/dev/null
-GAMEBEYOND_TEST_RENDERER_SINGLE_LINE=1 run_env shared-game renderer d3d11 dxmt >/dev/null
-check "an engine printing one line changes the requested API's only, as before" \
-  "d3d10,d3d10core,d3d11,dxgi=n|d3d10core,d3d11,dxgi=n" "$(kept_fragments)"
+# A renderer one bitness lacks still installs, and says what will fail.
+SHARED_DESCRIPTOR="$SHARED_ENGINE/share/gamebeyond/renderers/renderers.json"
+/usr/bin/jq '(.renderers[] | select(.id == "dxmt") | .apis[] | select(.api == "d3d11" and .bits == 32))
+  |= (.status = "unavailable" | .reason = "no 32-bit build")' "$SHARED_DESCRIPTOR" > "$SHARED_DESCRIPTOR.new" &&
+  mv "$SHARED_DESCRIPTOR.new" "$SHARED_DESCRIPTOR"
+check_true "a renderer missing a bitness warns that such titles will fail" \
+  "$(run_env shared-game renderer d3d11 dxmt | grep -c '^warning: dxmt is not available on 32-bit here (no 32-bit build)')"
+# Launch never runs quietly without the overrides it cannot read.
+printf 'not json\n' > "$SHARED_RECEIPT"
+SHARED_LAUNCH=$(run_env shared-game tool winecfg)
+check_true "a receipt that cannot be read stops the launch and says what to do" \
+  "$(grep -c 'graphics selection cannot be read.*choose its Graphics setting again' <<<"$SHARED_LAUNCH")"
+check_true "and fails rather than starting Wine" "$(run_env shared-game tool winecfg >/dev/null || echo 1)"
+run_env shared-game renderer d3d11 dxmt >/dev/null
+check "choosing again gets out of it" "d3d10core,d3d11,dxgi=n" "$(kept_fragments | cut -d'|' -f2)"
+check "and Wine then starts" "0" "$(run_env shared-game tool winecfg >/dev/null; echo $?)"
+# A tool that fails for any other reason is reported as such, and choosing a
+# renderer never resets the other APIs' selections because of it.
+check_true "a failing renderer tool is reported as itself" \
+  "$(GAMEBEYOND_SWIFT=/usr/bin/false run_env shared-game tool winecfg | grep -c 'renderer tool failed (exit 1')"
+printf '#!/bin/sh\n[ "$2" = status ] && { echo "engine-renderer: crashed" >&2; exit 2; }\nexec "%s/libexec/gamebeyond" "$@"\n' \
+  "$FIXTURE_REPO" > "$ROOT/swift-status-fails"
+chmod +x "$ROOT/swift-status-fails"
+GAMEBEYOND_SWIFT="$ROOT/swift-status-fails" run_env shared-game renderer d3d9 dxvk >/dev/null
+check_true "and a status that fails otherwise never resets the other APIs' selections" \
+  "$(/usr/bin/jq -r '[.entries[].api] | join(",")' "$SHARED_RECEIPT" | grep -c 'd3d10,d3d11,d3d9')"
 
 printf 'legacy 32-bit Windows XP profile\n'
 new_fixture
@@ -2944,6 +2978,8 @@ if [[ -d "$BUNDLE_RUNTIME" ]]; then
     check_true "the bundle ships tools/$(basename "$part"), executable" \
       "$([[ -x "$BUNDLE_RUNTIME/lib/tools/$(basename "$part")" ]] && echo 1 || echo 0)"
   done
+  check_true "the bundle ships the runtime's Swift half, executable" \
+    "$([[ -x "$BUNDLE_RUNTIME/libexec/gamebeyond" ]] && echo 1 || echo 0)"
   BUNDLE_SPARKLE="$FIXTURE_REPO/app/build/GameBeyond.app/Contents/Frameworks/Sparkle.framework"
   check_true "the bundle ships Sparkle with its installer, executable" \
     "$([[ -x "$BUNDLE_SPARKLE/Autoupdate" && -x "$BUNDLE_SPARKLE/Updater.app/Contents/MacOS/Updater" ]] && echo 1 || echo 0)"
@@ -3125,15 +3161,41 @@ check_true "refuses the whole disk" "$(removable_root / | grep -c 'refusing')"
 check_true "refuses the home folder" "$(removable_root "$HOME" | grep -c 'refusing')"
 check_true "refuses the folder holding GameBeyond" "$(removable_root "$FIXTURE_REPO" | grep -c 'refusing')"
 
-printf 'core library (swift)\n'
-if SWIFT_OUTPUT=$(cd "$FIXTURE_REPO/app" && swift run -c release GameBeyondCoreTests 2>&1); then
-  swift_line=$(grep -E '^[0-9]+ passed' <<<"$SWIFT_OUTPUT")
-  passed=$((passed + ${swift_line%% *}))
-  printf '  %s\n' "$swift_line"
+# The renderer tool against real payloads: every harness case but the 81-pair
+# matrix, which takes another twenty minutes (GAMEBEYOND_TEST_MATRIX=1 adds it).
+printf 'renderer tool harness\n'
+ARTIFACT=${GAMEBEYOND_TEST_ARTIFACT:-$(ls -d "$FIXTURE_REPO"/engine/artifacts/gamebeyond-engine-* 2>/dev/null | tail -n 1)}
+if [[ -n "$ARTIFACT" && -d "$ARTIFACT/share/gamebeyond/renderers" ]]; then
+  HARNESS_CASES=(f1_newline f1_crafted f2_copy f3_readonly f3_disk f3_signal f4_overlap a3_refuse a4_unknown
+    a1_lock a5_leftovers slash lock_edges receipt_shapes schema f5_hash)
+  [[ -z "${GAMEBEYOND_TEST_MATRIX:-}" ]] || HARNESS_CASES+=(matrix)
+  HARNESS_OUTPUT=$("$FIXTURE_REPO/tests/renderer-tool/run.sh" "$ARTIFACT" new "${HARNESS_CASES[@]}" 2>&1)
+  harness_line=$(grep -E '^new: [0-9]+ pass, [0-9]+ fail$' <<<"$HARNESS_OUTPUT")
+  if [[ -n "$harness_line" ]]; then
+    harness_passed=${harness_line#new: }
+    harness_failed=${harness_line#*pass, }
+    passed=$((passed + ${harness_passed%% *}))
+    failed=$((failed + ${harness_failed%% *}))
+    grep '^  FAIL' <<<"$HARNESS_OUTPUT"
+    printf '  %s\n' "$harness_line"
+  else
+    fail "the renderer tool harness did not finish: $(tail -n 1 <<<"$HARNESS_OUTPUT")"
+  fi
 else
-  grep -E '^  FAIL|^[0-9]+ passed' <<<"$SWIFT_OUTPUT"
-  failed=$((failed + 1))
+  printf '  skipped: no engine artifact in engine/artifacts (or set GAMEBEYOND_TEST_ARTIFACT)\n'
 fi
+
+for suite in GameBeyondCoreTests GameBeyondKitTests; do
+  printf '%s (swift)\n' "$suite"
+  if SWIFT_OUTPUT=$(cd "$FIXTURE_REPO/app" && swift run -c release "$suite" 2>&1); then
+    swift_line=$(grep -E '^[0-9]+ passed' <<<"$SWIFT_OUTPUT")
+    passed=$((passed + ${swift_line%% *}))
+    printf '  %s\n' "$swift_line"
+  else
+    grep -E '^  FAIL|^[0-9]+ passed' <<<"$SWIFT_OUTPUT"
+    failed=$((failed + 1))
+  fi
+done
 
 printf 'prerequisite reporting\n'
 new_fixture

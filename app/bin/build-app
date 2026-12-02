@@ -45,9 +45,11 @@ cp "$SOURCE_ICON" "$STAGE/Contents/Resources/AppIcon.png"
 # rather than only from a checkout. Its own paths resolve relative to the
 # script, so Resources/runtime mirrors the repository layout.
 RUNTIME="$STAGE/Contents/Resources/runtime"
-mkdir -p "$RUNTIME/bin" "$RUNTIME/compat" "$RUNTIME/lib"
+mkdir -p "$RUNTIME/bin" "$RUNTIME/compat" "$RUNTIME/lib" "$RUNTIME/libexec"
 cp "$REPO/bin/gamebeyond" "$RUNTIME/bin/gamebeyond"
 chmod +x "$RUNTIME/bin/gamebeyond"
+# the runtime's Swift half; in a checkout libexec/gamebeyond is a shim to it
+cp "$BIN_DIR/gamebeyond" "$RUNTIME/libexec/gamebeyond"
 # gamebeyond sources lib/*.sh, so the bundle is broken without them.
 cp "$REPO"/lib/*.sh "$REPO"/lib/*.pl "$RUNTIME/lib/"
 cp -R "$REPO/lib/tools" "$RUNTIME/lib/tools"

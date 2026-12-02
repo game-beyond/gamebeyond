@@ -12,6 +12,23 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
     ],
     targets: [
+        // Foundation, Darwin and CryptoKit only; no domain knowledge.
+        .target(
+            name: "GameBeyondSystem",
+            path: "Sources/GameBeyondSystem"
+        ),
+        // Domain logic shared by the command line and, later, the app.
+        .target(
+            name: "GameBeyondKit",
+            dependencies: ["GameBeyondSystem"],
+            path: "Sources/GameBeyondKit"
+        ),
+        // the runtime's Swift half, reached from bin/gamebeyond through libexec/gamebeyond
+        .executableTarget(
+            name: "gamebeyond",
+            dependencies: ["GameBeyondKit"],
+            path: "Sources/gamebeyond"
+        ),
         // Pure logic, kept free of AppKit so it can be exercised directly.
         .target(
             name: "GameBeyondCore",
@@ -24,10 +41,19 @@ let package = Package(
             // app/bin/build-app embeds Sparkle.framework in Contents/Frameworks
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
+        .target(
+            name: "TestHarness",
+            path: "Tests/TestHarness"
+        ),
         .executableTarget(
             name: "GameBeyondCoreTests",
-            dependencies: ["GameBeyondCore"],
+            dependencies: ["GameBeyondCore", "TestHarness"],
             path: "Tests/GameBeyondCoreTests"
+        ),
+        .executableTarget(
+            name: "GameBeyondKitTests",
+            dependencies: ["GameBeyondKit", "GameBeyondSystem", "TestHarness"],
+            path: "Tests/GameBeyondKitTests"
         )
     ]
 )

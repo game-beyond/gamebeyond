@@ -1,5 +1,6 @@
 import Foundation
 import GameBeyondCore
+import TestHarness
 
 var t = Harness()
 

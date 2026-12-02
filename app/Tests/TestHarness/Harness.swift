@@ -2,11 +2,13 @@ import Foundation
 
 /// A minimal assertion harness. The Command Line Tools ship no test runtime,
 /// so the suite is an ordinary executable that exits non-zero on failure.
-struct Harness {
-    private(set) var passed = 0
-    private(set) var failed = 0
+public struct Harness {
+    public private(set) var passed = 0
+    public private(set) var failed = 0
 
-    mutating func expect(
+    public init() {}
+
+    public mutating func expect(
         _ condition: Bool,
         _ label: String,
         file: StaticString = #filePath,
@@ -21,7 +23,7 @@ struct Harness {
         }
     }
 
-    mutating func expectEqual<T: Equatable>(
+    public mutating func expectEqual<T: Equatable>(
         _ actual: T,
         _ expected: T,
         _ label: String,
@@ -37,7 +39,7 @@ struct Harness {
         }
     }
 
-    func report() -> Never {
+    public func report() -> Never {
         print("\n\(passed) passed, \(failed) failed")
         exit(failed == 0 ? 0 : 1)
     }

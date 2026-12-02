@@ -1,0 +1,5 @@
+#!/bin/bash
+if [ -n "${GBE_FAKE_DF:-}" ]; then
+  printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/fake 999999999 0 999999999 0%% /\n'; exit 0
+fi
+exec /bin/df "$@"

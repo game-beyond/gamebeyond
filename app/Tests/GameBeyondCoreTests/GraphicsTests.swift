@@ -1,5 +1,6 @@
 import Foundation
 import GameBeyondCore
+import TestHarness
 
 func testGraphics(_ t: inout Harness) {
     print("graphics options")
