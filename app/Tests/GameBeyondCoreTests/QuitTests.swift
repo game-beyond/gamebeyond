@@ -1,5 +1,6 @@
 import Foundation
 import GameBeyondCore
+import TestHarness
 
 func testQuit(_ t: inout Harness) {
     print("quit warning")

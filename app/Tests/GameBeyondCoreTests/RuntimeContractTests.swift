@@ -1,5 +1,6 @@
 import Foundation
 import GameBeyondCore
+import TestHarness
 
 /// The runtime's real answer, not a copy of it, so the two cannot drift
 /// apart unnoticed. Read-only, against an empty fixture.

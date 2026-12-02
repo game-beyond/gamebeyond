@@ -1,5 +1,6 @@
 import Foundation
 import GameBeyondCore
+import TestHarness
 
 /// Naming a new game, telling what runs, and what an environment's files say.
 func testLibrary(_ t: inout Harness) {
