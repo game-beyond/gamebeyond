@@ -8,7 +8,9 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "renderer-tool":
     exit(RendererToolCommand.run(Array(arguments.dropFirst())))
+case "engine-update":
+    exit(EngineUpdateCommand.run(Array(arguments.dropFirst())))
 default:
-    Console.error("usage: gamebeyond renderer-tool COMMAND --engine DIR [OPTIONS]  (renderer-tool help)")
+    Console.error("usage: gamebeyond renderer-tool|engine-update COMMAND [OPTIONS]  (renderer-tool help, engine-update help)")
     exit(2)
 }
