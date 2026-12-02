@@ -11,7 +11,7 @@ enum EngineRollback {
     /// ready, the profile is the player's own since. Then each part: the
     /// current one into the discard folder, the copy into its place.
     static func run(_ folders: EnvironmentFolders, update: Folder, from phase: EngineUpdatePhase) throws {
-        try checkCopies(update)
+        try checkCopies(update, phase: phase)
         if phase == .switching {
             try ProfileLinks.restore(folders, from: update)
             TestHooks.crash(at: "links-restored")
@@ -24,35 +24,43 @@ enum EngineRollback {
         try restore(EnvironmentFolders.engine, kind: .directory, in: folders.support,
                     from: update, UpdateEntry.previousEngine, update: update)
         TestHooks.crash(at: "engine-restored")
-        if update.status(UpdateEntry.prefix).exists {
-            guard let copies = update.folder(UpdateEntry.prefix) else {
-                throw RuntimeError("cannot open \(update.path)/\(UpdateEntry.prefix); nothing more was changed", code: 2)
-            }
-            for part in PrefixPart.all {
-                try restore(part.name, kind: part.kind, in: part.folder(folders), from: copies, part.name, update: update)
-                TestHooks.crash(at: "restored-" + part.name)
-            }
+        guard let copies = update.folder(UpdateEntry.prefix) else {
+            throw RuntimeError("cannot open \(update.path)/\(UpdateEntry.prefix); nothing more was changed", code: 2)
+        }
+        for part in PrefixPart.all {
+            try restore(part.name, kind: part.kind, in: part.folder(folders), from: copies, part.name, update: update)
+            TestHooks.crash(at: "restored-" + part.name)
+        }
+        // the renderer tool's temporary receipt, if its removal was cut short:
+        // the receipt just put back is the record now
+        for name in folders.prefix.names() where folders.prefix.status(name).kind == .regular
+            && RendererSweep.temporaryName(name, inRoot: true, dllNames: []) != nil {
+            folders.prefix.remove(name)
         }
         try drop(folders)
         TestHooks.crash(at: "rolled-back")
     }
 
-    /// every copy is what was made, before anything is moved on its strength
-    private static func checkCopies(_ update: Folder) throws {
-        var copies: [(Folder, String, FileKind)] = [(update, UpdateEntry.previousEngine, .directory)]
-        switch update.status(UpdateEntry.prefix).kind {
-        case .missing: break
-        case .directory:
-            guard let folder = update.folder(UpdateEntry.prefix) else { throw RuntimeError("cannot open \(update.path)/\(UpdateEntry.prefix)", code: 2) }
-            copies += PrefixPart.all.map { (folder, $0.name, $0.kind) }
-        default:
-            throw EngineUpdateUnreadable("\(update.path)/\(UpdateEntry.prefix) is not a folder")
+    /// every copy is what was made, before anything is moved on its strength:
+    /// past preparing the copies' folder and the discard folder are always
+    /// there, and until going back has begun every part has its copy or its
+    /// absent marker
+    private static func checkCopies(_ update: Folder, phase: EngineUpdatePhase) throws {
+        for name in [UpdateEntry.prefix, UpdateEntry.discard] where update.status(name).kind != .directory {
+            throw EngineUpdateUnreadable("\(update.path)/\(name) is missing or not a folder")
         }
-        for (folder, name, kind) in copies {
-            let found = folder.status(name).kind, absent = folder.status(name + UpdateEntry.absentSuffix).kind
-            guard found == .missing || found == kind else { throw EngineUpdateUnreadable("\(folder.path)/\(name) is not what was copied there") }
+        guard let folder = update.folder(UpdateEntry.prefix) else {
+            throw RuntimeError("cannot open \(update.path)/\(UpdateEntry.prefix); nothing was changed", code: 2)
+        }
+        let copies = [(update, UpdateEntry.previousEngine, FileKind.directory)] + PrefixPart.all.map { (folder, $0.name, $0.kind) }
+        for (holder, name, kind) in copies {
+            let found = holder.status(name).kind, absent = holder.status(name + UpdateEntry.absentSuffix).kind
+            guard found == .missing || found == kind else { throw EngineUpdateUnreadable("\(holder.path)/\(name) is not what was copied there") }
             guard absent == .missing || absent == .regular else {
-                throw EngineUpdateUnreadable("\(folder.path)/\(name)\(UpdateEntry.absentSuffix) is not a plain file")
+                throw EngineUpdateUnreadable("\(holder.path)/\(name)\(UpdateEntry.absentSuffix) is not a plain file")
+            }
+            if phase != .rollingBack, holder === folder, found == .missing, absent == .missing {
+                throw EngineUpdateUnreadable("\(holder.path) has no copy of \(name)")
             }
         }
     }
