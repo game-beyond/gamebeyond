@@ -105,6 +105,16 @@ require_wrapper() {
     die "$ENV_ID was created by an older version and is no longer supported; remove it and create a new environment"
 }
 
+# Every process as `pid args`, in UTF-8 as lsof below. A command reading it
+# more than once at one moment sets PROCESS_LIST to read it once.
+process_list() {
+  if [[ -n "${PROCESS_LIST:-}" ]]; then
+    printf '%s\n' "$PROCESS_LIST"
+  else
+    LC_ALL=en_US.UTF-8 ps -Ao pid=,args=
+  fi
+}
+
 # Processes whose command line names a path inside this environment, as
 # `pid argv`. Matching anywhere in the line rather than only argv[0]: Wine
 # reaches its server through the interpreter or an absolute argument depending
@@ -124,7 +134,7 @@ environment_processes() {
       sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "")
       pid = $1; rest = substr($0, length(pid) + 1); sub(/^[ \t]+/, "", rest)
       if (index(rest, ENVIRON["ENVIRONMENT_PATH"]) || index(rest, ENVIRON["RESOLVED_PATH"])) print pid " " rest
-    }' < <(LC_ALL=en_US.UTF-8 ps -Ao pid=,args=)
+    }' < <(process_list)
 }
 
 # Any Wine server rooted in this environment, whichever version built it.
@@ -482,15 +492,15 @@ launch_gamebeyond() {
 
 # The Wine desktop is launched as `explorer.exe /desktop=... "…\Steam.exe"`, so
 # its command line mentions Steam without Steam running. Anchor the match to the
-# start of the line to tell the two apart.
+# start of the command, after its pid, to tell the two apart.
 steam_running() {
   # Not a pipeline: `grep -q` exits at the first match, which SIGPIPEs `ps`,
   # and `pipefail` then reports the whole pipeline as failed. That made this
   # return false while Steam was plainly running.
   local processes
-  processes=$(ps -Ao args=)
+  processes=$(process_list)
   # Windows file names are case-insensitive; Steam runs as Steam.exe or steam.exe.
-  grep -qi '^C:\\Program Files (x86)\\Steam\\Steam\.exe' <<<"$processes"
+  grep -qi '^ *[0-9][0-9]* C:\\Program Files (x86)\\Steam\\Steam\.exe' <<<"$processes"
 }
 
 require_stopped() {
@@ -1380,6 +1390,9 @@ status_json() {
   [[ -n "$(find "$CEF_ROOT" -maxdepth 2 -name steamwebhelper_real.exe -print -quit 2>/dev/null)" ]] && fix='true'
   update=$(engine_update_status)
   ! engine_update_available || available='true'
+  # one reading of the process list serves both checks that need it
+  local PROCESS_LIST
+  PROCESS_LIST=$(LC_ALL=en_US.UTF-8 ps -Ao pid=,args=)
   environment_running && running='true'
 
   # jq, not printf: a path, a name or a folder may hold a quote, a backslash
