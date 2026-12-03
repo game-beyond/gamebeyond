@@ -98,13 +98,25 @@ owner_alive() {
   (( started <= written ))
 }
 
+# Creates LOCK holding this pid, only if it does not exist: the pid is written
+# to a file of its own first and hard-linked into place, so no reader ever
+# sees a lock without its pid (what shlock did; lockf would need a process
+# kept open to hold the lock, and leaves no pid for owner_alive).
+create_lock() {
+  local lock="$1" pending="$1.taking-$$" created=0
+  /bin/rm -f "$pending"
+  printf '%s\n' $$ > "$pending" 2>/dev/null || return 1
+  /bin/ln "$pending" "$lock" 2>/dev/null && created=1
+  /bin/rm -f "$pending"
+  (( created ))
+}
+
 # Takes LOCK for this process, or fails while a running process holds it.
-# shlock alone never takes over the lock of a process that is gone (macOS
-# refuses it, "lock time changed"): that one is renamed away first, so of
-# two takers only one removes it, and put back if it was not the stale one.
+# The lock of a process that is gone is renamed away first, so of two takers
+# only one removes it, and put back if it was not the stale one.
 take_lock() {
   local lock="$1" holder
-  shlock -f "$lock" -p $$ 2>/dev/null && return 0
+  create_lock "$lock" && return 0
   # unreadable, such as a link to nothing: stale; the rename below moves the
   # link itself, never what it points at
   holder=$(cat "$lock" 2>/dev/null) || holder=""
@@ -116,7 +128,7 @@ take_lock() {
     return 1
   fi
   /bin/rm -f "$lock.$$"
-  shlock -f "$lock" -p $$ 2>/dev/null
+  create_lock "$lock"
 }
 
 # One command at a time changes an environment: whoever moves, removes,
