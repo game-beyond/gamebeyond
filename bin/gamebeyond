@@ -115,14 +115,16 @@ require_wrapper() {
 # Read into a loop rather than piped into `grep -q`: that pipeline SIGPIPEs
 # `ps`, and `pipefail` then reports the whole thing as failed.
 environment_processes() {
-  local pid rest real
+  local real
   # A moved environment is reached through its symlink or its real path.
   real=$(cd "$WRAPPER" 2>/dev/null && pwd -P) || real="$WRAPPER"
-  while read -r pid rest; do
-    case "$rest" in
-      *"$WRAPPER/"*|*"$real/"*) printf '%s %s\n' "$pid" "$rest" ;;
-    esac
-  done < <(LC_ALL=en_US.UTF-8 ps -Ao pid=,args=)
+  # awk, not a shell loop, as every status reads it: the same `pid args` line
+  ENVIRONMENT_PATH="$WRAPPER/" RESOLVED_PATH="$real/" LC_ALL=C awk '
+    {
+      sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "")
+      pid = $1; rest = substr($0, length(pid) + 1); sub(/^[ \t]+/, "", rest)
+      if (index(rest, ENVIRON["ENVIRONMENT_PATH"]) || index(rest, ENVIRON["RESOLVED_PATH"])) print pid " " rest
+    }' < <(LC_ALL=en_US.UTF-8 ps -Ao pid=,args=)
 }
 
 # Any Wine server rooted in this environment, whichever version built it.
@@ -151,16 +153,19 @@ environment_running() {
 # Steam's icon out of the prefix to draw its sidebar, and counting any file
 # under the environment reported Steam running the moment the app opened.
 environment_wine_pids() {
-  local line pid='' root
+  local root
   # lsof reports resolved paths (/private/var, not /var).
   root=$(cd "$WRAPPER" 2>/dev/null && pwd -P) || return 0
-  while IFS= read -r line; do
-    case "$line" in
-      p*) pid="${line#p}" ;;
-      n"$root/Contents/SharedSupport/gamebeyond-engine/"*|n"$root/Contents/SharedSupport/wine/"*)
-        [[ "$pid" == "$$" ]] || printf '%s\n' "$pid" ;;
-    esac
-  done < <(LC_ALL=en_US.UTF-8 lsof -w -d txt -Fpn 2>/dev/null) | sort -u
+  # awk, not a shell loop: lsof prints tens of thousands of lines, and reading
+  # them in bash cost the app's every poll over a second of processor time
+  ROOT="$root" SELF="$$" LC_ALL=C awk '
+    /^p/ { pid = substr($0, 2); next }
+    /^n/ {
+      path = substr($0, 2)
+      if ((index(path, ENVIRON["ROOT"] "/Contents/SharedSupport/gamebeyond-engine/") == 1 ||
+           index(path, ENVIRON["ROOT"] "/Contents/SharedSupport/wine/") == 1) && pid != ENVIRON["SELF"])
+        print pid
+    }' < <(LC_ALL=en_US.UTF-8 lsof -w -d txt -Fpn 2>/dev/null) | sort -u
 }
 
 # Closing an environment closes all of it, including whatever outlived its Wine
