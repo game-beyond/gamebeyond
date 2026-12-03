@@ -13,10 +13,11 @@ engine_update_tool() {
 }
 
 # Whether there is anything of an update to look at; most environments have
-# none, so status asks the tool only then.
+# none, so status asks the tool only then. A lock left by a crash counts, so
+# the next command removes it.
 engine_update_pending() {
   local support="$WRAPPER/Contents/SharedSupport" name
-  for name in .engine-update .engine-update.removing; do
+  for name in .engine-update .engine-update.removing .engine-update.lock; do
     [[ -e "$support/$name" || -L "$support/$name" ]] && return 0
   done
   return 1
@@ -83,14 +84,20 @@ finish_interrupted_engine_update() {
   case "$phase" in
     # a finished update is the way back, nothing to finish; only a delete
     # cut short may be left beside it
-    none|ready) [[ -e "$WRAPPER/Contents/SharedSupport/.engine-update.removing" ]] || return 0 ;;
+    none|ready)
+      [[ -e "$WRAPPER/Contents/SharedSupport/.engine-update.removing" ||
+         ( "$phase" == none && -e "$WRAPPER/Contents/SharedSupport/.engine-update.lock" ) ]] || return 0 ;;
     preparing) ;;
     switching|rolling-back)
       stop_engine_update_processes || die "$ENV_ID could not be stopped to finish its last engine update" ;;
-    *) die "the record of $ENV_ID's last engine update cannot be trusted ($(/usr/bin/jq -r .problem <<<"$status")), so nothing was changed. Leave its files as they are and ask for help." ;;
+    *) die "$(/usr/bin/jq -r .problem <<<"$status")" ;;
   esac
-  found=$(engine_update_tool recover) ||
+  found=$(engine_update_tool recover) || {
+    local code=$?
+    # the tool has said why a record cannot be trusted, and what to send
+    (( code != 3 )) || exit 3
     die "$ENV_ID's last engine update could not be finished; nothing more was changed. Try again."
+  }
   case "$found" in
     preparing) printf 'The last engine update was cut short before it changed anything.\n' ;;
     switching|rolling-back) printf 'The last engine update was cut short; %s was put back the way it was.\n' "$(environment_label)" ;;
@@ -112,7 +119,7 @@ fail_engine_update() {
   (( status != 0 )) || engine_update_tool recover >/dev/null || status=$?
   case "$status" in
     0) die "The update didn't finish, so $label was put back the way it was. Nothing was lost." ;;
-    3) die "The update didn't finish, and its record cannot be trusted, so nothing more was changed. Leave $label's files as they are and ask for help." ;;
+    3) exit 3 ;;
     *) die "The update didn't finish and putting $label back was cut short; nothing was deleted, and the next time you play or change $label it is put back." ;;
   esac
 }

@@ -30,9 +30,6 @@ enum EngineUpdateCommand {
         } catch let error as RuntimeError {
             Console.error("error: \(error.message)")
             return error.code
-        } catch let unreadable as EngineUpdateUnreadable {
-            Console.error("error: the record of the last engine update cannot be trusted (\(unreadable.message)), so nothing was changed. Leave that folder as it is and ask for help.")
-            return 3
         } catch {
             Console.error("error: \(error)")
             return 2
@@ -59,6 +56,14 @@ enum EngineUpdateCommand {
             return
         }
         let update = try EngineUpdate(environment: options["--environment"] ?? "")
+        do {
+            try run(command, update: update, options: options)
+        } catch let unreadable as EngineUpdateUnreadable {
+            throw RuntimeError(update.helpText(unreadable.message), code: 3)
+        }
+    }
+
+    private static func run(_ command: String?, update: EngineUpdate, options: [String: String]) throws {
         let label = options["--name"].flatMap { $0.isEmpty ? nil : $0 } ?? "this game"
         switch command {
         case "status":
