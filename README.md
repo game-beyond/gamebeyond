@@ -79,8 +79,8 @@ kinds of report help.
   `engine-v*` tags and never inside the app: the app downloads the release
   pinned in `lib/engine-release.sh` and checks its SHA-256. After an app update
   that pins another engine, the app offers it; new games use it, existing ones
-  keep theirs, and engines nothing uses are removed when the new one
-  downloads.
+  keep theirs until updated from their settings (with Go Back and Keep), and
+  engines nothing uses are removed when the new one downloads.
 - `compat/` holds small fixes that make the Steam and Rockstar launchers'
   sign-in windows work under Wine.
 - Everything the app creates lives in
