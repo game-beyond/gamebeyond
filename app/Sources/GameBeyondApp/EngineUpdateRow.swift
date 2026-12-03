@@ -63,7 +63,12 @@ struct EngineUpdateRow: View {
                     Button("Finish") { model.finishEngineUpdate() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.busy)
-                case .none, .unreadable:
+                case .unreadable(let problem):
+                    Button("Copy Details") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(problem, forType: .string)
+                    }
+                case .none:
                     EmptyView()
                 }
             }

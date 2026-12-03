@@ -42,7 +42,7 @@ public enum EngineUpdateOffer: Equatable, Sendable {
         case .available: return running ? "Close \(game) to update it." : "A newer one is ready. You can go back if it doesn't help."
         case .updated: return "If \(game) runs worse, you can go back."
         case .interrupted: return "Finish puts \(game) back the way it was. Nothing is lost."
-        case .unreadable(let problem): return problem
+        case .unreadable: return "Nothing was changed. Copy the details and ask for help."
         }
     }
 
@@ -60,8 +60,8 @@ public enum EngineUpdateOffer: Equatable, Sendable {
             return "GameBeyond was stopped while it changed \(game)'s engine. Finishing puts it back the way it "
                 + "was; it also happens by itself the next time you play."
         case .unreadable(let problem):
-            return "GameBeyond can't tell how far the last engine update got (\(problem)), so it changed nothing. "
-                + "Leave \(game)'s files as they are and ask for help."
+            // the runtime's own words: what is wrong, and what to send
+            return problem
         }
     }
 
