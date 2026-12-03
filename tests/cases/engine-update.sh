@@ -1,20 +1,10 @@
 #!/bin/bash
-# Engine updates through the runtime: update, Go Back, Keep, every refusal,
-# a crash at every step followed by the next command, and the two losses the
-# review of the first attempt found. Run by run-tests.sh, or on its own:
-#   tests/engine-update.sh
-# Two fake engines, the fixture's wine standing in for Wine; nothing real runs.
+# Engine updates through the runtime: update, Go Back, Keep, every refusal
+# and the two losses the review of the first attempt found; crashes at every
+# step are engine-update-crashes. Two fake engines, the fixture's wine
+# standing in for Wine; nothing real runs.
 
-if [[ -z "${FIXTURE_REPO:-}" ]]; then
-  set -uo pipefail
-  FIXTURE_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-  export GAMEBEYOND_SCREEN=1280x828
-  source "$FIXTURE_REPO/tests/fixture.sh"
-  source "$FIXTURE_REPO/tests/helpers.sh"
-  swift build -c release --package-path "$FIXTURE_REPO/app" --product gamebeyond >/dev/null ||
-    { printf 'ABORT: the gamebeyond Swift product did not build\n' >&2; exit 1; }
-  ENGINE_UPDATE_ALONE=1
-fi
+source "${BASH_SOURCE[0]%/*}/../case.sh"
 source "$FIXTURE_REPO/tests/engine-update-helpers.sh"
 
 printf 'engine updates\n'
@@ -148,7 +138,7 @@ check "and it was, byte for byte" "$BEFORE|0" "$(update_snapshot)|$(point_exists
 mkdir -p "$ROOT/mark"
 GAMEBEYOND_TEST_PAUSE_COPY=1 GAMEBEYOND_TEST_STATE="$ROOT/mark" update_run engine-update > "$ROOT/started.out" &
 UPDATING=$!
-for _ in {1..100}; do [[ -e "$ROOT/mark/mark" ]] && break; sleep 0.05; done
+wait_until 5 test -e "$ROOT/mark/mark"
 start_server
 wait "$UPDATING"
 check_true "a game started meanwhile is not stopped; nothing changes" \
@@ -211,11 +201,3 @@ update_run engine-update >/dev/null
 check_true "a moved game updates where it is" "$([[ -d "$ROOT/disk/update-game.app/Contents/SharedSupport/.engine-update/engine" ]] && echo 1)"
 update_run remove-env update-game >/dev/null
 check "removing the game removes its way back" "0" "$(find "$ROOT" -name '.engine-update*' 2>/dev/null | grep -c .)"
-
-source "$FIXTURE_REPO/tests/engine-update-crashes.sh"
-unset GAMEBEYOND_TEST_SERVER_PID
-
-if [[ -n "${ENGINE_UPDATE_ALONE:-}" ]]; then
-  printf '\n%d passed, %d failed\n' "$passed" "$failed"
-  [[ "$failed" -eq 0 ]]
-fi

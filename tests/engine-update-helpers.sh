@@ -66,7 +66,7 @@ sibling_snapshot() {
 start_server() {
   rm -f "$GAMEBEYOND_TEST_SERVER_PID"
   "$UPDATE_SS/gamebeyond-engine/bin/wineserver" --serve >/dev/null 2>&1 &
-  for _ in {1..40}; do [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break; sleep 0.05; done
+  wait_until 2 test -s "$GAMEBEYOND_TEST_SERVER_PID"
 }
 
 stop_server() {
