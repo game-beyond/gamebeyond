@@ -70,7 +70,7 @@ printf '#include <unistd.h>\nint main(void){for(;;)pause();}\n' | cc -x c -o "$S
 "$STEAM_APP/Contents/SharedSupport/gamebeyond-engine/bin/standin" &
 RUNNING_PID=$!
 sleep 0.2
-check "works while the environment is running" "True $GAME_ICON" \
+check "works while the environment is running" "true $GAME_ICON" \
   "$(status_field running) $(run exe-icon "$GAME_FOLDER/RDR2.exe")"
 kill -9 "$RUNNING_PID" 2>/dev/null
 wait "$RUNNING_PID" 2>/dev/null

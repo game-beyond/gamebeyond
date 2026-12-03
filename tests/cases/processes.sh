@@ -147,7 +147,17 @@ LOWER_STEAM=$!
 sleep 0.2
 check "recognises Steam whatever the case of its file name" "running" \
   "$(bash -c 'source "$1"; steam_running && echo running || echo stopped' _ "$FIXTURE_REPO/bin/gamebeyond")"
+# status reads the process list once for both its checks
+check "and so does status, from the one process list it reads" "true|false" \
+  "$(status_field steamRunning)|$(status_field running)"
 kill "$LOWER_STEAM" 2>/dev/null || true
+wait "$LOWER_STEAM" 2>/dev/null
+# the Wine desktop names Steam.exe in its arguments without Steam running
+(exec -a 'C:\windows\explorer.exe /desktop=GameBeyond,1280x800 "C:\Program Files (x86)\Steam\Steam.exe"' "$STANDIN" 30) &
+DESKTOP_ONLY=$!
+sleep 0.2
+check "a desktop naming Steam is not Steam running" "false" "$(status_field steamRunning)"
+kill "$DESKTOP_ONLY" 2>/dev/null; wait "$DESKTOP_ONLY" 2>/dev/null
 check "environment_running uses no grep pipeline either" "0" \
   "$(awk '/^environment_processes\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'grep')"
 # Detection matches the whole command line, because missing a live Wine server
