@@ -90,6 +90,7 @@ func testEngineUpdateRecords(_ t: inout Harness, fresh: () -> UpdateScratch) {
     t.expectEqual(game.phase(), "ready", "and the update still finishes")
     testEngineUpdateReview(&t, fresh: fresh)
     testEngineUpdateTrust(&t, fresh: fresh)
+    testEngineUpdateMarks(&t, fresh: fresh)
 }
 
 /// What the second review found: extras recorded beside the Windows folder,
@@ -126,9 +127,10 @@ func testEngineUpdateReview(_ t: inout Harness, fresh: () -> UpdateScratch) {
             damage(game)
             let damaged = game.snapshot()
             let outcome = code { _ = try game.tool().recover(); try game.tool().rollback() }
-            t.expectEqual(outcome, "unreadable", "\(label) (\(switching ? "switching" : "ready")): refused as untrusted")
+            // a finished update keeps running and keeping: only going back is refused
+            t.expectEqual(outcome, switching ? "unreadable" : "1", "\(label) (\(switching ? "switching" : "ready")): refused")
             t.expectEqual(changes(game.snapshot(), from: damaged), "", "\(label) (\(switching ? "switching" : "ready")): nothing changed")
-            t.expectEqual(game.phase(), "unreadable", "\(label): the status says it cannot be trusted")
+            t.expectEqual(game.phase(), switching ? "unreadable" : "ready", "\(label): the status says so")
         }
     }
 

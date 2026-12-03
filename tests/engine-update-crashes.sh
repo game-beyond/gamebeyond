@@ -2,9 +2,6 @@
 # Sourced by engine-update.sh: the runtime killed at every step of an update
 # and of a Go Back, then the next command; and an update on another disk.
 
-update_crashed() {
-  GAMEBEYOND_TEST_CRASH_AT="$1" update_run "${@:2}" >/dev/null 2>&1
-}
 playable() { run environments | grep '^update-game|' | cut -d'|' -f6; }
 
 printf 'engine update crashes\n'
@@ -42,7 +39,7 @@ update_crashed engine-swapped engine-update
 rm -rf "$UPDATE_POINT/engine"
 LOST=$(update_run engine-recover)
 check "a record that lost the kept engine is refused, not put back" "1|0|true" \
-  "$(grep -c "cannot be trusted.*ls -laR" <<<"$LOST")|$(grep -c "put back" <<<"$LOST")|$(update_field engineUpdateInterrupted)"
+  "$(grep -c "cannot be trusted.*ls -laR" <<<"$LOST")|$(grep -c "was put back" <<<"$LOST")|$(update_field engineUpdateInterrupted)"
 check_true "the status says what to send" "$(update_field engineUpdateProblem | grep -c "ls -laR")"
 reset_update_game
 

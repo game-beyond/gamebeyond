@@ -79,7 +79,7 @@ func testEngineUpdateTrust(_ t: inout Harness, fresh: () -> UpdateScratch) {
     for name in (try? FileManager.default.contentsOfDirectory(atPath: game.update)) ?? [] where name.hasPrefix("prepared-") {
         rename(game.update + "/" + name, game.update + "/prepared-soon")
     }
-    t.expectEqual(game.phase(), "unreadable", "a malformed name is not trusted")
+    t.expectEqual(code { try game.tool().rollback() }, "1", "with a malformed name, going back is refused")
     t.expect(statusText(game).contains("\"updatedAt\":0"),
              "and shows no date rather than a wrong one")
 

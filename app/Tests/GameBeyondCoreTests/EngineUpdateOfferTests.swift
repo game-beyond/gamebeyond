@@ -16,8 +16,8 @@ func testEngineUpdateOffer(_ t: inout Harness) {
     t.expectEqual(offer(""), EngineUpdateOffer.none, "a runtime without the fields offers nothing")
     t.expectEqual(offer(", \"engineUpdateAvailable\": true"), .available, "an update is offered")
     t.expectEqual(offer(", \"engineUpdateAvailable\": false, \"previousEngine\": \"old\""),
-                  .updated(previous: "old", on: nil), "after one, Go Back and Keep")
-    if case .updated(_, let on)? = offer(", \"previousEngine\": \"old\", \"engineUpdatedAt\": 1800000000") {
+                  .updated(previous: "old", on: nil, goBackProblem: nil), "after one, Go Back and Keep")
+    if case .updated(_, let on, _)? = offer(", \"previousEngine\": \"old\", \"engineUpdatedAt\": 1800000000") {
         t.expectEqual(on, Date(timeIntervalSince1970: 1_800_000_000), "with the date it was made")
     } else {
         t.expect(false, "an update with a date reads as updated")
@@ -25,7 +25,14 @@ func testEngineUpdateOffer(_ t: inout Harness) {
     t.expectEqual(offer(", \"engineUpdateInterrupted\": true, \"engineUpdateProblem\": \"\", \"previousEngine\": \"\""),
                   .interrupted, "one cut short is offered to finish")
     t.expectEqual(offer(", \"engineUpdateInterrupted\": true, \"engineUpdateProblem\": \"the record is a link\""),
-                  .unreadable("the record is a link"), "an unreadable record is shown, with nothing to press")
+                  .unreadable("the record is a link", canStay: false), "an unreadable record is shown, with nothing to press")
+    t.expectEqual(offer(", \"engineUpdateInterrupted\": true, \"engineUpdateProblem\": \"x\", \"engineUpdateCanForget\": true"),
+                  .unreadable("x", canStay: true), "with an engine in place, staying on it is offered")
+    let kept = offer(", \"previousEngine\": \"old\", \"engineGoBackProblem\": \"Going back is not possible\"")
+    t.expectEqual(kept, .updated(previous: "old", on: nil, goBackProblem: "Going back is not possible"),
+                  "a finished update whose copies cannot be confirmed offers Keep only")
+    t.expect(kept?.detail(game: "Doom", running: false).contains("fine on its current engine") == true,
+             "saying the game is fine on its engine")
     t.expectEqual(EngineUpdateOffer.available.detail(game: "Doom", running: true), "Close Doom to update it.",
                   "a running game is closed first")
     t.expect(EngineUpdateOffer.available.explanation(game: "Steam", launcher: true).contains("every game in Steam"),

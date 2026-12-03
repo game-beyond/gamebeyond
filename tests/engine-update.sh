@@ -173,6 +173,33 @@ check_true "keeping the way back" "$([[ -d "$UPDATE_POINT/engine" ]] && echo 1)"
 update_run engine-rollback --yes >/dev/null
 check "a readable record again goes back as usual" "$BEFORE|0" "$(update_snapshot)|$(point_exists)"
 
+# lost marks: a finished update still runs and keeps; only Go Back is refused
+update_run engine-update >/dev/null
+xattr -c "$UPDATE_POINT/prefix/windows"
+check "a finished update whose copies lost their marks is still finished" "gamebeyond-engine-test|false" \
+  "$(update_field previousEngine)|$(update_field engineUpdateInterrupted)"
+check_true "it launches" "$(update_run launch | grep -c '^Starting update-game')"
+check_true "Go Back says plainly why it is not possible" \
+  "$(update_run engine-rollback --yes | grep -c 'Going back is not possible.*fine on its current engine')"
+check_true "the status carries that reason for the app" "$(update_field engineGoBackProblem | grep -c 'Keep removes')"
+check_true "Keep still works" "$(update_run engine-keep | grep -c '^Kept')"
+check "and leaves no mark behind" "0" \
+  "$(xattr -r "$UPDATE_SS/gamebeyond-engine" "$UPDATE_SS/prefix/drive_c/windows" 2>/dev/null | grep -c engine-update)"
+reset_update_game
+
+# an interrupted update whose marks were lost: refused, with a way forward
+update_crashed engine-swapped engine-update
+xattr -c "$UPDATE_POINT/engine"
+REFUSED=$(update_run launch)
+check_true "launch refuses it, naming the engine in place and how to stay on it" \
+  "$(grep -c "keep the engine now in place ($RELEASE_NAME).*engine-forget --yes" <<<"$REFUSED")"
+check "the status offers to stay" "true" "$(update_field engineUpdateCanForget)"
+check_true "staying needs --yes" "$(update_run engine-forget | grep -c 'nothing was changed')"
+check_true "with it, the record goes" "$(update_run engine-forget --yes | grep -c '^Dropped')"
+check "and the game is on the engine that was in place" "$RELEASE_NAME|false|0" \
+  "$(update_field engine)|$(update_field engineUpdateInterrupted)|$(point_exists)"
+reset_update_game
+
 # offline, a moved game, removal
 mkdir -p "$ROOT/disk"
 update_run move-env "$ROOT/disk" >/dev/null

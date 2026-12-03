@@ -76,3 +76,8 @@ stop_server() {
   wait "$pid" 2>/dev/null
   rm -f "$GAMEBEYOND_TEST_SERVER_PID"
 }
+
+# the runtime killed at a named step, as a power loss would stop it
+update_crashed() {
+  GAMEBEYOND_TEST_CRASH_AT="$1" update_run "${@:2}" >/dev/null 2>&1
+}
