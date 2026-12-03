@@ -179,6 +179,9 @@ rollback_environment_engine() {
   require_wrapper
   require_stopped
   [[ "$(engine_update_phase)" == ready ]] || die 'there is no earlier Windows engine to go back to'
+  local problem
+  problem=$(engine_update_status | /usr/bin/jq -r '.goBackProblem // ""')
+  [[ -z "$problem" ]] || die "$problem"
   go_back_consequences
   [[ "$confirmed" == --yes ]] || die 'nothing was changed; to go back, run: gamebeyond engine-rollback --yes'
   engine_update_tool rollback || status=$?
@@ -197,6 +200,21 @@ keep_environment_engine() {
   [[ "$(engine_update_phase)" == ready ]] || die 'there is no earlier Windows engine kept to drop'
   engine_update_tool keep || die 'the earlier Windows engine could not be dropped; try again'
   printf 'Kept the new Windows engine.\n'
+}
+
+# The way forward from a record that cannot be trusted, never taken by
+# itself: the engine in place stays and the record, with the way back, goes.
+forget_environment_engine() {
+  local confirmed="${1:-}"
+  lock_environment "$ENV_ID"
+  require_environment
+  [[ "$(engine_update_phase)" == unreadable ]] ||
+    die 'only a record that cannot be trusted is dropped this way; use Keep or Go Back'
+  printf '%s stays on the engine now in place (%s), and the last update'"'"'s record is dropped: going back is no longer possible.\n' \
+    "$(environment_label)" "$(gamebeyond_engine_label)"
+  [[ "$confirmed" == --yes ]] || die 'nothing was changed; to do it, run: gamebeyond engine-forget --yes'
+  engine_update_tool forget || exit $?
+  printf 'Dropped the update'"'"'s record.\n'
 }
 
 recover_environment_engine() {

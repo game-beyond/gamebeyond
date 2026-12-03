@@ -1411,6 +1411,8 @@ status_json() {
       engineUpdateAvailable: ($available and $update.phase == "none"),
       previousEngine: (if $update.phase == "ready" then $update.previousEngine else "" end),
       engineUpdatedAt: (if $update.phase == "ready" then $update.updatedAt else 0 end),
+      engineGoBackProblem: (if $update.phase == "ready" then ($update.goBackProblem // "") else "" end),
+      engineUpdateCanForget: ($update.canForget // false),
       engineUpdateInterrupted: ($update.phase | IN("preparing", "switching", "rolling-back", "unreadable")),
       engineUpdateProblem: $update.problem}'
 }
@@ -1494,6 +1496,9 @@ Commands:
                       undoes, and acts only with --yes
   engine-keep         keep the new engine and drop the previous one
   engine-recover      finish or undo an engine update that was cut short
+  engine-forget [--yes]
+                      when an engine update's record cannot be trusted: stay on
+                      the engine in place and drop the record (no way back)
   desktop WxH|off     resize Steam's Wine desktop, or use native windows
   environments        list environments as id|name|running|icon|lastPlayed|playable
   exe-icon PATH       print the path of an .ico extracted from a program in
@@ -1551,7 +1556,7 @@ case "$command:${2:-}:${3:-}" in
   doctor:*|clients:*|status:*|games:*|environments:*|exe-icon:*|logs:*|renderers:*|\
   performance:*|graphics::|graphics:--json:|launch-options:*:--show|launch-arguments:--show:|\
   stop:*|help:*|-h:*|--help:*|::|engine-fetch:*|engine-stage:*|d3dmetal-import:*|\
-  rosetta-install:*|install-client:*|remove-client:*|remove-env:*|remove-all:*|new-env:*) ;;
+  rosetta-install:*|install-client:*|remove-client:*|remove-env:*|remove-all:*|new-env:*|engine-forget:*) ;;
   *) require_not_busy
      # an engine update cut short is finished or undone before anything else
      recover_engine_update ;;
@@ -1645,6 +1650,10 @@ case "$command" in
     ;;
   engine-keep) [[ $# -eq 1 ]] || die 'engine-keep takes no arguments'; keep_environment_engine ;;
   engine-recover) [[ $# -eq 1 ]] || die 'engine-recover takes no arguments'; recover_environment_engine ;;
+  engine-forget)
+    [[ $# -eq 1 || ( $# -eq 2 && "$2" == --yes ) ]] || die 'engine-forget takes only --yes'
+    forget_environment_engine "${2:-}"
+    ;;
   desktop) [[ $# -eq 2 ]] || die 'desktop requires WIDTHxHEIGHT or off'; set_desktop "$2" ;;
   environments) list_environments ;;
   exe-icon) [[ $# -eq 2 ]] || die 'exe-icon requires a program path'; exe_icon "$2" ;;
