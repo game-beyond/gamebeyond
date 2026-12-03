@@ -14,88 +14,7 @@ FIXTURE_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # window's title bar.
 export GAMEBEYOND_SCREEN=1280x828
 source "$FIXTURE_REPO/tests/fixture.sh"
-
-passed=0
-failed=0
-
-fail() {
-  printf '  FAIL %s\n' "$1"
-  failed=$((failed + 1))
-}
-
-ok() {
-  passed=$((passed + 1))
-}
-
-check() {
-  local label="$1" expected="$2" actual="$3"
-  if [[ "$expected" == "$actual" ]]; then
-    ok
-  else
-    fail "$label: expected [$expected], got [$actual]"
-  fi
-}
-
-check_true() {
-  if [[ -n "$2" && "$2" != 0 ]]; then ok; else fail "$1"; fi
-}
-
-# Runs gamebeyond against the fixture and prints its output.
-#
-# GAMEBEYOND_DATA matters as much as GAMEBEYOND_ROOT: without it the runtime
-# resolves to the real data directory and these tests reconfigure the user's
-# live environments. assert_isolated below refuses to let that happen again.
-run() {
-  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
-    "$FIXTURE_REPO/bin/gamebeyond" "$@" 2>&1
-}
-
-run_env() {
-  local environment="$1"
-  shift
-  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV="$environment" \
-    "$FIXTURE_REPO/bin/gamebeyond" "$@" 2>&1
-}
-
-# Refuses to continue unless the runtime is pointed at the fixture.
-assert_isolated() {
-  local resolved
-  resolved=$(run status 2>/dev/null | awk '/^wrapper/ {$1=""; sub(/^ +/, ""); print}')
-  case "$resolved" in
-    "$ROOT"/*) return 0 ;;
-    *)
-      printf 'ABORT: tests would operate on %s, not the fixture at %s\n' \
-        "${resolved:-<unknown>}" "$ROOT" >&2
-      exit 1
-      ;;
-  esac
-}
-
-plist_value() {
-  plutil -extract "$1" raw "$ROOT/Environments/steam.app/Contents/Info.plist" 2>/dev/null
-}
-
-status_field() {
-  run "${2:-status}" --json |
-    python3 -c 'import json,sys; print(json.load(sys.stdin)["'"$1"'"])'
-}
-
-new_fixture() {
-  ROOT=$(mktemp -d)
-  TMPDIRS+=("$ROOT")
-  make_fixture "$ROOT"
-  assert_isolated
-}
-
-TMPDIRS=()
-VOLUMES=()
-# Disk images first: a folder holding a mounted one cannot be deleted.
-cleanup() {
-  local item
-  for item in ${VOLUMES[@]+"${VOLUMES[@]}"}; do hdiutil detach "$item" -force -quiet 2>/dev/null; done
-  for item in ${TMPDIRS[@]+"${TMPDIRS[@]}"}; do rm -rf "$item"; done
-}
-trap cleanup EXIT
+source "$FIXTURE_REPO/tests/helpers.sh"
 
 # the runtime reaches its Swift half through libexec/gamebeyond: no tests without it
 printf 'swift runtime build\n'
@@ -259,6 +178,9 @@ new_fixture
 OLD_APP=$(mktemp -d)
 TMPDIRS+=("$OLD_APP")
 cp -R "$FIXTURE_REPO/bin" "$FIXTURE_REPO/lib" "$OLD_APP/"
+# and its Swift half, which a copy of the checkout shim would not find
+mkdir -p "$OLD_APP/libexec"
+ln -s "$FIXTURE_REPO/app/.build/release/gamebeyond" "$OLD_APP/libexec/gamebeyond"
 sed -i '' "s/^ENGINE_RELEASE_VERSION=.*/ENGINE_RELEASE_VERSION='0.9.0'/" "$OLD_APP/lib/engine-release.sh"
 # the old app keeps this checkout's Swift half
 mkdir "$OLD_APP/libexec"
@@ -395,6 +317,9 @@ ln -s "$RELEASES/lock-target" "$ROOT/Engines/.lock"
 check_true "a lock that cannot be read is taken over" \
   "$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" | grep -c "staged: $ROOT/Engines/$RELEASE_NAME")"
 check "without writing through it" "0" "$([[ -e "$RELEASES/lock-target" ]] && echo 1 || echo 0)"
+
+# per-environment engine updates, in a file of their own
+source "$FIXTURE_REPO/tests/engine-update.sh"
 
 printf 'fresh environments\n'
 new_fixture

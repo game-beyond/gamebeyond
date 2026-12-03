@@ -33,6 +33,8 @@ public struct RendererCell: Decodable, Sendable {
 
 public struct RendererDefinition: Decodable, Sendable {
     public let id: String
+    /// shown to people; the id when absent
+    public let name: String?
     public let payload: String?
     public let apis: [RendererCell]
 

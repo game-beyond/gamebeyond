@@ -96,6 +96,7 @@ extension GameBeyondModel {
         guard let details else {
             wrapperExists = false
             supported = true
+            engineUpdate = .none
             profile = "modern"
             desktop = ""
             windows = "win10"
@@ -112,6 +113,7 @@ extension GameBeyondModel {
         let status = details.status
         wrapperExists = true
         supported = status.isSupported
+        engineUpdate = EngineUpdateOffer(status)
         profile = status.profile ?? "modern"
         desktop = status.desktop
         windows = status.windows

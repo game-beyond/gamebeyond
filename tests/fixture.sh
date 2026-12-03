@@ -53,6 +53,24 @@ if [ "${1:-}" = wineboot ] && [ "${2:-}" = --init ]; then
     ln -sfn "$HOME/${pair#*:}" "$profile/${pair%%:*}"
   done
 fi
+# An engine update: Windows' own files and the hives rewritten by this
+# engine, the profile folders linked at the Mac's again and Z: mapped again,
+# as real Wine may do, and a failure when a test asks for one.
+if [ "${1:-}" = wineboot ] && [ "${2:-}" = --update ]; then
+  engine=$(sed -n 's/.*"name":"\([^"]*\)".*/\1/p' "$(dirname "$0")/../MANIFEST.json")
+  printf 'updated by %s\n' "$engine" >> "$WINEPREFIX/system.reg"
+  printf 'updated by %s\n' "$engine" >> "$WINEPREFIX/user.reg"
+  printf '%s\n' "$engine" > "$WINEPREFIX/drive_c/windows/system32/engine.dll"
+  printf '%s\n' "$engine" > "$WINEPREFIX/.update-timestamp"
+  for profile in "$WINEPREFIX"/drive_c/users/*; do
+    [ -d "$profile" ] && [ ! -L "$profile" ] && [ "${profile##*/}" != Public ] || continue
+    for pair in Desktop:Desktop Documents:Documents; do
+      rmdir "$profile/${pair%%:*}" 2>/dev/null && ln -sfn "$HOME/${pair#*:}" "$profile/${pair%%:*}"
+    done
+  done
+  [ -e "$WINEPREFIX/dosdevices/z:" ] || ln -sfn / "$WINEPREFIX/dosdevices/z:"
+  exit "${GAMEBEYOND_TEST_WINEBOOT_STATUS:-0}"
+fi
 if [ "${1:-}" = reg ] && [ "${2:-}" = add ]; then
   exit 0
 fi

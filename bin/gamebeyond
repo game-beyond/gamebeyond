@@ -66,7 +66,7 @@ GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 # build, in the app bundle the binary itself.
 GAMEBEYOND_SWIFT="${GAMEBEYOND_SWIFT:-$GAMEBEYOND_LIB/../libexec/gamebeyond}"
 for part in exit settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch engine-cleanup rosetta compact remove-all; do
+  engine-release engine-fetch engine-cleanup engine-update rosetta compact remove-all; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -91,6 +91,12 @@ require_environment() {
 environment_is_supported() {
   [[ -f "$PLIST" ]] || return 1
   [[ -x "$GAMEBEYOND_ENGINE/bin/wine" && -x "$GAMEBEYOND_ENGINE/bin/wineserver" ]]
+}
+
+# Also while an engine update was cut short between its renames: it still
+# has its engine, kept for going back, and the next command puts it back.
+environment_listed_supported() {
+  environment_is_supported || { [[ -f "$PLIST" ]] && engine_update_pending; }
 }
 
 require_wrapper() {
@@ -931,7 +937,7 @@ exe_icon() {
 
 # Whether Play would do something: our engine, and the executable it points at.
 environment_playable() {
-  environment_is_supported &&
+  environment_listed_supported &&
     [[ -f "$WRAPPER/Contents/drive_c/$(current_launch_executable)" ]]
 }
 
@@ -1348,10 +1354,16 @@ show_logs() {
 # remove it; every field it cannot honestly derive is left at its neutral value
 # rather than guessed at.
 status_json() {
+  # still one JSON document, so a reader is never handed an error line
+  if environment_offline; then
+    /usr/bin/jq -n --arg wrapper "$WRAPPER" --arg target "$(readlink "$WRAPPER")" '{$wrapper, offline: true, $target}'
+    return 0
+  fi
   require_environment
   local engine running='false' steam='false' fix='false' msync='false'
   local supported='false' active_renderers='{}'
-  if environment_is_supported; then
+  local update available='false'
+  if environment_listed_supported; then
     supported='true'
     engine=$(gamebeyond_engine_label)
     active_renderers=$(active_renderers_json "$(environment_prefix)/.gamebeyond-renderer.json")
@@ -1361,6 +1373,8 @@ status_json() {
   [[ "$(plutil -extract WINEMSYNC raw "$PLIST" 2>/dev/null)" == 1 ]] && msync='true'
   [[ -f "$STEAM_ROOT/steam.exe" ]] && steam='true'
   [[ -n "$(find "$CEF_ROOT" -maxdepth 2 -name steamwebhelper_real.exe -print -quit 2>/dev/null)" ]] && fix='true'
+  update=$(engine_update_status)
+  ! engine_update_available || available='true'
   environment_running && running='true'
 
   # jq, not printf: a path, a name or a folder may hold a quote, a backslash
@@ -1389,16 +1403,26 @@ status_json() {
     --arg icon "$(environment_icon)" \
     --arg lastPlayed "$(last_played)" \
     --argjson steamRunning "$(steam_running && echo true || echo false)" \
+    --argjson update "$update" \
+    --argjson available "$available" \
+    --arg pinnedEngine "$ENGINE_RELEASE_NAME" \
     '{$wrapper, $dataRoot, $environments, $supported, $engine, $profile, $desktop, $msync,
       $windows, $homeAccess, $retina, $d3dmetal, $d3dmetalAvailable, $dlss, $dlssAvailable,
       $installedComponents, $steamInstalled, $steamUIFix, $running, $activeRenderers, $icon,
-      $lastPlayed, $steamRunning}'
+      $lastPlayed, $steamRunning, $pinnedEngine,
+      engineUpdateAvailable: ($available and $update.phase == "none"),
+      previousEngine: (if $update.phase == "ready" then $update.previousEngine else "" end),
+      engineUpdatedAt: (if $update.phase == "ready" then $update.updatedAt else 0 end),
+      engineGoBackProblem: (if $update.phase == "ready" then ($update.goBackProblem // "") else "" end),
+      engineUpdateCanForget: ($update.canForget // false),
+      engineUpdateInterrupted: ($update.phase | IN("preparing", "switching", "rolling-back", "unreadable")),
+      engineUpdateProblem: $update.problem}'
 }
 
 status() {
   require_environment
   local engine steam='absent' running='no'
-  if environment_is_supported; then
+  if environment_listed_supported; then
     engine=$(gamebeyond_engine_label)
   else
     engine='unsupported (created by an older version)'
@@ -1415,8 +1439,9 @@ status() {
     printf '%-18s %s\n' 'Steam UI fix' 'absent'
   fi
   printf '%-18s %s\n' 'running' "$running"
+  [[ "$(engine_update_phase)" == none ]] || printf '%-18s %s\n' 'engine update' "$(engine_update_phase)"
   printf '%-18s %s\n' 'wrapper' "$WRAPPER"
-  if ! environment_is_supported; then
+  if ! environment_listed_supported; then
     printf '%-18s %s\n' 'note' \
       'created by an older version; it can be listed, stopped and removed only'
   fi
@@ -1466,6 +1491,16 @@ Commands:
                       stage a GameBeyondEngine artifact for new environments.
                       --replace re-stages one that kept its version name after
                       being rebuilt; existing environments keep their clone
+  engine-update       move this environment to the engine this version uses,
+                      keeping its previous one to go back to
+  engine-rollback [--yes]
+                      go back to the previous engine (Go Back); says what it
+                      undoes, and acts only with --yes
+  engine-keep         keep the new engine and drop the previous one
+  engine-recover      finish or undo an engine update that was cut short
+  engine-forget [--yes]
+                      when an engine update's record cannot be trusted: stay on
+                      the engine in place and drop the record (no way back)
   desktop WxH|off     resize Steam's Wine desktop, or use native windows
   environments        list environments as id|name|running|icon|lastPlayed|playable
   exe-icon PATH       print the path of an .ico extracted from a program in
@@ -1523,8 +1558,10 @@ case "$command:${2:-}:${3:-}" in
   doctor:*|clients:*|status:*|games:*|environments:*|exe-icon:*|logs:*|renderers:*|\
   performance:*|graphics::|graphics:--json:|launch-options:*:--show|launch-arguments:--show:|\
   stop:*|help:*|-h:*|--help:*|::|engine-fetch:*|engine-stage:*|d3dmetal-import:*|\
-  rosetta-install:*|install-client:*|remove-client:*|remove-env:*|remove-all:*|new-env:*) ;;
-  *) require_not_busy ;;
+  rosetta-install:*|install-client:*|remove-client:*|remove-env:*|remove-all:*|new-env:*|engine-forget:*) ;;
+  *) require_not_busy
+     # an engine update cut short is finished or undone before anything else
+     recover_engine_update ;;
 esac
 case "$command" in
   doctor) [[ "${2:-}" == '--json' ]] && doctor_json || doctor ;;
@@ -1607,6 +1644,17 @@ case "$command" in
   engine-stage)
     [[ $# -eq 2 || $# -eq 3 ]] || die 'engine-stage requires an artifact path'
     stage_gamebeyond_engine "$2" "${3:-}"
+    ;;
+  engine-update) [[ $# -eq 1 ]] || die 'engine-update takes no arguments'; update_environment_engine ;;
+  engine-rollback)
+    [[ $# -eq 1 || ( $# -eq 2 && "$2" == --yes ) ]] || die 'engine-rollback takes only --yes'
+    rollback_environment_engine "${2:-}"
+    ;;
+  engine-keep) [[ $# -eq 1 ]] || die 'engine-keep takes no arguments'; keep_environment_engine ;;
+  engine-recover) [[ $# -eq 1 ]] || die 'engine-recover takes no arguments'; recover_environment_engine ;;
+  engine-forget)
+    [[ $# -eq 1 || ( $# -eq 2 && "$2" == --yes ) ]] || die 'engine-forget takes only --yes'
+    forget_environment_engine "${2:-}"
     ;;
   desktop) [[ $# -eq 2 ]] || die 'desktop requires WIDTHxHEIGHT or off'; set_desktop "$2" ;;
   environments) list_environments ;;
