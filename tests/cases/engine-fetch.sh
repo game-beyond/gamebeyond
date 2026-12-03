@@ -153,9 +153,9 @@ check "keeps a base built on the current engine" "$RELEASE_NAME" "$(base_engine)
 sleep 30 &
 LOCK_HOLDER=$!
 printf '%s\n' "$LOCK_HOLDER" > "$ROOT/Engines/.lock"
-run_env waiting create >/dev/null &
+run_env waiting create > "$RELEASES/waiting.out" &
 CREATING=$!
-sleep 2
+wait_until 2 grep -q '^Waiting for another Windows engine command' "$RELEASES/waiting.out"
 check "a create waits while an engine command runs" "0" \
   "$([[ -e "$ROOT/Environments/waiting.app" ]] && echo 1 || echo 0)"
 kill "$LOCK_HOLDER" 2>/dev/null; wait "$LOCK_HOLDER" 2>/dev/null || true

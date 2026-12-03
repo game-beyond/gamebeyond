@@ -10,10 +10,7 @@ export GAMEBEYOND_TEST_LOG="$ROOT/launch.log"
 : > "$GAMEBEYOND_TEST_LOG"
 LAUNCH_START=$(date +%s)
 LAUNCH_OUT=$(run launch)
-for _ in {1..40}; do
-  grep -q 'explorer.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
-  sleep 0.05
-done
+wait_until 2 grep -qs 'explorer.exe' "$GAMEBEYOND_TEST_LOG"
 check "launches without error" "0" "$(grep -c 'error:' <<<"$LAUNCH_OUT")"
 check_true "detaches rather than holding the command pipe open" \
   "$(( $(date +%s) - LAUNCH_START < 3 ? 1 : 0 ))"
@@ -36,16 +33,10 @@ check_true "dispatches launcher repairs only to their matching clients" \
 export GAMEBEYOND_TEST_SERVER_PID="$ROOT/server.pid"
 "$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/wineserver" \
   --serve >/dev/null 2>&1 &
-for _ in {1..40}; do
-  [ -s "$GAMEBEYOND_TEST_SERVER_PID" ] && break
-  sleep 0.05
-done
+wait_until 2 test -s "$GAMEBEYOND_TEST_SERVER_PID"
 : > "$GAMEBEYOND_TEST_LOG"
 run launch >/dev/null
-for _ in {1..40}; do
-  grep -q 'Steam\\steam.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
-  sleep 0.05
-done
+wait_until 2 grep -qs 'Steam\\steam.exe' "$GAMEBEYOND_TEST_LOG"
 check "a running environment reuses its existing virtual desktop" "0" \
   "$(grep -c 'explorer.exe /desktop=' "$GAMEBEYOND_TEST_LOG")"
 check_true "and sends the launcher executable to that Wine session" \
@@ -57,10 +48,7 @@ unset GAMEBEYOND_TEST_SERVER_PID
 plutil -insert D9VK -integer 1 "$ROOT/Environments/steam.app/Contents/Info.plist"
 : > "$GAMEBEYOND_TEST_LOG"
 LAUNCH_OUT=$(run launch)
-for _ in {1..40}; do
-  grep -q 'explorer.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
-  sleep 0.05
-done
+wait_until 2 grep -qs 'explorer.exe' "$GAMEBEYOND_TEST_LOG"
 check "a stale renderer flag does not abort launch" "0" "$(grep -c 'error:' <<<"$LAUNCH_OUT")"
 check_true "the engine still starts" "$(grep -c 'explorer.exe' "$GAMEBEYOND_TEST_LOG")"
 
@@ -133,10 +121,7 @@ check_true "uses CrossOver's proven in-process ANGLE SwiftShader route" \
 export GAMEBEYOND_TEST_ARGV_LOG="$ROOT/play-title.argv"
 : > "$GAMEBEYOND_TEST_ARGV_LOG"
 TITLE_OUT=$(run_env rockstar play-title 'Red Dead Redemption 2')
-for _ in {1..40}; do
-  grep -q 'launchTitleInFolder' "$GAMEBEYOND_TEST_ARGV_LOG" 2>/dev/null && break
-  sleep 0.05
-done
+wait_until 2 grep -qs 'launchTitleInFolder' "$GAMEBEYOND_TEST_ARGV_LOG"
 check_true "play-title hands the launcher the folder as one argument" \
   "$(grep -c 'Launcher\\Launcher.exe\]\[-launchTitleInFolder\]\[Red Dead Redemption 2\]$' "$GAMEBEYOND_TEST_ARGV_LOG")"
 rm "$ROOT/Environments/rockstar.app/Contents/drive_c/Program Files/Rockstar Games/Launcher/Launcher.exe"

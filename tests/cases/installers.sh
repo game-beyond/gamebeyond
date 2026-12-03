@@ -38,10 +38,7 @@ launched_with() {
   export GAMEBEYOND_TEST_ARGV_LOG="$ROOT/custom-launch.argv"
   : > "$GAMEBEYOND_TEST_ARGV_LOG"
   run_env custom-game launch >/dev/null
-  for _ in {1..40}; do
-    [[ -s "$GAMEBEYOND_TEST_ARGV_LOG" ]] && break
-    sleep 0.05
-  done
+  wait_until 2 test -s "$GAMEBEYOND_TEST_ARGV_LOG"
   cat "$GAMEBEYOND_TEST_ARGV_LOG"
 }
 run_env custom-game desktop off >/dev/null

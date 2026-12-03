@@ -9,10 +9,7 @@ export GAMEBEYOND_TEST_SERVER_PID="$ROOT/wineserver.pid"
 export GAMEBEYOND_TEST_LOG="$ROOT/stop.log"
 "$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/wineserver" \
   --serve >/dev/null 2>&1 &
-for _ in {1..40}; do
-  [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break
-  sleep 0.05
-done
+wait_until 2 test -s "$GAMEBEYOND_TEST_SERVER_PID"
 SERVER_PID=$(cat "$GAMEBEYOND_TEST_SERVER_PID")
 check "sees the environment's own Wine server" "true" "$(status_field running)"
 check_true "refuses to delete an environment that is still running" \
@@ -36,7 +33,7 @@ printf '#include <signal.h>\n#include <unistd.h>\nint main(void){signal(SIGTERM,
 cp "$ROOT/standin" "$STANDIN"
 (exec -a 'C:\windows\system32\services.exe' "$STANDIN") >/dev/null 2>&1 &
 ORPHAN_PID=$!
-sleep 0.2
+wait_until 2 runs_program "$ORPHAN_PID" "$STANDIN"
 check "an orphan without its Wine server still counts as running" "true" \
   "$(status_field running)"
 run stop >/dev/null
@@ -49,7 +46,7 @@ kill -9 "$ORPHAN_PID" 2>/dev/null || true
   WINEPREFIX="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix" \
   exec "$ROOT/standin") >/dev/null 2>&1 &
 OUTSIDER_PID=$!
-sleep 0.2
+wait_until 2 runs_program "$OUTSIDER_PID" "$ROOT/standin"
 run stop >/dev/null
 check_true "stop leaves a process that only sits in the environment alone" \
   "$(kill -0 "$OUTSIDER_PID" 2>/dev/null && echo 1 || echo 0)"
@@ -58,17 +55,17 @@ kill -9 "$OUTSIDER_PID" 2>/dev/null || true
 cp "$ROOT/standin" "$ROOT/Environments/steam.app/Contents/drive_c/icon-standin"
 "$ROOT/Environments/steam.app/Contents/drive_c/icon-standin" >/dev/null 2>&1 &
 VIEWER_PID=$!
-sleep 0.2
+wait_until 2 runs_program "$VIEWER_PID" icon-standin
 check "a process mapping a file from the prefix is not a running environment" "false" \
   "$(status_field running)"
 kill -9 "$VIEWER_PID" 2>/dev/null || true
 "$STANDIN" >/dev/null 2>&1 &
 ORPHAN_PID=$!
-sleep 0.2
+wait_until 2 runs_program "$ORPHAN_PID" "$STANDIN"
 check_true "the listing marks an environment with an orphan as running" \
   "$(run environments | grep -c '^steam|Steam|running|')"
-kill -9 "$ORPHAN_PID" 2>/dev/null || true
-sleep 0.2
+kill -9 "$ORPHAN_PID" 2>/dev/null
+wait "$ORPHAN_PID" 2>/dev/null
 check_true "and stopped once it is gone" "$(run environments | grep -c '^steam|Steam|stopped|')"
 # Detection matches resolved paths: a moved environment is found on its disk,
 # under a name lsof and ps escape outside UTF-8 (the app may run with no
@@ -80,18 +77,18 @@ MOVED_ENGINE="$ROOT/Jeux vidéo/steam.app/Contents/SharedSupport/gamebeyond-engi
 cp "$ROOT/standin" "$MOVED_ENGINE/standin"
 "$MOVED_ENGINE/standin" >/dev/null 2>&1 &
 ORPHAN_PID=$!
-sleep 0.2
+wait_until 2 runs_program "$ORPHAN_PID" "$MOVED_ENGINE/standin"
 check "a moved environment with a non-ASCII path lists as running" "steam|running steam2|stopped" \
   "$(LC_ALL=C run environments | awk -F'|' '/^steam/ {printf "%s%s|%s", sep, $1, $3; sep=" "}')"
 check "and its status says so" "true" "$(LC_ALL=C status_field running)"
 check "the other is not running" "false" \
   "$(LC_ALL=C GAMEBEYOND_ENV=steam2 status_field running)"
-kill -9 "$ORPHAN_PID" 2>/dev/null || true
-sleep 0.2
+kill -9 "$ORPHAN_PID" 2>/dev/null
+wait "$ORPHAN_PID" 2>/dev/null
 cp "$ROOT/standin" "$ROOT/Environments/steam2.app/Contents/SharedSupport/gamebeyond-engine/bin/standin"
 "$ROOT/Environments/steam2.app/Contents/SharedSupport/gamebeyond-engine/bin/standin" >/dev/null 2>&1 &
 ORPHAN_PID=$!
-sleep 0.2
+wait_until 2 runs_program "$ORPHAN_PID" standin
 check "nor the other way round" "steam|stopped steam2|running" \
   "$(LC_ALL=C run environments | awk -F'|' '/^steam/ {printf "%s%s|%s", sep, $1, $3; sep=" "}')"
 kill -9 "$ORPHAN_PID" 2>/dev/null || true
@@ -99,10 +96,7 @@ kill -9 "$ORPHAN_PID" 2>/dev/null || true
 # by its resolved path, the one with the non-ASCII folder in it.
 export GAMEBEYOND_TEST_SERVER_PID="$ROOT/moved-server.pid"
 "$(cd "$MOVED_ENGINE" && pwd -P)/wineserver" --serve >/dev/null 2>&1 &
-for _ in {1..40}; do
-  [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break
-  sleep 0.05
-done
+wait_until 2 test -s "$GAMEBEYOND_TEST_SERVER_PID"
 check "a Wine server on a non-ASCII path counts as running" "true" "$(LC_ALL=C status_field running)"
 LC_ALL=C run stop >/dev/null
 check "and stop finds it" "false" "$(LC_ALL=C status_field running)"
@@ -144,7 +138,7 @@ check_true "steam_running does not use a bare grep -q pipeline" \
 STANDIN=$(command -v sleep)
 (exec -a 'C:\Program Files (x86)\Steam\steam.exe -no-cef-sandbox' "$STANDIN" 30) &
 LOWER_STEAM=$!
-sleep 0.2
+wait_until 2 runs_program "$LOWER_STEAM" "$STANDIN"
 check "recognises Steam whatever the case of its file name" "running" \
   "$(bash -c 'source "$1"; steam_running && echo running || echo stopped' _ "$FIXTURE_REPO/bin/gamebeyond")"
 # status reads the process list once for both its checks
@@ -155,7 +149,7 @@ wait "$LOWER_STEAM" 2>/dev/null
 # the Wine desktop names Steam.exe in its arguments without Steam running
 (exec -a 'C:\windows\explorer.exe /desktop=GameBeyond,1280x800 "C:\Program Files (x86)\Steam\Steam.exe"' "$STANDIN" 30) &
 DESKTOP_ONLY=$!
-sleep 0.2
+wait_until 2 runs_program "$DESKTOP_ONLY" "$STANDIN"
 check "a desktop naming Steam is not Steam running" "false" "$(status_field steamRunning)"
 kill "$DESKTOP_ONLY" 2>/dev/null; wait "$DESKTOP_ONLY" 2>/dev/null
 check "environment_running uses no grep pipeline either" "0" \

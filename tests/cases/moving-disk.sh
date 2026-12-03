@@ -19,7 +19,7 @@ if attach_volume APFS GBApple 200m && attach_volume ExFAT GBEXFAT 20m; then
   staging_left() { find "$APPLE" -maxdepth 1 -name '.*.moving-*' | grep -c .; }
   copier_running() { kill -0 "$(cat "$ROOT/copier.pid" 2>/dev/null || echo 0)" 2>/dev/null && echo 1 || echo 0; }
   wait_for_copier() {
-    for _ in {1..100}; do [[ -s "$ROOT/copier.pid" ]] && return; sleep 0.1; done
+    wait_until 10 test -s "$ROOT/copier.pid"
   }
   still_home() { [[ -d "$ROOT/Environments/steam.app" && ! -L "$ROOT/Environments/steam.app" &&
                    -f "$ROOT/Environments/steam.app/Contents/Info.plist" ]] && echo 1 || echo 0; }

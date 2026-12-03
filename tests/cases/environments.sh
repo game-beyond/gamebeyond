@@ -167,10 +167,7 @@ mkdir -p "$BATTLENET/Contents/drive_c/Program Files (x86)/Battle.net"
 export GAMEBEYOND_TEST_LOG="$ROOT/battlenet-launch.log"
 : > "$GAMEBEYOND_TEST_LOG"
 run_env battlenet launch >/dev/null
-for _ in {1..40}; do
-  grep -q 'Battle.net.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
-  sleep 0.05
-done
+wait_until 2 grep -qs 'Battle.net.exe' "$GAMEBEYOND_TEST_LOG"
 check_true "Battle.net launch uses its real client with the CEF GPU workaround" \
   "$(grep -c 'Battle.net\\Battle.net.exe --disable-gpu' "$GAMEBEYOND_TEST_LOG")"
 check "Battle.net launch does not inherit Steam-only flags" "0" \

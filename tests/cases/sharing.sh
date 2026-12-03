@@ -71,7 +71,7 @@ check_true "and so is a Windows file the engine does not have" \
 # Running, it is refused.
 export GAMEBEYOND_TEST_SERVER_PID="$ROOT/wineserver.pid"
 "$SHARE_APP/Contents/SharedSupport/gamebeyond-engine/bin/wineserver" --serve >/dev/null 2>&1 &
-for _ in {1..40}; do [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break; sleep 0.05; done
+wait_until 2 test -s "$GAMEBEYOND_TEST_SERVER_PID"
 random_file "$SHARE_ENGINE/x86_64-windows/shell32.dll" 100000
 cp "$SHARE_ENGINE/x86_64-windows/shell32.dll" "$SHARE_SYSTEM32/shell32.dll"
 SHELL_INODE=$(inode "$SHARE_SYSTEM32/shell32.dll")

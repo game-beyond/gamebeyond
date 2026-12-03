@@ -138,7 +138,7 @@ check "and it was, byte for byte" "$BEFORE|0" "$(update_snapshot)|$(point_exists
 mkdir -p "$ROOT/mark"
 GAMEBEYOND_TEST_PAUSE_COPY=1 GAMEBEYOND_TEST_STATE="$ROOT/mark" update_run engine-update > "$ROOT/started.out" &
 UPDATING=$!
-for _ in {1..100}; do [[ -e "$ROOT/mark/mark" ]] && break; sleep 0.05; done
+wait_until 5 test -e "$ROOT/mark/mark"
 start_server
 wait "$UPDATING"
 check_true "a game started meanwhile is not stopped; nothing changes" \

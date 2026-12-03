@@ -80,6 +80,30 @@ new_fixture() {
   assert_isolated
 }
 
+# Polls every twentieth of a second until COMMAND succeeds, at most SECONDS:
+# counted in polls, not by the clock, so a Mac that sleeps meanwhile waits no less.
+#
+# wait_until SECONDS COMMAND...
+wait_until() {
+  local whole=${1%%.*} hundredths=0
+  [[ "$1" != *.* ]] || hundredths=${1#*.}00
+  local polls=$((${whole:-0} * 20 + 10#${hundredths:0:2} / 5 + 1))
+  shift
+  until "$@"; do
+    polls=$((polls - 1))
+    [[ $polls -gt 0 ]] || return 1
+    sleep 0.05
+  done
+}
+
+# Whether PID has become PROGRAM, past the fork that started it: what lsof,
+# and so the runtime, sees it map.
+#
+# runs_program PID PROGRAM
+runs_program() {
+  lsof -w -a -p "$1" -d txt -Fn 2>/dev/null | grep -q "/${2##*/}\$"
+}
+
 # A real volume: a disk image of FORMAT, attached at $ROOT/NAME until cleanup.
 #
 # attach_volume FORMAT NAME SIZE
@@ -101,9 +125,10 @@ TMPDIRS=()
 VOLUMES=()
 # What the case left running first: run-tests.sh starts each case leading a
 # process group of its own. Then disk images: a folder holding a mounted one
-# cannot be deleted. Last the counts, for run-tests.sh to add up.
+# cannot be deleted. Last the counts, and whether the case ran to its end,
+# for run-tests.sh to add up.
 cleanup() {
-  local status=$? item
+  local item
   if [[ "$(ps -o pgid= -p $$ | tr -d ' ')" == "$$" ]]; then
     trap '' TERM
     kill -TERM -- -$$ 2>/dev/null
@@ -111,6 +136,6 @@ cleanup() {
   for item in ${VOLUMES[@]+"${VOLUMES[@]}"}; do hdiutil detach "$item" -force -quiet 2>/dev/null; done
   for item in ${TMPDIRS[@]+"${TMPDIRS[@]}"}; do rm -rf "$item"; done
   [[ -z "${GAMEBEYOND_TEST_COUNTS:-}" ]] ||
-    printf '%d %d %d\n' "$passed" "$failed" "$status" > "$GAMEBEYOND_TEST_COUNTS"
+    printf '%d %d %d\n' "$passed" "$failed" "${FINISHED:-0}" > "$GAMEBEYOND_TEST_COUNTS"
 }
 trap cleanup EXIT

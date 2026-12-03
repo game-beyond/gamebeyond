@@ -111,13 +111,15 @@ trap 'exit 130' INT TERM
 
 # Each case in a process group of its own, so what it leaves running can be
 # stopped with it; job control only for that, so ^C still reaches this script.
+# Sourced, so FINISHED says it ran to its end rather than exiting partway.
 start() {
   local index="$1" folder="$SCRATCH/${AREAS[$1]}"
   mkdir -p "$folder/tmp"
   set -m
   TMPDIR="$folder/tmp" GAMEBEYOND_TEST_COUNTS="$folder/counts" \
     GAMEBEYOND_TEST_LABELS="${LABELS:+$folder/labels}" \
-    /bin/bash "$CASES/${AREAS[index]}.sh" </dev/null >"$folder/out" 2>&1 &
+    /bin/bash -c 'source "$0"; FINISHED=1' "$CASES/${AREAS[index]}.sh" \
+    </dev/null >"$folder/out" 2>&1 &
   PIDS[index]=$!
   set +m
   STARTED[index]=$SECONDS
@@ -145,19 +147,18 @@ failed=0
 REPORTED=0
 # Prints each case that has ended once every case before it has.
 report() {
-  local area folder counts status case_passed case_failed
+  local area folder case_passed case_failed finished
   while [[ $REPORTED -lt ${#AREAS[@]} && -e "$SCRATCH/${AREAS[REPORTED]}/status" ]]; do
     area=${AREAS[REPORTED]}
     folder="$SCRATCH/$area"
     printf '== %s (%s s)\n' "$area" "$(cat "$folder/seconds")"
     cat "$folder/out"
-    status=$(cat "$folder/status")
-    counts=$(cat "$folder/counts" 2>/dev/null) || counts=""
-    read -r case_passed case_failed status <<<"${counts:-0 0 $status}"
+    read -r case_passed case_failed finished 2>/dev/null < "$folder/counts" ||
+      { case_passed=0; case_failed=0; finished=0; }
     passed=$((passed + case_passed))
     failed=$((failed + case_failed))
-    if [[ -z "$counts" || ( "$status" -ne 0 && "$case_failed" -eq 0 ) ]]; then
-      printf '  FAIL %s did not finish (exit %s)\n' "$area" "$status"
+    if [[ "$finished" != 1 ]]; then
+      printf '  FAIL %s did not finish (exit %s)\n' "$area" "$(cat "$folder/status")"
       failed=$((failed + 1))
     fi
     [[ -z "$LABELS" || ! -f "$folder/labels" ]] || cat "$folder/labels" >> "$LABELS"

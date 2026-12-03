@@ -258,7 +258,7 @@ gated() {
     run_env "$environment" "$@"
 }
 wait_for_gate() {
-  for _ in {1..300}; do [[ -e "$ROOT/gate.paused" ]] && return; sleep 0.1; done
+  wait_until 30 test -e "$ROOT/gate.paused"
 }
 listed() { run environments | grep -c "^$1|"; }
 FAR=$(cd "$ROOT/far" && pwd -P)

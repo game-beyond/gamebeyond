@@ -52,10 +52,7 @@ make_steam_cef "$ROOT"
 export GAMEBEYOND_TEST_LOG="$ROOT/renderer-launch.log"
 : > "$GAMEBEYOND_TEST_LOG"
 run launch >/dev/null
-for _ in {1..40}; do
-  grep -q 'explorer.exe' "$GAMEBEYOND_TEST_LOG" 2>/dev/null && break
-  sleep 0.05
-done
+wait_until 2 grep -qs 'explorer.exe' "$GAMEBEYOND_TEST_LOG"
 check_true "a launch records when the game was last played" \
   "$(run environments | awk -F'|' '$1=="steam" && $5 ~ /^[0-9]+$/ {print 1}')"
 check_true "the selected renderer's override fragment reaches the launched engine" \
@@ -69,7 +66,7 @@ check_true "refuses to select a renderer while the environment is running" \
      GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
        "$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/wineserver" \
        --serve >/dev/null 2>&1 &
-     for _ in {1..40}; do [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break; sleep 0.05; done
+     wait_until 2 test -s "$GAMEBEYOND_TEST_SERVER_PID"
      OUT=$(run renderer d3d11 dxvk)
      kill "$(cat "$GAMEBEYOND_TEST_SERVER_PID")" 2>/dev/null || true
      grep -c 'stop the environment first' <<<"$OUT")"

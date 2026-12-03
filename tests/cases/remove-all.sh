@@ -10,10 +10,7 @@ check_true "and removes nothing" "$([[ -d "$ROOT/Environments/steam.app" ]] && e
 export GAMEBEYOND_TEST_SERVER_PID="$ROOT/wineserver.pid"
 "$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin/wineserver" \
   --serve >/dev/null 2>&1 &
-for _ in {1..40}; do
-  [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break
-  sleep 0.05
-done
+wait_until 2 test -s "$GAMEBEYOND_TEST_SERVER_PID"
 check_true "refuses while a game is running, naming it" \
   "$(run remove-all --yes | grep -c '^error: stop these first, then remove again: steam$')"
 check_true "and removes nothing" "$([[ -d "$ROOT/Environments/steam.app" ]] && echo 1)"
