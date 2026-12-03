@@ -16,25 +16,22 @@
   <img src="site/screenshot.png" alt="The GameBeyond window: Red Dead Redemption 2 ready to play, with the Rockstar and Steam launchers below" width="760">
 </p>
 
-GameBeyond plays Windows games on Apple silicon Macs. Add Steam, the Rockstar
-Games Launcher or your own installer or game disc, and press Play. Each game
-or launcher gets its own Windows environment, so one cannot break another.
-The app updates itself.
+GameBeyond runs Windows games on Apple silicon Macs. Add Steam, the Rockstar
+Games Launcher or your own installer or disc, then press Play. Each game gets
+its own Windows setup, so one cannot break another.
 
-**Beta.** Made by one developer and tested on one Mac. Some games will not
-work.
+**Beta.** Made by one person and tested on one Mac. Some games will not work.
 
 ## Get it
 
-1. Download the latest `.dmg` from
-   [Releases](https://github.com/game-beyond/gamebeyond/releases/latest).
-2. Follow [INSTALL.md](INSTALL.md) to install it.
-3. Follow [ADDING-GAMES.md](ADDING-GAMES.md) to add and play a game.
+You need an M1 Mac or newer with macOS 26 or newer, about 1.2 GB of space,
+and Apple's Rosetta and D3DMetal. Both are free; the app's first-run steps get
+them.
 
-You need a Mac with an Apple chip (M1 or newer), macOS 26 or newer, Apple's
-Rosetta and, for many recent games, Apple's D3DMetal (both free; the app shows
-where to get them), and about 1.2 GB for GameBeyond itself; each launcher or
-game then takes little more than its own files.
+1. Download the `.dmg` from
+   [Releases](https://github.com/game-beyond/gamebeyond/releases/latest).
+2. Install it: [INSTALL.md](INSTALL.md).
+3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
 ## What works
 
@@ -42,17 +39,15 @@ game then takes little more than its own files.
 | --- | --- |
 | Steam | Works. Used daily. |
 | Rockstar Games Launcher | Works. Red Dead Redemption 2 plays with Apple's D3DMetal. |
-| Your own installers and discs | Works. Old games use the **Older game (Windows XP)** switch; Need for Speed: Underground 2 plays from its disc. |
+| Your own installers and discs | Works. Need for Speed: Underground 2 plays from its disc with the **Older game (Windows XP)** switch. |
 | Battle.net, Epic, GOG, EA, Ubisoft | Install, but barely tested. |
 | Online games with strict anti-cheat | Will not work. Valorant, Call of Duty and the like need real Windows. |
 
-Many recent games use DirectX 12. GameBeyond runs it on its own, but Apple's
-D3DMetal is the path we use for them, and the only one with ray tracing and
-DLSS. It is
-Apple's software under Apple's own licence, so GameBeyond does not include it
-and you add your own copy once
-([INSTALL.md, step 3](INSTALL.md#3-add-apples-d3dmetal)). In our tests, which
-run outside any game ([tests/graphics-probes](tests/graphics-probes)):
+GameBeyond uses Apple's D3DMetal by default for the most demanding games, and
+it is the only path with ray tracing and DLSS. Older games use DXVK or DXMT,
+which come with GameBeyond. You add D3DMetal yourself
+([INSTALL.md, step 3](INSTALL.md#3-add-apples-d3dmetal)). Our
+[graphics tests](tests/graphics-probes) run outside any game:
 
 | | With D3DMetal | Without |
 | --- | --- | --- |
@@ -64,61 +59,45 @@ run outside any game ([tests/graphics-probes](tests/graphics-probes)):
 
 Some games offer DLSS only on NVIDIA cards, so a game may still grey it out.
 
-Found a game that works, or one that does not? Open an
-[issue](https://github.com/game-beyond/gamebeyond/issues/new/choose); both
-kinds of report help.
+Tried a game? [Open an issue](https://github.com/game-beyond/gamebeyond/issues/new/choose)
+whether it worked or not. Both help.
 
 ## How it works
 
-- `app/` is a native SwiftUI app. It calls `bin/gamebeyond`, a Bash command
-  that does every Wine operation (`lib/` holds its parts), with a Swift helper
-  for graphics choices (`gamebeyond renderer-tool`). The app updates itself
-  with [Sparkle](https://sparkle-project.org); every update is signed.
-- [`engine/`](engine) is GameBeyondEngine, the Wine build that runs the
-  games. It is built from open source in this repository, released on its own
-  `engine-v*` tags and never inside the app: the app downloads the release
-  pinned in `lib/engine-release.sh` and checks its SHA-256. After an app update
-  that pins another engine, the app offers it; new games use it, existing ones
-  keep theirs until updated from their settings (with Go Back and Keep), and
-  engines nothing uses are removed when the new one downloads.
-- `compat/` holds small fixes that make the Steam and Rockstar launchers'
-  sign-in windows work under Wine.
+- `app/` is the SwiftUI app. It calls `bin/gamebeyond`, a Bash command that
+  does the Wine work (`lib/` holds its parts). It updates itself with
+  [Sparkle](https://sparkle-project.org).
+- [`engine/`](engine) is GameBeyondEngine, the Wine build that runs the games.
+  It is released separately, and the app downloads the version it was built
+  for.
+- `compat/` holds small fixes for the Steam and Rockstar sign-in windows.
 - Everything the app creates lives in
-  `~/Library/Application Support/GameBeyond/`, or wherever `GAMEBEYOND_DATA`
-  points.
+  `~/Library/Application Support/GameBeyond/`.
 
 ## Building from source
 
-You need macOS 26 and Swift 6.2 (Apple's Command Line Tools are enough; Xcode
-is not required), and mingw-w64 (`brew install mingw-w64`), which
-`app/bin/build-app` uses for the launcher shims. Rosetta 2 is needed to run
-games. The first build needs network: SwiftPM fetches Sparkle as a prebuilt
-binary.
+You need macOS 26, Swift 6.2 (Command Line Tools are enough) and mingw-w64
+(`brew install mingw-w64`). The first build needs the network.
 
 ```sh
 ./bin/gamebeyond doctor         # what is present and what is missing
-./bin/gamebeyond engine-fetch   # download, check and stage the pinned engine
+./bin/gamebeyond engine-fetch   # download the engine
 ./app/bin/install-app           # build the app and link it into /Applications
 ```
 
-To use an engine built from [`engine/`](engine) instead, build it as
-[engine/README.md](engine/README.md) says; `install-app` stages that build when
-it finds it. `./bin/gamebeyond` with no arguments lists every command. `./bin/check` runs
-the tests, a shell syntax check and a rebuild; run it before committing.
-`bin/release VERSION` builds the release disk image and prints the command
-that publishes it.
+To build the engine yourself, see [engine/README.md](engine/README.md).
+`./bin/gamebeyond` with no arguments lists every command. Run `./bin/check`
+before committing.
 
 ## Licence
 
 MIT, see [LICENSE](LICENSE), except [`engine/`](engine), which is
-LGPL-2.1-or-later, see [engine/LICENSE](engine/LICENSE): a file is under the
-nearest LICENSE in its folder or above. The app bundle holds the app's code
-and [Sparkle](https://sparkle-project.org), which updates the app (MIT; its
-notice ships in the bundle as `runtime/LICENSE.sparkle`). GameBeyondEngine is
-LGPL-2.1-or-later Wine plus libraries under their own licences, each shipped
-with its licence text, with the source published beside every engine release.
-Apple's D3DMetal, game launchers and games are never shipped; they come from
-their makers under their terms.
+LGPL-2.1-or-later, see [engine/LICENSE](engine/LICENSE). Each file is under
+the nearest LICENSE above it. The app includes
+[Sparkle](https://sparkle-project.org) (MIT). The engine is Wine plus
+libraries under their own licences; each release ships their licence texts
+and its source. Apple's D3DMetal, launchers and games are never included; they
+come from their makers under their terms.
 
 GameBeyond is an independent project, not affiliated with or endorsed by
 Apple, Valve, Rockstar Games or any other company named here.
