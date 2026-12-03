@@ -2,7 +2,7 @@
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>GameBeyond</title>
-    <link>https://game-beyond.github.io/gamebeyond/</link>
+    <link>https://game-beyond.github.io/</link>
     <item>
       <title>GameBeyond 0.1.0-beta.1</title>
       <link>https://github.com/game-beyond/gamebeyond/releases/tag/v0.1.0-beta.1</link>

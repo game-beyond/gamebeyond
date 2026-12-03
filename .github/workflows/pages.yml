@@ -1,9 +1,15 @@
-name: Website
+name: Update feed
+
+# The website itself is served at https://game-beyond.github.io/ by the
+# repository game-beyond/game-beyond.github.io, which publishes this
+# repository's site/ folder. This repository's own Pages (/gamebeyond/) keeps
+# only the update feed, whose address is fixed in every installed copy, and
+# forwards every other address to the website.
 
 on:
   push:
     branches: [main]
-    paths: [site/**, .github/workflows/pages.yml]
+    paths: [site/appcast.xml, site/appcast/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  feed:
     # skipped, not failed, while the repository is private
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
@@ -26,10 +32,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      - name: The feed, and a forward for every other address
+        run: |
+          set -euo pipefail
+          mkdir _feed
+          cp -R site/appcast.xml site/appcast _feed/
+          forward='<!doctype html><html lang="en"><meta charset="utf-8"><title>GameBeyond</title><link rel="canonical" href="https://game-beyond.github.io/"><meta http-equiv="refresh" content="0; url=https://game-beyond.github.io/"><script>location.replace("https://game-beyond.github.io/" + location.hash)</script><p><a href="https://game-beyond.github.io/">GameBeyond</a></p></html>'
+          printf '%s\n' "$forward" > _feed/index.html
+          printf '%s\n' "$forward" > _feed/404.html
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
-          include-hidden-files: true
+          path: _feed
       - id: deployment
         uses: actions/deploy-pages@v5

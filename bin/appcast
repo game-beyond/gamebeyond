@@ -23,7 +23,7 @@ build_number() {
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>GameBeyond</title>
-    <link>https://game-beyond.github.io/gamebeyond/</link>
+    <link>https://game-beyond.github.io/</link>
 EOF
   for fragment in "$SITE"/appcast/*.xml; do
     [[ -e "$fragment" ]] || continue

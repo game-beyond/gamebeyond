@@ -6,7 +6,7 @@
 
 <p align="center">
   Windows games on your Mac. Free and open source, for Apple silicon.<br>
-  <a href="https://game-beyond.github.io/gamebeyond/">Website</a> ·
+  <a href="https://game-beyond.github.io/">Website</a> ·
   <a href="https://github.com/game-beyond/gamebeyond/releases/latest">Download</a> ·
   <a href="INSTALL.md">Install guide</a> ·
   <a href="ADDING-GAMES.md">Adding games</a>
