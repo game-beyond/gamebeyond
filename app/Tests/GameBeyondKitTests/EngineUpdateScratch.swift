@@ -96,3 +96,10 @@ func changes(_ now: [String], from then: [String]) -> String {
     let added = Set(now).subtracting(then).sorted().map { "+ " + $0 }
     return (gone + added).joined(separator: "\n")
 }
+
+/// "ok", a RuntimeError's code, or "unreadable" for a record that cannot be trusted
+func code(_ body: () throws -> Void) -> String {
+    do { try body(); return "ok" } catch let error as RuntimeError { return "\(error.code)" } catch is EngineUpdateUnreadable {
+        return "unreadable"
+    } catch { return "other" }
+}

@@ -8,11 +8,6 @@ import TestHarness
 /// changes nothing. The two losses found in review, as regression tests.
 func testEngineUpdateRecords(_ t: inout Harness, fresh: () -> UpdateScratch) {
     print("engine update records")
-    func code(_ body: () throws -> Void) -> String {
-        do { try body(); return "ok" } catch let error as RuntimeError { return "\(error.code)" } catch is EngineUpdateUnreadable {
-            return "unreadable"
-        } catch { return "other" }
-    }
 
     // review (a): cut short between the two engine renames, no engine is in place
     var game = fresh()
@@ -94,6 +89,7 @@ func testEngineUpdateRecords(_ t: inout Harness, fresh: () -> UpdateScratch) {
                   "a choice the new engine lacks is named")
     t.expectEqual(game.phase(), "ready", "and the update still finishes")
     testEngineUpdateReview(&t, fresh: fresh)
+    testEngineUpdateTrust(&t, fresh: fresh)
 }
 
 /// What the second review found: extras recorded beside the Windows folder,
@@ -101,11 +97,6 @@ func testEngineUpdateRecords(_ t: inout Harness, fresh: () -> UpdateScratch) {
 /// tool and of the lock.
 func testEngineUpdateReview(_ t: inout Harness, fresh: () -> UpdateScratch) {
     print("engine update review")
-    func code(_ body: () throws -> Void) -> String {
-        do { try body(); return "ok" } catch let error as RuntimeError { return "\(error.code)" } catch is EngineUpdateUnreadable {
-            return "unreadable"
-        } catch { return "other" }
-    }
     // winetricks' record goes back with the Windows folder, or goes when there was none
     for had in [true, false] {
         let game = fresh()
@@ -137,7 +128,7 @@ func testEngineUpdateReview(_ t: inout Harness, fresh: () -> UpdateScratch) {
             let outcome = code { _ = try game.tool().recover(); try game.tool().rollback() }
             t.expectEqual(outcome, "unreadable", "\(label) (\(switching ? "switching" : "ready")): refused as untrusted")
             t.expectEqual(changes(game.snapshot(), from: damaged), "", "\(label) (\(switching ? "switching" : "ready")): nothing changed")
-            t.expectEqual(game.phase(), switching ? "switching" : "ready", "\(label): the record still says where it was")
+            t.expectEqual(game.phase(), "unreadable", "\(label): the status says it cannot be trusted")
         }
     }
 

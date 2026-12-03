@@ -37,6 +37,15 @@ check "killed while putting it back, it is still cut short" "true" "$(update_fie
 update_run msync on >/dev/null
 check "and the command after puts it back" "$BEFORE|0" "$(update_snapshot)|$(point_exists)"
 
+# review: the kept engine lost after the swap is never reported as put back
+update_crashed engine-swapped engine-update
+rm -rf "$UPDATE_POINT/engine"
+LOST=$(update_run engine-recover)
+check "a record that lost the kept engine is refused, not put back" "1|0|true" \
+  "$(grep -c "cannot be trusted.*ls -laR" <<<"$LOST")|$(grep -c "put back" <<<"$LOST")|$(update_field engineUpdateInterrupted)"
+check_true "the status says what to send" "$(update_field engineUpdateProblem | grep -c "ls -laR")"
+reset_update_game
+
 update_run engine-update >/dev/null
 AFTER=$(update_snapshot)
 for step in rolling-back engine-restored restored-system.reg restored-user.reg restored-userdef.reg \
@@ -54,6 +63,11 @@ for step in rolling-back engine-restored restored-system.reg restored-user.reg r
   check "after which it updates again ($step)" "$AFTER" "$(update_snapshot)"
 done
 update_run engine-rollback --yes >/dev/null
+update_run engine-update >/dev/null
+update_crashed rolled-back engine-rollback --yes
+update_run msync on >/dev/null
+check "a lock left by a crash once the way back went is removed by the next command" "0" \
+  "$([[ -e "$UPDATE_SS/.engine-update.lock" ]] && echo 1 || echo 0)"
 for step in update-folder-renamed; do
   update_run engine-update >/dev/null
   update_crashed "$step" engine-keep
@@ -80,6 +94,13 @@ if attach_update_volume GBUpdate 320m && attach_update_volume GBTiny 40m; then
   check_true "updates a game on another disk, not APFS" "$(update_run engine-update | grep -c '^Updated\.')"
   check "copying the engine there" "$(stat -f %d "$ROOT/GBUpdate")|$RELEASE_NAME" \
     "$(stat -f %d "$UPDATE_SS/gamebeyond-engine/bin/wine")|$(update_field engine)"
+  UPDATED_AT=$(update_field engineUpdatedAt)
+  check_true "an update has a date" "$UPDATED_AT"
+  sleep 1
+  update_run move-env "$ROOT/Environments" >/dev/null
+  check "moving it to another disk keeps the update's date" "$UPDATED_AT|$RELEASE_NAME" \
+    "$(update_field engineUpdatedAt)|$(update_field engine)"
+  update_run move-env "$ROOT/GBUpdate" >/dev/null
   dd if=/dev/zero of="$ROOT/GBUpdate/fill" bs=1m 2>/dev/null
   check "with that disk full" "0" "$(df -k "$ROOT/GBUpdate" | awk 'NR == 2 { print ($4 < 1024) ? 0 : 1 }')"
   check_true "Go Back still works" "$(update_run engine-rollback --yes | grep -c '^Back on')"
