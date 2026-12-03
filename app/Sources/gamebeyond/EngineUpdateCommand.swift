@@ -17,10 +17,12 @@ enum EngineUpdateCommand {
           gamebeyond engine-update rollback --environment DIR
           gamebeyond engine-update keep     --environment DIR
           gamebeyond engine-update recover  --environment DIR
+          gamebeyond engine-update forget   --environment DIR
 
         status prints {"phase", "previousEngine", "problem"}; phase is none,
         preparing, switching, ready, rolling-back or unreadable. recover
         finishes or undoes an update cut short and prints the phase it found.
+        forget drops a record that cannot be trusted, keeping the engine in place.
         """
 
     static func run(_ arguments: [String]) -> Int32 {
@@ -79,6 +81,8 @@ enum EngineUpdateCommand {
             try update.rollback()
         case "keep":
             try update.keep()
+        case "forget":
+            try update.forget()
         case "recover":
             Console.out(try update.recover().rawValue)
         default:

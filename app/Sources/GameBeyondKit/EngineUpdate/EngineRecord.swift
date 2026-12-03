@@ -36,7 +36,7 @@ enum EngineRecord {
     struct Identity {
         let name: String
         let seconds: Int
-        var tag: String { "io.gamebeyond.engine-update." + name.dropFirst(EngineRecord.prefix.count) }
+        var tag: String { EngineRecord.markPrefix + name.dropFirst(EngineRecord.prefix.count) }
     }
 
     static func make(in update: Folder) throws -> Identity {
@@ -82,11 +82,14 @@ enum EngineRecord {
             }
             let copy = part.holder.status(part.copy).kind
             if copy != .missing {
-                guard copy == part.kind, part.holder.hasTag(part.copy, identity.tag) else {
-                    throw EngineUpdateUnreadable("\(part.holder.path)/\(part.copy) is not the copy this update made")
+                guard copy == part.kind else {
+                    throw EngineUpdateUnreadable("\(part.holder.path)/\(part.copy) is not what was copied there")
+                }
+                guard part.holder.hasTag(part.copy, identity.tag) else {
+                    throw EngineUpdateUnreadable("the copy \(part.holder.path)/\(part.copy) cannot be confirmed: its mark is missing")
                 }
             } else if !(part.place.status(part.name).kind == part.kind && part.place.hasTag(part.name, identity.tag)) {
-                throw EngineUpdateUnreadable("the copy of \(part.place.path)/\(part.name) is gone and it is not back in place")
+                throw EngineUpdateUnreadable("the copy of \(part.place.path)/\(part.name) is gone and it cannot be confirmed as put back")
             }
         }
         return (identity, parts)
@@ -101,5 +104,16 @@ enum EngineRecord {
                 : part.place.status(part.name).kind == part.kind && part.place.hasTag(part.name, identity.tag)
             guard back else { throw EngineUpdateUnreadable("\(part.place.path)/\(part.name) is not as it was before the update") }
         }
+    }
+}
+
+extension EngineRecord {
+    static let markPrefix = "io.gamebeyond.engine-update."
+
+    /// with no record left: every mark an update put on the engine and the
+    /// prefix's parts goes, whichever update made it
+    static func clearMarks(_ folders: EnvironmentFolders) {
+        folders.support.removeTags(EnvironmentFolders.engine, prefix: markPrefix)
+        for part in PrefixPart.all { part.folder(folders).removeTags(part.name, prefix: markPrefix) }
     }
 }

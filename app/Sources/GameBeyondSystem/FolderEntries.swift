@@ -82,6 +82,20 @@ extension Folder {
         _ = withEntry(name) { fremovexattr($0, tag, 0) }
     }
 
+    /// removes every attribute here whose name starts with prefix
+    public func removeTags(_ name: String, prefix: String) {
+        _ = withEntry(name) { entry -> Void in
+            let size = flistxattr(entry, nil, 0, 0)
+            guard size > 0 else { return }
+            var buffer = [CChar](repeating: 0, count: size)
+            guard flistxattr(entry, &buffer, size, 0) == size else { return }
+            for attribute in buffer.split(separator: 0).map({ String(decoding: $0.map { UInt8(bitPattern: $0) }, as: UTF8.self) })
+            where attribute.hasPrefix(prefix) {
+                fremovexattr(entry, attribute, 0)
+            }
+        }
+    }
+
     /// a descriptor for a file or folder here, never through a link
     private func withEntry<Result>(_ name: String, _ body: (Int32) -> Result) -> Result? {
         let kind = status(name).kind

@@ -44,6 +44,9 @@ public struct EngineUpdateState {
     /// when the update was prepared, from the name of its prepared-<seconds>-<id>
     /// file; nil when that name is missing or malformed
     public var updatedAt: Int? = nil
+    /// for a finished update: why going back is not possible, when its copies
+    /// cannot be confirmed; the game itself is fine on the engine it has
+    public var goBackProblem: String? = nil
 
     /// reads the phase; throws EngineUpdateUnreadable when the record cannot be trusted
     public static func read(_ folders: EnvironmentFolders) throws -> EngineUpdateState {
@@ -64,12 +67,17 @@ public struct EngineUpdateState {
         if phase == .preparing, kept.exists {
             throw EngineUpdateUnreadable("\(update.path) keeps an engine but records no step")
         }
-        if phase == .ready, kept.kind != .directory {
-            throw EngineUpdateUnreadable("\(update.path) records a finished update but keeps no earlier engine")
+        // a finished update always lets the game run and Keep drop it: a record
+        // that cannot be confirmed only costs going back
+        var goBackProblem: String?
+        if phase == .ready {
+            do { _ = try EngineRecord.verify(folders, update: update) } catch { goBackProblem = "\(error)" }
+        } else if phase != .preparing {
+            _ = try EngineRecord.verify(folders, update: update)
         }
-        if phase != .preparing { _ = try EngineRecord.verify(folders, update: update) }
         let name = kept.kind == .directory ? update.folder(UpdateEntry.previousEngine).flatMap(Self.engineName) : nil
-        return EngineUpdateState(phase: phase, previousEngine: name, updatedAt: EngineRecord.identity(in: update)?.seconds)
+        return EngineUpdateState(phase: phase, previousEngine: name, updatedAt: EngineRecord.identity(in: update)?.seconds,
+                                 goBackProblem: goBackProblem)
     }
 
     /// the name an engine's MANIFEST.json gives, when it is one plain name
@@ -81,17 +89,20 @@ public struct EngineUpdateState {
         return name
     }
 
-    /// `{"phase", "previousEngine", "problem", "updatedAt"}` for status --json
+    /// `{"phase", "previousEngine", "problem", "updatedAt", "goBackProblem", "canForget"}` for status --json
     public static func json(_ folders: EnvironmentFolders) -> Data {
-        var object: [String: Any] = ["phase": "none", "previousEngine": "", "problem": "", "updatedAt": 0]
+        var object: [String: Any] = ["phase": "none", "previousEngine": "", "problem": "", "updatedAt": 0,
+                                     "goBackProblem": "", "canForget": false]
         do {
             let state = try read(folders)
             object["phase"] = state.phase.rawValue
             object["previousEngine"] = state.previousEngine ?? ""
             object["updatedAt"] = state.updatedAt ?? 0
+            object["goBackProblem"] = state.goBackProblem.map(EngineUpdate.goBackImpossible) ?? ""
         } catch {
             object["phase"] = "unreadable"
             object["problem"] = error is EngineUpdateUnreadable ? EngineUpdate(folders).helpText("\(error)") : "\(error)"
+            object["canForget"] = error is EngineUpdateUnreadable && EngineUpdate(folders).activeEngineName != nil
         }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         return data + Data("\n".utf8)

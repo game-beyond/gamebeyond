@@ -38,9 +38,7 @@ enum EngineRollback {
             folders.prefix.remove(name)
         }
         try EngineRecord.verifyRestored(parts, identity: identity)
-        let marked = parts.filter { !$0.isAbsent }
         try drop(folders)
-        for part in marked { part.place.removeTag(part.name, identity.tag) }
         TestHooks.crash(at: "rolled-back")
     }
 

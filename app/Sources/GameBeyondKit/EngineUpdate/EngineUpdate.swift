@@ -17,11 +17,28 @@ public struct EngineUpdate {
         self.folders = folders
     }
 
-    /// what to do about a record that cannot be trusted, and what to send
+    /// what to do about a record that cannot be trusted: what to send for
+    /// help, and the one way forward that needs no help, chosen explicitly
     public func helpText(_ problem: String) -> String {
-        "the record of the last engine update cannot be trusted (\(problem)), so nothing was changed. "
-            + "Leave the game's files as they are and ask for help, sending what this lists: "
-            + "ls -laR \"\(folders.support.path)/\(EnvironmentFolders.update)\""
+        var text = "the record of the last engine update cannot be trusted (\(problem)), so nothing more was changed. "
+            + "To get help, send what this lists: ls -laR@ \"\(folders.support.path)/\(EnvironmentFolders.update)\""
+        if let engine = activeEngineName {
+            text += ". Or keep the engine now in place (\(engine)) and drop the update's record, giving up "
+                + "the way back: gamebeyond engine-forget --yes"
+        }
+        return text
+    }
+
+    /// Go Back refused for a finished update whose copies cannot be confirmed
+    static func goBackImpossible(_ reason: String) -> String {
+        "Going back is not possible: the kept copies can no longer be confirmed (\(reason)), for example after the "
+            + "game was copied by a tool that drops file attributes. The game is fine on its current engine; "
+            + "Keep removes the leftover copies."
+    }
+
+    /// the name of the engine in place, when there is one
+    var activeEngineName: String? {
+        folders.support.folder(EnvironmentFolders.engine).flatMap(EngineUpdateState.engineName)
     }
 
     public func state() throws -> EngineUpdateState { try EngineUpdateState.read(folders) }
@@ -66,10 +83,11 @@ public struct EngineUpdate {
     /// Go Back: from a finished update, or one cut short
     public func rollback() throws {
         try locked(refusing: true) {
-            let phase = try state().phase
+            let state = try state(), phase = state.phase
             guard phase != .none, phase != .preparing, let update = try folders.updateFolder() else {
                 throw RuntimeError("there is no earlier Windows engine to go back to", code: 1)
             }
+            if let problem = state.goBackProblem { throw RuntimeError(Self.goBackImpossible(problem), code: 1) }
             try EngineRollback.run(folders, update: update, from: phase)
         }
     }
@@ -79,6 +97,22 @@ public struct EngineUpdate {
         try locked {
             guard try state().phase == .ready else {
                 throw RuntimeError("there is no earlier Windows engine kept to drop", code: 1)
+            }
+            try EngineRollback.drop(folders)
+        }
+    }
+
+    /// the way forward for a record that cannot be trusted, chosen explicitly:
+    /// the engine in place stays, the record goes and with it the way back.
+    /// Refused for a record that can be read, which Keep, Go Back or recovery handle.
+    public func forget() throws {
+        try locked {
+            do {
+                _ = try state()
+                throw RuntimeError("the last engine update's record can be read; use Keep, Go Back or recovery instead", code: 1)
+            } catch is EngineUpdateUnreadable {}
+            guard activeEngineName != nil else {
+                throw RuntimeError("there is no engine in place to stay on; ask for help instead", code: 1)
             }
             try EngineRollback.drop(folders)
         }
@@ -104,7 +138,7 @@ public struct EngineUpdate {
     }
 
     /// `refusing`: a failure to take the lock is a refusal with nothing changed.
-    /// The lock file goes with the update folder, while still held.
+    /// With the update folder gone, its marks and the lock file go too, while held.
     private func locked<Result>(refusing: Bool = false, _ body: () throws -> Result) throws -> Result {
         Cancellation.holdSignals()
         let lock: FileLock
@@ -117,6 +151,7 @@ public struct EngineUpdate {
         defer {
             if !folders.support.status(EnvironmentFolders.update).exists,
                !folders.support.status(EnvironmentFolders.removing).exists {
+                EngineRecord.clearMarks(folders)
                 folders.support.remove(EnvironmentFolders.lock)
             }
             lock.release()
