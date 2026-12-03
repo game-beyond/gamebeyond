@@ -74,9 +74,13 @@ func testQuit(_ t: inout Harness) {
     t.expectEqual(QuitWarning.playing([], processGame: nil), [], "nothing running")
 
     print("update preferences")
-    t.expectEqual(UpdatePreferences.channels(from: "beta"), ["beta"], "beta opts in")
-    t.expectEqual(UpdatePreferences.channels(from: nil), [], "default is releases only")
-    t.expectEqual(UpdatePreferences.channels(from: "nightly"), [], "an unknown channel is ignored")
+    t.expectEqual(UpdatePreferences.channels(from: "beta", version: "1.0.0"), ["beta"], "beta opts in")
+    t.expectEqual(UpdatePreferences.channels(from: nil, version: "1.0.0"), [], "default is releases only")
+    t.expectEqual(UpdatePreferences.channels(from: "nightly", version: nil), [], "an unknown channel is ignored")
+    t.expectEqual(UpdatePreferences.channels(from: nil, version: "0.1.0-beta.1"), ["beta"],
+                  "a beta keeps getting betas")
+    t.expectEqual(UpdatePreferences.channels(from: nil, version: "1.0.0-rc.2"), ["beta"],
+                  "and so does a release candidate")
     t.expectEqual(UpdatePreferences.feed(from: "file:///tmp/appcast.xml"), "file:///tmp/appcast.xml",
                   "a local feed for testing")
     t.expect(UpdatePreferences.feed(from: nil) == nil, "no override keeps Info.plist's feed")

@@ -10,8 +10,16 @@ public enum UpdatePreferences {
     /// a feed to read instead of Info.plist's, such as a local `file://` one
     public static let feedKey = "GameBeyondUpdateFeedURL"
 
-    public static func channels(from value: String?) -> Set<String> {
-        value == "beta" ? ["beta"] : []
+    /// A test release keeps getting test releases: someone who installed a
+    /// beta would otherwise never be offered the next one.
+    public static func channels(from value: String?, version: String?) -> Set<String> {
+        value == "beta" || isTestRelease(version) ? ["beta"] : []
+    }
+
+    /// 0.1.0-beta.1, 1.0.0-rc.2: bin/release's spelling of a test release.
+    public static func isTestRelease(_ version: String?) -> Bool {
+        guard let version else { return false }
+        return ["-alpha.", "-beta.", "-rc."].contains { version.contains($0) }
     }
 
     /// A developer build carries no feed (bin/release adds it), so without an

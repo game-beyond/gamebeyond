@@ -16,7 +16,8 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
 
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         UpdatePreferences.channels(
-            from: UserDefaults.standard.string(forKey: UpdatePreferences.channelKey))
+            from: UserDefaults.standard.string(forKey: UpdatePreferences.channelKey),
+            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? {
