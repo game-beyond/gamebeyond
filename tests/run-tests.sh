@@ -306,6 +306,51 @@ check_true "a lock that cannot be read is taken over" \
   "$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" | grep -c "staged: $ROOT/Engines/$RELEASE_NAME")"
 check "without writing through it" "0" "$([[ -e "$RELEASES/lock-target" ]] && echo 1 || echo 0)"
 
+# Locks taken from the runtime itself: TAKERS at once on LOCK, a winner
+# holding it a moment; prints how many won.
+lock_takers() {
+  local lock="$1" takers="$2" taker
+  for taker in $(seq "$takers"); do
+    GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c \
+      'source "$1"; take_lock "$2" 2>&1 && { echo won; sleep 1; }' _ "$FIXTURE_REPO/bin/gamebeyond" "$lock" &
+  done | grep -c won
+  wait
+}
+LOCKS="$ROOT/locks"
+mkdir -p "$LOCKS/folder" "$LOCKS/elsewhere"
+ln -s "$LOCKS/elsewhere" "$LOCKS/linked"
+check "a folder in a lock's place is never taken" "0|0" \
+  "$(lock_takers "$LOCKS/folder" 5)|$(ls -A "$LOCKS/folder" | grep -c .)"
+check "nor a link to one, nor anything made inside it" "0|0" \
+  "$(lock_takers "$LOCKS/linked" 5)|$(ls -A "$LOCKS/elsewhere" | grep -c .)"
+# Twenty at once on a stale, an empty or a garbled lock: one takes it over.
+sleep 0 & STALE_PID=$!; wait "$STALE_PID"
+LOCK_WINNERS=""
+for kind in stale empty garbage; do
+  for round in 1 2 3; do
+    case "$kind" in
+      stale) printf '%s\n' "$STALE_PID" > "$LOCKS/.$kind-$round.lock" ;;
+      empty) : > "$LOCKS/.$kind-$round.lock" ;;
+      garbage) printf 'not a pid\n' > "$LOCKS/.$kind-$round.lock" ;;
+    esac
+    LOCK_WINNERS+="$(lock_takers "$LOCKS/.$kind-$round.lock" 20)"
+  done
+done
+check "exactly one of twenty takes over a stale lock, every time" "111111111" "$LOCK_WINNERS"
+check "and no takeover guard or pending file is left" "0" \
+  "$(ls -A "$LOCKS" | grep -c 'takeover\|taking-')"
+# A pending file of a taker killed outright goes when a lock is next taken there.
+printf '%s\n' "$STALE_PID" > "$LOCKS/.killed.lock.taking-$STALE_PID"
+lock_takers "$LOCKS/.next.lock" 1 >/dev/null
+check "a killed taker's pending file is cleared" "0" \
+  "$([[ -e "$LOCKS/.killed.lock.taking-$STALE_PID" ]] && echo 1 || echo 0)"
+# A folder that cannot be written refuses quietly.
+mkdir -p "$LOCKS/read-only" && chmod 555 "$LOCKS/read-only"
+check "a lock that cannot be written fails without a message" "" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c 'source "$1"; take_lock "$2"' \
+       _ "$FIXTURE_REPO/bin/gamebeyond" "$LOCKS/read-only/.lock" 2>&1)"
+chmod 755 "$LOCKS/read-only"
+
 # per-environment engine updates, in a file of their own
 source "$FIXTURE_REPO/tests/engine-update.sh"
 
@@ -2841,6 +2886,12 @@ DESKTOP_ONLY=$!
 sleep 0.2
 check "a desktop naming Steam is not Steam running" "false" "$(status_field steamRunning)"
 kill "$DESKTOP_ONLY" 2>/dev/null; wait "$DESKTOP_ONLY" 2>/dev/null
+# a process list that cannot be read is no reason to fail the status
+mkdir -p "$ROOT/failing-ps"
+printf '#!/bin/sh\nexit 1\n' > "$ROOT/failing-ps/ps"
+chmod +x "$ROOT/failing-ps/ps"
+check "status answers when ps fails" "false|false" \
+  "$(PATH="$ROOT/failing-ps:$PATH" run status --json | jq -r '"\(.running)|\(.steamRunning)"')"
 check "environment_running uses no grep pipeline either" "0" \
   "$(awk '/^environment_processes\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'grep')"
 # Detection matches the whole command line, because missing a live Wine server
