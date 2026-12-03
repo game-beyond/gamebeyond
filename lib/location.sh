@@ -98,25 +98,55 @@ owner_alive() {
   (( started <= written ))
 }
 
-# Takes LOCK for this process, or fails while a running process holds it.
-# shlock alone never takes over the lock of a process that is gone (macOS
-# refuses it, "lock time changed"): that one is renamed away first, so of
-# two takers only one removes it, and put back if it was not the stale one.
-take_lock() {
-  local lock="$1" holder
-  shlock -f "$lock" -p $$ 2>/dev/null && return 0
-  # unreadable, such as a link to nothing: stale; the rename below moves the
-  # link itself, never what it points at
-  holder=$(cat "$lock" 2>/dev/null) || holder=""
-  ! owner_alive "$lock" "$holder" || return 1
-  /bin/mv "$lock" "$lock.$$" 2>/dev/null || return 1
-  if [[ "$(cat "$lock.$$" 2>/dev/null)" != "$holder" ]]; then
-    /bin/ln "$lock.$$" "$lock" 2>/dev/null || true
-    /bin/rm -f "$lock.$$"
+# Creates LOCK holding this pid, only if it does not exist: the pid is written
+# to a file of its own first and hard-linked into place, so no reader ever
+# sees a lock without its pid (what shlock did; lockf would need a process
+# kept open to hold the lock, and leaves no pid for owner_alive). link(1), not
+# ln: ln links into a folder, or a link to one, of that name.
+create_lock() {
+  local lock="$1" pending="$1.taking-$$" created=0
+  /bin/rm -f "$pending"
+  { printf '%s\n' $$ > "$pending"; } 2>/dev/null || return 1
+  /bin/link "$pending" "$lock" 2>/dev/null && created=1
+  /bin/rm -f "$pending"
+  (( created ))
+}
+
+# Removes FILE when the process named in it is gone. It is renamed away
+# first, so of two removers only one takes it, and put back if it was not the
+# stale one. Unreadable, such as a link to nothing, is stale; the rename moves
+# the link itself, never what it points at. A folder is never a lock.
+remove_stale_lock() {
+  local file="$1" holder
+  [[ ! -d "$file" ]] || return 1
+  holder=$(cat "$file" 2>/dev/null) || holder=""
+  ! owner_alive "$file" "$holder" || return 1
+  /bin/mv "$file" "$file.$$" 2>/dev/null || return 1
+  if [[ "$(cat "$file.$$" 2>/dev/null)" != "$holder" ]]; then
+    /bin/link "$file.$$" "$file" 2>/dev/null || true
+    /bin/rm -f "$file.$$"
     return 1
   fi
-  /bin/rm -f "$lock.$$"
-  shlock -f "$lock" -p $$ 2>/dev/null
+  /bin/rm -f "$file.$$"
+}
+
+# Takes LOCK for this process, or fails while a running process holds it. A
+# stale one is taken over by one taker at a time, holding LOCK.takeover, made
+# the same way: unguarded, a taker moving a fresh lock aside to check it let
+# a third create one in the gap, and two held it.
+take_lock() {
+  local lock="$1" pending taken=1
+  # what takers killed outright left beside the locks in this folder
+  for pending in "${lock%/*}"/.*.taking-* "${lock%/*}"/*.taking-*; do
+    [[ -f "$pending" ]] || continue
+    owner_alive "$pending" "${pending##*.taking-}" || /bin/rm -f "$pending"
+  done
+  create_lock "$lock" && return 0
+  create_lock "$lock.takeover" ||
+    { remove_stale_lock "$lock.takeover" && create_lock "$lock.takeover"; } || return 1
+  remove_stale_lock "$lock" && create_lock "$lock" && taken=0
+  /bin/rm -f "$lock.takeover"
+  return "$taken"
 }
 
 # One command at a time changes an environment: whoever moves, removes,

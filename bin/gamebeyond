@@ -105,6 +105,16 @@ require_wrapper() {
     die "$ENV_ID was created by an older version and is no longer supported; remove it and create a new environment"
 }
 
+# Every process as `pid args`, in UTF-8 as lsof below. A command reading it
+# more than once at one moment sets PROCESS_LIST to read it once.
+process_list() {
+  if [[ -n "${PROCESS_LIST:-}" ]]; then
+    printf '%s\n' "$PROCESS_LIST"
+  else
+    LC_ALL=en_US.UTF-8 ps -Ao pid=,args=
+  fi
+}
+
 # Processes whose command line names a path inside this environment, as
 # `pid argv`. Matching anywhere in the line rather than only argv[0]: Wine
 # reaches its server through the interpreter or an absolute argument depending
@@ -115,14 +125,16 @@ require_wrapper() {
 # Read into a loop rather than piped into `grep -q`: that pipeline SIGPIPEs
 # `ps`, and `pipefail` then reports the whole thing as failed.
 environment_processes() {
-  local pid rest real
+  local real
   # A moved environment is reached through its symlink or its real path.
   real=$(cd "$WRAPPER" 2>/dev/null && pwd -P) || real="$WRAPPER"
-  while read -r pid rest; do
-    case "$rest" in
-      *"$WRAPPER/"*|*"$real/"*) printf '%s %s\n' "$pid" "$rest" ;;
-    esac
-  done < <(LC_ALL=en_US.UTF-8 ps -Ao pid=,args=)
+  # awk, not a shell loop, as every status reads it: the same `pid args` line
+  ENVIRONMENT_PATH="$WRAPPER/" RESOLVED_PATH="$real/" LC_ALL=C awk '
+    {
+      sub(/^[ \t]+/, ""); sub(/[ \t]+$/, "")
+      pid = $1; rest = substr($0, length(pid) + 1); sub(/^[ \t]+/, "", rest)
+      if (index(rest, ENVIRON["ENVIRONMENT_PATH"]) || index(rest, ENVIRON["RESOLVED_PATH"])) print pid " " rest
+    }' < <(process_list)
 }
 
 # Any Wine server rooted in this environment, whichever version built it.
@@ -151,16 +163,19 @@ environment_running() {
 # Steam's icon out of the prefix to draw its sidebar, and counting any file
 # under the environment reported Steam running the moment the app opened.
 environment_wine_pids() {
-  local line pid='' root
+  local root
   # lsof reports resolved paths (/private/var, not /var).
   root=$(cd "$WRAPPER" 2>/dev/null && pwd -P) || return 0
-  while IFS= read -r line; do
-    case "$line" in
-      p*) pid="${line#p}" ;;
-      n"$root/Contents/SharedSupport/gamebeyond-engine/"*|n"$root/Contents/SharedSupport/wine/"*)
-        [[ "$pid" == "$$" ]] || printf '%s\n' "$pid" ;;
-    esac
-  done < <(LC_ALL=en_US.UTF-8 lsof -w -d txt -Fpn 2>/dev/null) | sort -u
+  # awk, not a shell loop: lsof prints tens of thousands of lines, and reading
+  # them in bash cost the app's every poll over a second of processor time
+  ROOT="$root" SELF="$$" LC_ALL=C awk '
+    /^p/ { pid = substr($0, 2); next }
+    /^n/ {
+      path = substr($0, 2)
+      if ((index(path, ENVIRON["ROOT"] "/Contents/SharedSupport/gamebeyond-engine/") == 1 ||
+           index(path, ENVIRON["ROOT"] "/Contents/SharedSupport/wine/") == 1) && pid != ENVIRON["SELF"])
+        print pid
+    }' < <(LC_ALL=en_US.UTF-8 lsof -w -d txt -Fpn 2>/dev/null) | sort -u
 }
 
 # Closing an environment closes all of it, including whatever outlived its Wine
@@ -477,15 +492,15 @@ launch_gamebeyond() {
 
 # The Wine desktop is launched as `explorer.exe /desktop=... "…\Steam.exe"`, so
 # its command line mentions Steam without Steam running. Anchor the match to the
-# start of the line to tell the two apart.
+# start of the command, after its pid, to tell the two apart.
 steam_running() {
   # Not a pipeline: `grep -q` exits at the first match, which SIGPIPEs `ps`,
   # and `pipefail` then reports the whole pipeline as failed. That made this
   # return false while Steam was plainly running.
   local processes
-  processes=$(ps -Ao args=)
+  processes=$(process_list)
   # Windows file names are case-insensitive; Steam runs as Steam.exe or steam.exe.
-  grep -qi '^C:\\Program Files (x86)\\Steam\\Steam\.exe' <<<"$processes"
+  grep -qi '^ *[0-9][0-9]* C:\\Program Files (x86)\\Steam\\Steam\.exe' <<<"$processes"
 }
 
 require_stopped() {
@@ -1375,6 +1390,9 @@ status_json() {
   [[ -n "$(find "$CEF_ROOT" -maxdepth 2 -name steamwebhelper_real.exe -print -quit 2>/dev/null)" ]] && fix='true'
   update=$(engine_update_status)
   ! engine_update_available || available='true'
+  # one reading of the process list serves both checks that need it
+  local PROCESS_LIST
+  PROCESS_LIST=$(LC_ALL=en_US.UTF-8 ps -Ao pid=,args=) || PROCESS_LIST=""
   environment_running && running='true'
 
   # jq, not printf: a path, a name or a folder may hold a quote, a backslash

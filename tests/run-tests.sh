@@ -41,25 +41,18 @@ check_true "re-staging the same artifact is idempotent" \
 # directory by hand.
 REBUILT="$ROOT/engine-rebuilt"
 make_engine_source "$REBUILT"
-python3 - "$REBUILT/MANIFEST.json" <<'PYTHON'
-import json, sys
-path = sys.argv[1]
-with open(path, encoding="utf-8") as handle:
-    manifest = json.load(handle)
-manifest["wine_version"] = "11.0-rebuilt"
-with open(path, "w", encoding="utf-8") as handle:
-    json.dump(manifest, handle)
-PYTHON
+jq -c '.wine_version = "11.0-rebuilt"' "$REBUILT/MANIFEST.json" > "$REBUILT/MANIFEST.json.new" &&
+  mv "$REBUILT/MANIFEST.json.new" "$REBUILT/MANIFEST.json"
 check_true "refuses a different build under the same name by default" \
   "$(run engine-stage "$REBUILT" | grep -c 'already uses the name')"
 check_true "and says how to re-stage it" \
   "$(run engine-stage "$REBUILT" | grep -c -- '--replace')"
 check "the refusal leaves the staged engine alone" "11.0" \
-  "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wine_version"])' \
+  "$(jq -r .wine_version \
       "$ROOT/Engines/gamebeyond-engine-test/MANIFEST.json")"
 run engine-stage "$REBUILT" --replace >/dev/null
 check "--replace swaps the staged engine" "11.0-rebuilt" \
-  "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wine_version"])' \
+  "$(jq -r .wine_version \
       "$ROOT/Engines/gamebeyond-engine-test/MANIFEST.json")"
 check "leaves no temporary staging directory behind" "0" \
   "$(find "$ROOT/Engines" -maxdepth 1 \( -name '.*.incoming.*' -o -name '.*.previous.*' \) |
@@ -71,7 +64,7 @@ mkdir -p "$SWAP_STUBS"
 make_engine_source "$ROOT/engine-swap"
 sed -i '' 's/"wine_version":"11.0"/"wine_version":"11.0-swap"/' "$ROOT/engine-swap/MANIFEST.json"
 staged_version() {
-  python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wine_version"])' \
+  jq -r .wine_version \
     "$ROOT/Engines/gamebeyond-engine-test/MANIFEST.json" 2>/dev/null
 }
 swap_leftovers() {
@@ -104,7 +97,7 @@ check_true "rejects an unknown engine-stage option" \
 # replacement still has to rebuild it.
 run_env restaged create >/dev/null
 check "a replaced engine invalidates the cached base" "11.0-rebuilt" \
-  "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wine_version"])' \
+  "$(jq -r .wine_version \
       "$ROOT/Environments/restaged.app/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json")"
 
 printf 'engine download\n'
@@ -169,8 +162,7 @@ check "a fetch gives back the caller's signal traps" "trap -- 'echo mine' SIGTER
        GAMEBEYOND_ENGINE_SHA256="$RELEASE_SHA" /bin/bash -c \
        'source "$1"; trap "echo mine" TERM; fetch_gamebeyond_engine >/dev/null 2>&1; trap -p TERM' _ "$FIXTURE_REPO/bin/gamebeyond")"
 check_true "reports the download size as JSON the app can read" \
-  "$(run doctor --json | python3 -c 'import json,sys; print("engineDownloadMegabytes" in json.load(sys.stdin))' |
-     grep -c True)"
+  "$(run doctor --json | jq 'has("engineDownloadMegabytes")' | grep -c true)"
 
 printf 'engine after an app update\n'
 new_fixture
@@ -314,6 +306,51 @@ check_true "a lock that cannot be read is taken over" \
   "$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" | grep -c "staged: $ROOT/Engines/$RELEASE_NAME")"
 check "without writing through it" "0" "$([[ -e "$RELEASES/lock-target" ]] && echo 1 || echo 0)"
 
+# Locks taken from the runtime itself: TAKERS at once on LOCK, a winner
+# holding it a moment; prints how many won.
+lock_takers() {
+  local lock="$1" takers="$2" taker
+  for taker in $(seq "$takers"); do
+    GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c \
+      'source "$1"; take_lock "$2" 2>&1 && { echo won; sleep 1; }' _ "$FIXTURE_REPO/bin/gamebeyond" "$lock" &
+  done | grep -c won
+  wait
+}
+LOCKS="$ROOT/locks"
+mkdir -p "$LOCKS/folder" "$LOCKS/elsewhere"
+ln -s "$LOCKS/elsewhere" "$LOCKS/linked"
+check "a folder in a lock's place is never taken" "0|0" \
+  "$(lock_takers "$LOCKS/folder" 5)|$(ls -A "$LOCKS/folder" | grep -c .)"
+check "nor a link to one, nor anything made inside it" "0|0" \
+  "$(lock_takers "$LOCKS/linked" 5)|$(ls -A "$LOCKS/elsewhere" | grep -c .)"
+# Twenty at once on a stale, an empty or a garbled lock: one takes it over.
+sleep 0 & STALE_PID=$!; wait "$STALE_PID"
+LOCK_WINNERS=""
+for kind in stale empty garbage; do
+  for round in 1 2 3; do
+    case "$kind" in
+      stale) printf '%s\n' "$STALE_PID" > "$LOCKS/.$kind-$round.lock" ;;
+      empty) : > "$LOCKS/.$kind-$round.lock" ;;
+      garbage) printf 'not a pid\n' > "$LOCKS/.$kind-$round.lock" ;;
+    esac
+    LOCK_WINNERS+="$(lock_takers "$LOCKS/.$kind-$round.lock" 20)"
+  done
+done
+check "exactly one of twenty takes over a stale lock, every time" "111111111" "$LOCK_WINNERS"
+check "and no takeover guard or pending file is left" "0" \
+  "$(ls -A "$LOCKS" | grep -c 'takeover\|taking-')"
+# A pending file of a taker killed outright goes when a lock is next taken there.
+printf '%s\n' "$STALE_PID" > "$LOCKS/.killed.lock.taking-$STALE_PID"
+lock_takers "$LOCKS/.next.lock" 1 >/dev/null
+check "a killed taker's pending file is cleared" "0" \
+  "$([[ -e "$LOCKS/.killed.lock.taking-$STALE_PID" ]] && echo 1 || echo 0)"
+# A folder that cannot be written refuses quietly.
+mkdir -p "$LOCKS/read-only" && chmod 555 "$LOCKS/read-only"
+check "a lock that cannot be written fails without a message" "" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c 'source "$1"; take_lock "$2"' \
+       _ "$FIXTURE_REPO/bin/gamebeyond" "$LOCKS/read-only/.lock" 2>&1)"
+chmod 755 "$LOCKS/read-only"
+
 # per-environment engine updates, in a file of their own
 source "$FIXTURE_REPO/tests/engine-update.sh"
 
@@ -358,11 +395,11 @@ LEGACY="$ROOT/Environments/oldgame.app"
 # executables fail loudly, so "LEGACY … RAN" in any output is a defect.
 check_true "lists it beside supported environments" \
   "$(run environments | grep -c '^oldgame|Old Game|')"
-check "reports it as unsupported" "False" "$(run_env oldgame status --json |
-  python3 -c 'import json,sys; print(json.load(sys.stdin)["supported"])')"
+check "reports it as unsupported" "false" "$(run_env oldgame status --json |
+  jq -r .supported)"
 check_true "says so in the human report" \
   "$(run_env oldgame status | grep -c 'created by an older version')"
-check "reports supported environments as supported" "True" "$(status_field supported)"
+check "reports supported environments as supported" "true" "$(status_field supported)"
 LEGACY_OUTPUT=$(
   run_env oldgame launch
   run_env oldgame tool winecfg
@@ -427,7 +464,7 @@ for _ in {1..40}; do
   sleep 0.05
 done
 SERVER_PID=$(cat "$GAMEBEYOND_TEST_SERVER_PID")
-check "sees the environment's own Wine server" "True" "$(status_field running)"
+check "sees the environment's own Wine server" "true" "$(status_field running)"
 check_true "refuses to delete an environment that is still running" \
   "$(run remove-env steam | grep -c 'stop the environment first')"
 check_true "the environment survived the refusal" \
@@ -450,7 +487,7 @@ cp "$ROOT/standin" "$STANDIN"
 (exec -a 'C:\windows\system32\services.exe' "$STANDIN") >/dev/null 2>&1 &
 ORPHAN_PID=$!
 sleep 0.2
-check "an orphan without its Wine server still counts as running" "True" \
+check "an orphan without its Wine server still counts as running" "true" \
   "$(status_field running)"
 run stop >/dev/null
 check_true "stop kills an orphan that ignores TERM" \
@@ -472,7 +509,7 @@ cp "$ROOT/standin" "$ROOT/Environments/steam.app/Contents/drive_c/icon-standin"
 "$ROOT/Environments/steam.app/Contents/drive_c/icon-standin" >/dev/null 2>&1 &
 VIEWER_PID=$!
 sleep 0.2
-check "a process mapping a file from the prefix is not a running environment" "False" \
+check "a process mapping a file from the prefix is not a running environment" "false" \
   "$(status_field running)"
 kill -9 "$VIEWER_PID" 2>/dev/null || true
 "$STANDIN" >/dev/null 2>&1 &
@@ -496,8 +533,8 @@ ORPHAN_PID=$!
 sleep 0.2
 check "a moved environment with a non-ASCII path lists as running" "steam|running steam2|stopped" \
   "$(LC_ALL=C run environments | awk -F'|' '/^steam/ {printf "%s%s|%s", sep, $1, $3; sep=" "}')"
-check "and its status says so" "True" "$(LC_ALL=C status_field running)"
-check "the other is not running" "False" \
+check "and its status says so" "true" "$(LC_ALL=C status_field running)"
+check "the other is not running" "false" \
   "$(LC_ALL=C GAMEBEYOND_ENV=steam2 status_field running)"
 kill -9 "$ORPHAN_PID" 2>/dev/null || true
 sleep 0.2
@@ -516,9 +553,9 @@ for _ in {1..40}; do
   [[ -s "$GAMEBEYOND_TEST_SERVER_PID" ]] && break
   sleep 0.05
 done
-check "a Wine server on a non-ASCII path counts as running" "True" "$(LC_ALL=C status_field running)"
+check "a Wine server on a non-ASCII path counts as running" "true" "$(LC_ALL=C status_field running)"
 LC_ALL=C run stop >/dev/null
-check "and stop finds it" "False" "$(LC_ALL=C status_field running)"
+check "and stop finds it" "false" "$(LC_ALL=C status_field running)"
 unset GAMEBEYOND_TEST_SERVER_PID
 # Quitting with nothing running must not pay for starting the engine.
 new_fixture
@@ -725,24 +762,31 @@ check "and nothing is left in the temporary folder" "0" \
 printf 'victim\n' > "$CAB_WORK/tmp/victim"
 printf 'absolute\n' > "$CAB_WORK/absolute"
 printf 'secret\n' > "$CAB_WORK/secret/file"
+# An archive from mtree lines on stdin, each name led by ./ (an absolute one
+# by ABSOLUTE), which bsdtar keeps as written, ../ included.
+tar_from_mtree() {
+  { printf '#mtree\n'; cat; } > "$1.mtree"
+  tar -cPf "$1" -s ',^\./,,' -s ',^ABSOLUTE,,' "@$1.mtree"
+  rm -f "$1.mtree"
+}
+mkdir -p "$CAB_WORK/data"
+printf 'evil\n' > "$CAB_WORK/data/evil"
+printf 'good\n' > "$CAB_WORK/data/good"
+printf 'other\n' > "$CAB_WORK/data/other"
+printf 'in\n' > "$CAB_WORK/data/in"
+printf 'drive\n' > "$CAB_WORK/data/drive"
+printf 'utf\n' > "$CAB_WORK/data/utf"
 # An archive with what an untrusted cabinet may hold: names that climb out or
 # are absolute, a link, and a file reached through a linked folder.
-python3 - "$CAB_WORK" <<'PY'
-import io, sys, tarfile
-work = sys.argv[1]
-with tarfile.open(work + "/evil.tar", "w") as archive:
-    def add(name, data=b"", kind=tarfile.REGTYPE, target=""):
-        info = tarfile.TarInfo(name)
-        info.type, info.linkname, info.size = kind, target, len(data)
-        archive.addfile(info, io.BytesIO(data))
-    add("../../victim", b"evil\n")
-    add(work + "/absolute", b"evil\n")
-    add("link", kind=tarfile.SYMTYPE, target=work + "/secret/file")
-    add("Linked", kind=tarfile.SYMTYPE, target=work + "/secret")
-    add("Linked/file", b"evil\n")
-    add("Sub/Good.DLL", b"good\n")
-    add("Other.txt", b"other\n")
-PY
+tar_from_mtree "$CAB_WORK/evil.tar" <<EOF
+../../victim type=file contents=$CAB_WORK/data/evil
+ABSOLUTE$CAB_WORK/absolute type=file contents=$CAB_WORK/data/evil
+./link type=link link=$CAB_WORK/secret/file
+./Linked type=link link=$CAB_WORK/secret
+./Linked/file type=file contents=$CAB_WORK/data/evil
+./Sub/Good.DLL type=file contents=$CAB_WORK/data/good
+./Other.txt type=file contents=$CAB_WORK/data/other
+EOF
 cab() { TMPDIR="$CAB_WORK/tmp/inner" "$CABEXTRACT" "$@" 2>/dev/null; }
 cab -d "$CAB_WORK/out" "$CAB_WORK/evil.tar"
 check "a name climbing out moves nothing from outside" "victim" "$(cat "$CAB_WORK/tmp/victim" 2>/dev/null)"
@@ -766,24 +810,16 @@ check "and extracts nothing else" "1" "$(find "$CAB_WORK/out" -type f | grep -c 
 # Nothing is made outside, not even a folder on the way through a link.
 rm -rf "$CAB_WORK/out" "$CAB_WORK/elsewhere" && mkdir -p "$CAB_WORK/out" "$CAB_WORK/elsewhere"
 ln -s "$CAB_WORK/elsewhere" "$CAB_WORK/out/lnk"
-python3 - "$CAB_WORK" <<'PY'
-import io, sys, tarfile
-work = sys.argv[1]
-def archive(path, entries):
-    with tarfile.open(path, "w") as out:
-        for name, data, mode in entries:
-            info = tarfile.TarInfo(name)
-            if data is None:
-                info.type, info.mode = tarfile.DIRTYPE, mode
-                out.addfile(info)
-            else:
-                info.size = len(data)
-                out.addfile(info, io.BytesIO(data))
-archive(work + "/through.tar", [("lnk/new/f.dll", b"evil\n", 0)])
+tar_from_mtree "$CAB_WORK/through.tar" <<EOF
+./lnk/new/f.dll type=file mode=0 contents=$CAB_WORK/data/evil
+EOF
 # a folder whose mode lets nobody in, and names the listing gets wrong
-archive(work + "/odd.tar", [("Locked/", None, 0o644), ("Locked/inner.dll", b"in\n", 0),
-                            ("C:/drive.dll", b"drive\n", 0), ("\u00dcn\u00ef.dll", b"utf\n", 0)])
-PY
+tar_from_mtree "$CAB_WORK/odd.tar" <<EOF
+./Locked type=dir mode=0644
+./Locked/inner.dll type=file mode=0 contents=$CAB_WORK/data/in
+./C:/drive.dll type=file mode=0 contents=$CAB_WORK/data/drive
+./\303\234n\303\257.dll type=file mode=0 contents=$CAB_WORK/data/utf
+EOF
 cab -d "$CAB_WORK/out" "$CAB_WORK/through.tar"
 check "makes no folder through a link in the target" "0" "$(find "$CAB_WORK/elsewhere" -mindepth 1 | grep -c .)"
 rm -rf "$CAB_WORK/out" && mkdir -p "$CAB_WORK/out"
@@ -1264,10 +1300,10 @@ if attach_volume APFS GBApple 200m && attach_volume ExFAT GBEXFAT 20m; then
   check_true "for a new game too" "$(run new-env 'Fat Game' --in "$ROOT/GBEXFAT" | grep -c 'formatted exfat')"
   check "before anything is made" "0" "$([[ -e "$ROOT/Environments/fat-game.app" ]] && echo 1 || echo 0)"
   check "the environment refused stays home" "1" "$(still_home)"
+  ten_thousand_files() { mkdir -p "$1" && (cd "$1" && seq -f 'f%.0f' 0 9999 | xargs touch); }
   # A cancel while the original is deleted: the move is done by then and
   # stays done, so it succeeds and says the old copy goes later.
-  python3 -c 'import os, sys; [open(os.path.join(sys.argv[1], f"f{n}"), "w").close() for n in range(10000)]' \
-    "$(mkdir -p "$ROOT/Environments/steam.app/Contents/Bulk" && echo "$ROOT/Environments/steam.app/Contents/Bulk")"
+  ten_thousand_files "$ROOT/Environments/steam.app/Contents/Bulk"
   # The command given, cancelled once, as the app does, while it deletes the
   # old copy.
   cancel_late() {
@@ -1291,8 +1327,7 @@ if attach_volume APFS GBApple 200m && attach_volume ExFAT GBEXFAT 20m; then
   check "what is left is named for removal" "0:1" \
     "$(find "$ROOT/Environments" -maxdepth 1 -name '.steam.app.original-*' | grep -c .):$(find "$ROOT/Environments" -maxdepth 1 -name '.removing-steam-*' | grep -c .)"
   # A new game cancelled the same way carries on, and is kept.
-  python3 -c 'import os, sys; [open(os.path.join(sys.argv[1], f"f{n}"), "w").close() for n in range(10000)]' \
-    "$(mkdir -p "$ROOT/Environments/.base.app/Contents/Bulk" && echo "$ROOT/Environments/.base.app/Contents/Bulk")"
+  ten_thousand_files "$ROOT/Environments/.base.app/Contents/Bulk"
   cancel_late new-env 'Late Game' --in "$APPLE"
   check "a new game cancelled while its old copy is deleted succeeds" "0" "$?"
   check "and prints its id, last" "late-game" "$(tail -1 "$ROOT/late.out")"
@@ -1631,12 +1666,12 @@ check "a game of your own starts with no Windows desktop" "off" \
   "$(run_env my-game status | awk '/^desktop/ {print $2}')"
 check "a launcher starts with the fixed desktop" "1280x800" \
   "$(run status | awk '/^desktop/ {print $2}')"
-check "a game of your own starts on DXVK for Direct3D 9-11" '{"d3d10": "dxvk", "d3d11": "dxvk", "d3d9": "dxvk"}' \
-  "$(run_env my-game status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"], sort_keys=True))')"
+check "a game of your own starts on DXVK for Direct3D 9-11" '{"d3d10":"dxvk","d3d11":"dxvk","d3d9":"dxvk"}' \
+  "$(run_env my-game status --json | jq -cS .activeRenderers)"
 # Steam's browser helper draws through D3D11/DXGI and stops responding under
 # DXVK, so a launcher keeps WineD3D.
 check "a launcher stays on WineD3D" "{}" \
-  "$(run status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"]))')"
+  "$(run status --json | jq -cS .activeRenderers)"
 desktop_for() {
   GAMEBEYOND_SCREEN="$1" bash -c 'source "$2"; default_desktop' _ "$1" "$FIXTURE_REPO/bin/gamebeyond"
 }
@@ -1745,12 +1780,12 @@ check "and used once it has" "d3dmetal" \
 # DLSS: Apple ships the piece as nvngx-on-metalfx; games load nvngx.
 SYSTEM_REG="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/system.reg"
 check "DLSS is off for a new environment" "off" "$(status_field dlss)"
-check "and not on offer from a copy without the piece" "False" "$(status_field dlssAvailable)"
+check "and not on offer from a copy without the piece" "false" "$(status_field dlssAvailable)"
 check_true "which refuses to turn it on" "$(run dlss on | grep -c 'error:')"
 mkdir -p "$D3DM_SOURCE/wine/x86_64-unix"
 : > "$D3DM_SOURCE/wine/x86_64-windows/nvngx-on-metalfx.dll"
 : > "$D3DM_SOURCE/wine/x86_64-unix/nvngx-on-metalfx.so"
-check "is on offer once the copy has it" "True" "$(status_field dlssAvailable)"
+check "is on offer once the copy has it" "true" "$(status_field dlssAvailable)"
 check "launch leaves MetalFX alone while off" "0" "$(launch_env | grep -c '^D3DM_ENABLE_METALFX=')"
 printf '\n[Software\\\\Nvidia Corporation\\\\Global\\\\NGXCore] 1\n#time=1\n' >> "$SYSTEM_REG"
 run dlss on >/dev/null
@@ -1809,31 +1844,21 @@ check_true "rejects anything else" "$(run retina maybe | grep -c 'error:')"
 printf 'renderers\n'
 new_fixture
 RENDERERS_JSON=$(run renderers --json)
+# 1 when the first cell of API with ID matches the jq CONDITION
+renderer_cell() {
+  jq --arg id "$2" "[.apis.$1[] | select(.id == \$id)][0] // {} | if $3 then 1 else 0 end" \
+    <<<"$RENDERERS_JSON"
+}
 check "reports the descriptor's default renderer per API" "wined3d" \
-  "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["defaultRenderer"]["d3d11"])' \
-      <<<"$RENDERERS_JSON")"
+  "$(jq -r .defaultRenderer.d3d11 <<<"$RENDERERS_JSON")"
 check_true "lists a supported payload renderer with its DLL overrides" \
-  "$(python3 -c '
-import json,sys
-d=json.load(sys.stdin)
-cells=[c for c in d["apis"]["d3d11"] if c["id"]=="dxvk"]
-print(1 if cells and cells[0]["status"]=="supported" else 0)' <<<"$RENDERERS_JSON")"
+  "$(renderer_cell d3d11 dxvk '.status == "supported"')"
 check_true "carries an unavailable cell with its reason rather than omitting it" \
-  "$(python3 -c '
-import json,sys
-d=json.load(sys.stdin)
-cells=[c for c in d["apis"]["d3d12"] if c["id"]=="dxvk"]
-print(1 if cells and cells[0]["status"]=="unavailable" and cells[0]["reason"] else 0)' \
-      <<<"$RENDERERS_JSON")"
+  "$(renderer_cell d3d12 dxvk '.status == "unavailable" and (.reason | length > 0)')"
 check_true "surfaces known_issues as a caveat, not a block" \
-  "$(python3 -c '
-import json,sys
-d=json.load(sys.stdin)
-cells=[c for c in d["apis"]["d3d12"] if c["id"]=="vkd3d"]
-print(1 if cells and cells[0]["status"]=="supported" and cells[0]["knownIssues"] else 0)' \
-      <<<"$RENDERERS_JSON")"
-check "a modern prefix reports both bitnesses" "[32, 64]" \
-  "$(python3 -c 'import json,sys; print(json.load(sys.stdin)["bitnesses"])' <<<"$RENDERERS_JSON")"
+  "$(renderer_cell d3d12 vkd3d '.status == "supported" and (.knownIssues | length > 0)')"
+check "a modern prefix reports both bitnesses" "[32,64]" \
+  "$(jq -c .bitnesses <<<"$RENDERERS_JSON")"
 check_true "renderers prints a human table too" \
   "$(run renderers | grep -c 'select with:')"
 
@@ -1841,20 +1866,20 @@ check "selecting a renderer reports the api's WINEDLLOVERRIDES fragment" \
   "WINEDLLOVERRIDES=d3d11,d3d10core,dxgi=n" "$(run renderer d3d11 dxvk)"
 check "status --json then reports it active" "dxvk" \
   "$(run status --json |
-     python3 -c 'import json,sys; print(json.load(sys.stdin)["activeRenderers"]["d3d11"])')"
+     jq -r .activeRenderers.d3d11)"
 check_true "an unavailable cell is rejected with its reason" \
   "$(run renderer d3d12 dxvk | grep -c 'no 32-bit Direct3D 12 runtime exists\|no DXVK Direct3D 12 payload')"
 check "selecting the default renderer removes the selection" "WINEDLLOVERRIDES=" \
   "$(run renderer d3d11 default)"
 check "and status no longer reports it active" "0" \
-  "$(run status --json | python3 -c 'import json,sys; print(1 if "d3d11" in json.load(sys.stdin)["activeRenderers"] else 0)')"
+  "$(run status --json | jq 'if .activeRenderers | has("d3d11") then 1 else 0 end')"
 # Naming the default is removing the selection, not pinning it past an engine
 # that later changes its default.
 run renderer d3d11 dxvk >/dev/null
 check "naming the default renderer removes the selection too" "WINEDLLOVERRIDES=" \
   "$(run renderer d3d11 wined3d | tail -1)"
 check "and records no choice" "0" \
-  "$(run status --json | python3 -c 'import json,sys; print(1 if "d3d11" in json.load(sys.stdin)["activeRenderers"] else 0)')"
+  "$(run status --json | jq 'if .activeRenderers | has("d3d11") then 1 else 0 end')"
 check_true "the listing names each renderer" "$(run renderers | grep -c '^d3d11  *dxvk ')"
 check_true "rejects an unknown api" "$(run renderer d3d8 dxvk | grep -c 'error:')"
 
@@ -1893,10 +1918,10 @@ RECEIPT="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/.gamebeyond-
 cp "$RECEIPT" "$ROOT/receipt.saved"
 printf '{"entries": [{"api": "d3d11", "renderer": "dxvk"}]} junk' > "$RECEIPT"
 check "a receipt with trailing junk reads as no selection" "{}" \
-  "$(run status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"]))')"
+  "$(run status --json | jq -cS .activeRenderers)"
 printf '{"schema": 2, "entries": []}\n{}\n' > "$RECEIPT"
 check "a receipt of two documents falls back to none" "{}" \
-  "$(run renderers --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["active"]))')"
+  "$(run renderers --json | jq -cS .active)"
 cp "$ROOT/receipt.saved" "$RECEIPT"
 DESCRIPTOR="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/share/gamebeyond/renderers/renderers.json"
 cp "$DESCRIPTOR" "$ROOT/descriptor.saved"
@@ -1979,7 +2004,7 @@ run new-env 'Legacy Game' --profile winxp32 >/dev/null
 LEGACY32="$ROOT/Environments/legacy-game.app"
 check "reports the winxp32 profile" "winxp32" \
   "$(run_env legacy-game status --json |
-     python3 -c 'import json,sys; print(json.load(sys.stdin)["profile"])')"
+     jq -r .profile)"
 check_true "seeds and preserves the 32-bit registry marker" \
   "$(grep -c '#arch=win32' "$LEGACY32/Contents/SharedSupport/prefix/system.reg")"
 check_true "caches a separate base for the profile" \
@@ -1988,7 +2013,7 @@ check "leaves the modern base untouched" "0" \
   "$(grep -c '#arch=win32' "$ROOT/Environments/.base.app/Contents/SharedSupport/prefix/system.reg")"
 check "a winxp32 prefix hosts only 32-bit renderers" "[32]" \
   "$(run_env legacy-game renderers --json |
-     python3 -c 'import json,sys; print(json.load(sys.stdin)["bitnesses"])')"
+     jq -c .bitnesses)"
 run new-env 'Other Legacy' --profile winxp32 >/dev/null
 check_true "a second winxp32 environment clones the cached base rather than rebuilding it" \
   "$([[ -d "$ROOT/Environments/other-legacy.app" ]] && echo 1 || echo 0)"
@@ -1997,11 +2022,11 @@ check_true "rejects an unknown profile" \
 
 printf 'msync\n'
 new_fixture
-check "is on for a new environment" "True" "$(status_field msync)"
+check "is on for a new environment" "true" "$(status_field msync)"
 run msync off >/dev/null
-check "turns off" "False" "$(status_field msync)"
+check "turns off" "false" "$(status_field msync)"
 run msync on >/dev/null
-check "turns back on" "True" "$(status_field msync)"
+check "turns back on" "true" "$(status_field msync)"
 check_true "rejects anything else" "$(run msync maybe | grep -c 'error:')"
 
 printf 'home folder access\n'
@@ -2059,7 +2084,7 @@ printf 'installed components\n'
 new_fixture
 TRICKS_LOG="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/winetricks.log"
 components_field() {
-  run status --json | python3 -c 'import json,sys; print(",".join(json.load(sys.stdin)["installedComponents"]))'
+  run status --json | jq -r '.installedComponents | join(",")'
 }
 check "a new environment has none" "" "$(components_field)"
 # winetricks appends a verb to its log only once that verb installed.
@@ -2130,10 +2155,10 @@ mkdir -p "$ROOT/D3DMetal/4.0-test/external" "$ROOT/D3DMetal/4.0-test/wine"
 : > "$ROOT/D3DMetal/4.0-test/external/libd3dshared.dylib"
 run_env mygame new-env 'My Game' >/dev/null
 check "a game of your own starts on D3DMetal when there is a copy" "4.0-test" \
-  "$(run_env my-game status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["d3dmetal"])')"
+  "$(run_env my-game status --json | jq -r .d3dmetal)"
 # A native DXVK for 10/11 would override D3DMetal; Direct3D 9 is not D3DMetal's.
-check "and keeps DXVK for Direct3D 9 only" '{"d3d9": "dxvk"}' \
-  "$(run_env my-game status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"], sort_keys=True))')"
+check "and keeps DXVK for Direct3D 9 only" '{"d3d9":"dxvk"}' \
+  "$(run_env my-game status --json | jq -cS .activeRenderers)"
 run remove-env steam >/dev/null
 run create >/dev/null
 check "Steam starts on D3DMetal when there is a copy" "4.0-test" "$(status_field d3dmetal)"
@@ -2158,24 +2183,25 @@ for dll in d3d9 d3d10 d3d10core d3d11 dxgi; do
 done
 # The least of a Windows program that says which processor it is for.
 windows_program() {
-  python3 -c 'import struct, sys
-open(sys.argv[1], "wb").write(b"MZ" + bytes(58) + struct.pack("<I", 64) + b"PE\0\0" + struct.pack("<H", int(sys.argv[2], 16)))' "$1" "$2"
+  # MZ, its header up to where it points at the PE one (64), then the machine
+  # type, little-endian
+  { printf 'MZ'; head -c 58 /dev/zero; printf '\100\0\0\0PE\0\0'; printf "\\x${2:2:2}\\x${2:0:2}"; } > "$1"
 }
 windows_program "$GAME_DIR/bin/Portal2.exe" 8664
 windows_program "$GAME_DIR/tools/Old.exe" 014c
 graphics_field() {
-  run graphics --json | python3 -c 'import json,sys; print(json.dumps(eval("json.load(sys.stdin)" + sys.argv[1]), sort_keys=True))' "$1"
+  run graphics --json | jq -cS ".$1"
 }
-check "a launcher offers Automatic and Built-in" '["auto", "builtin"]' \
+check "a launcher offers Automatic and Built-in" '["auto","builtin"]' \
   "$(graphics_field '["environment"]["available"]')"
 check "Automatic means D3DMetal when there is a copy" '"d3dmetal"' \
   "$(graphics_field '["environment"]["effective"]')"
-check "a game also offers the engine's own renderers" '["auto", "dxvk", "builtin"]' \
+check "a game also offers the engine's own renderers" '["auto","dxvk","builtin"]' \
   "$(graphics_field '["gameAvailable"]')"
 run graphics builtin >/dev/null
 check "Built-in turns D3DMetal off for the launcher" "off" "$(status_field d3dmetal)"
 check "and reads back as the choice" '"builtin"' "$(graphics_field '["environment"]["choice"]')"
-check "a game no longer offers Built-in, which Automatic now is" '["auto", "dxvk"]' \
+check "a game no longer offers Built-in, which Automatic now is" '["auto","dxvk"]' \
   "$(graphics_field '["gameAvailable"]')"
 run graphics auto >/dev/null
 check "Automatic turns it back on" "4.0-test" "$(status_field d3dmetal)"
@@ -2184,7 +2210,7 @@ check_true "rejects a renderer a launcher cannot run on" "$(run graphics dxvk | 
 run graphics dxvk --game 620 >/dev/null
 check "places the renderer beside a 64-bit program" "64 d3d11" "$(cat "$GAME_DIR/bin/d3d11.dll")"
 check "and the 32-bit one beside a 32-bit program" "32 d3d9" "$(cat "$GAME_DIR/tools/d3d9.dll")"
-check "records the game's choice" '{"620": {"choice": "dxvk"}}' "$(graphics_field '["games"]')"
+check "records the game's choice" '{"620":{"choice":"dxvk"}}' "$(graphics_field '["games"]')"
 check_true "launch lets a placed renderer win over the built-in one" \
   "$(launch_env | grep '^WINEDLLOVERRIDES=' | grep -c 'd3d11,dxgi=n,b')"
 check "and keeps Vulkan for it" "0" "$(launch_env | grep -c '^CX_LIBVULKAN=libvulkan.1.dylib')"
@@ -2215,7 +2241,7 @@ check "with the overlay it needs for that fully transparent" "0" \
 rm -f "$GAME_DIR/bin/dxgi.dll"
 run graphics dxvk --game 620 >/dev/null
 plutil -insert 'Some Date' -date 2026-01-01T00:00:00Z "$ROOT/Environments/steam.app/Contents/Info.plist"
-check "a game's choice survives a date in the property list" '{"620": {"choice": "dxvk"}}' \
+check "a game's choice survives a date in the property list" '{"620":{"choice":"dxvk"}}' \
   "$(graphics_field '["games"]')"
 check_true "and still reaches the launch" \
   "$(launch_env | grep '^WINEDLLOVERRIDES=' | grep -c 'd3d11,dxgi=n,b')"
@@ -2246,23 +2272,23 @@ rm -f "$GAME_DIR/bin/link.dll" "$OUTSIDE_DLL"
 
 run_env mygame new-env 'My Game' >/dev/null
 own_graphics() {
-  run_env my-game graphics --json | python3 -c 'import json,sys; print(json.dumps(eval("json.load(sys.stdin)" + sys.argv[1]), sort_keys=True))' "$1"
+  run_env my-game graphics --json | jq -cS ".$1"
 }
 own_renderers() {
-  run_env my-game status --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["activeRenderers"], sort_keys=True))'
+  run_env my-game status --json | jq -cS .activeRenderers
 }
-check "a game of your own offers every renderer for itself" '["auto", "dxvk", "builtin"]' \
+check "a game of your own offers every renderer for itself" '["auto","dxvk","builtin"]' \
   "$(own_graphics '["environment"]["available"]')"
 check "and has no games inside to choose for" '[]' "$(own_graphics '["gameAvailable"]')"
 run_env my-game graphics dxvk >/dev/null
-check "DXVK serves Direct3D 9 to 11" '{"d3d10": "dxvk", "d3d11": "dxvk", "d3d9": "dxvk"}' "$(own_renderers)"
+check "DXVK serves Direct3D 9 to 11" '{"d3d10":"dxvk","d3d11":"dxvk","d3d9":"dxvk"}' "$(own_renderers)"
 check "with D3DMetal out of its way" "off" \
-  "$(run_env my-game status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["d3dmetal"])')"
+  "$(run_env my-game status --json | jq -r .d3dmetal)"
 check "and reads back" '"dxvk"' "$(own_graphics '["environment"]["choice"]')"
 run_env my-game graphics builtin >/dev/null
 check "Built-in selects nothing" '{}' "$(own_renderers)"
 run_env my-game graphics auto >/dev/null
-check "Automatic returns to D3DMetal with DXVK for Direct3D 9" '{"d3d9": "dxvk"}' "$(own_renderers)"
+check "Automatic returns to D3DMetal with DXVK for Direct3D 9" '{"d3d9":"dxvk"}' "$(own_renderers)"
 check "Automatic is the default, not a stored choice" '"auto"' "$(own_graphics '["environment"]["choice"]')"
 check_true "rejects a choice that does not exist" "$(run_env my-game graphics fastest | grep -c 'error:')"
 
@@ -2281,20 +2307,20 @@ hud_line() {
   printf 'wine: unrelated line\n'
 } > "$LOG_DIR/GameBeyondEngine.log"
 check "takes the process that drew longest, and names the graphics card as the limit" \
-  '{"fps": 20.0, "frameMs": 50.0, "gpuMs": 46.0, "limit": "gpu", "seconds": 3}' \
-  "$(run performance --since 0 --json | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))')"
+  '{"fps":20.0,"frameMs":50.0,"gpuMs":46.0,"limit":"gpu","seconds":3}' \
+  "$(run performance --since 0 --json | jq -cS .)"
 {
   hud_line 51:04 901 '50.00,5.00,50.00,7.00'
   hud_line 51:05 901 '50.00,6.00,50.00,6.00'
 } > "$LOG_DIR/GameBeyondEngine.log"
 check "slow with an idle graphics card is the processor's side" "cpu" \
-  "$(run performance --since 0 --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["limit"])')"
+  "$(run performance --since 0 --json | jq -r .limit)"
 {
   hud_line 51:04 901 '50.00,45.00,50.00,47.00'
   hud_line 51:05 901 'nan,inf,50.00,46.00'
 } > "$LOG_DIR/GameBeyondEngine.log"
-check "a second with nan or inf is left out, keeping the answer JSON" '{"seconds": 1}' \
-  "$(run performance --since 0 --json | python3 -c 'import json,sys; print(json.dumps({"seconds": json.load(sys.stdin)["seconds"]}))')"
+check "a second with nan or inf is left out, keeping the answer JSON" '{"seconds":1}' \
+  "$(run performance --since 0 --json | jq -c '{seconds}')"
 check "ignores what came before the session" '{"seconds": 0}' \
   "$(run performance --since 4102444800 --json)"
 check_true "rejects a time that is not a number" "$(run performance --since yesterday --json | grep -c 'error:')"
@@ -2383,7 +2409,7 @@ new_fixture
 # The fixture's Steam executable is empty: playable, but carrying no icon.
 check "lists environments as id|name|state|icon|lastPlayed|playable" "steam|Steam|stopped|||yes" \
   "$(run environments | head -1)"
-check "the Steam UI fix is found in whichever cef folder Steam uses" "True" \
+check "the Steam UI fix is found in whichever cef folder Steam uses" "true" \
   "$(mkdir -p "$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam/bin/cef/cef.win7x64" &&
      : > "$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam/bin/cef/cef.win7x64/steamwebhelper_real.exe" &&
      status_field steamUIFix)"
@@ -2477,7 +2503,7 @@ printf '#include <unistd.h>\nint main(void){for(;;)pause();}\n' | cc -x c -o "$S
 "$STEAM_APP/Contents/SharedSupport/gamebeyond-engine/bin/standin" &
 RUNNING_PID=$!
 sleep 0.2
-check "works while the environment is running" "True $GAME_ICON" \
+check "works while the environment is running" "true $GAME_ICON" \
   "$(status_field running) $(run exe-icon "$GAME_FOLDER/RDR2.exe")"
 kill -9 "$RUNNING_PID" 2>/dev/null
 wait "$RUNNING_PID" 2>/dev/null
@@ -2750,10 +2776,10 @@ check_true "and the installer is there" \
 mkdir -p "$ROOT/Busy"
 (cd "$ROOT/Busy" && for number in $(seq 3000); do : > "file$number"; done)
 printf 'MZ\n' > "$ROOT/Busy/Setup.exe"
-LINK_START=$(python3 -c 'import time; print(time.time())')
-link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Busy"' >/dev/null
+# the time it took, in seconds; its own errors still to the terminal
+LINK_SECONDS=$( { TIMEFORMAT=%R; time link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Busy"' >/dev/null 2>&3; } 3>&2 2>&1 )
 check_true "links a 3000-file folder in under two seconds" \
-  "$(python3 -c 'import sys, time; print(1 if time.time() - float(sys.argv[1]) < 2 else 0)' "$LINK_START")"
+  "$(awk -v seconds="$LINK_SECONDS" 'BEGIN { print (seconds != "" && seconds < 2) ? 1 : 0 }')"
 link_folder clear_installer_folder
 unset GAMEBEYOND_TEST_ARGV_LOG
 unset GAMEBEYOND_TEST_LOG
@@ -2849,7 +2875,23 @@ LOWER_STEAM=$!
 sleep 0.2
 check "recognises Steam whatever the case of its file name" "running" \
   "$(bash -c 'source "$1"; steam_running && echo running || echo stopped' _ "$FIXTURE_REPO/bin/gamebeyond")"
+# status reads the process list once for both its checks
+check "and so does status, from the one process list it reads" "true|false" \
+  "$(status_field steamRunning)|$(status_field running)"
 kill "$LOWER_STEAM" 2>/dev/null || true
+wait "$LOWER_STEAM" 2>/dev/null
+# the Wine desktop names Steam.exe in its arguments without Steam running
+(exec -a 'C:\windows\explorer.exe /desktop=GameBeyond,1280x800 "C:\Program Files (x86)\Steam\Steam.exe"' "$STANDIN" 30) &
+DESKTOP_ONLY=$!
+sleep 0.2
+check "a desktop naming Steam is not Steam running" "false" "$(status_field steamRunning)"
+kill "$DESKTOP_ONLY" 2>/dev/null; wait "$DESKTOP_ONLY" 2>/dev/null
+# a process list that cannot be read is no reason to fail the status
+mkdir -p "$ROOT/failing-ps"
+printf '#!/bin/sh\nexit 1\n' > "$ROOT/failing-ps/ps"
+chmod +x "$ROOT/failing-ps/ps"
+check "status answers when ps fails" "false|false" \
+  "$(PATH="$ROOT/failing-ps:$PATH" run status --json | jq -r '"\(.running)|\(.steamRunning)"')"
 check "environment_running uses no grep pipeline either" "0" \
   "$(awk '/^environment_processes\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'grep')"
 # Detection matches the whole command line, because missing a live Wine server
@@ -3135,7 +3177,7 @@ check "does not report the retired template dependency" "0" \
 check_true "reaches the last line of the report" \
   "$(grep -c 'Steam wrapper' <<<"$DOCTOR")"
 check "reports the staged engine as JSON the app can read" "gamebeyond-engine-test" \
-  "$(run doctor --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["gameBeyondEngine"])')"
+  "$(run doctor --json | jq -r .gameBeyondEngine)"
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"
 [[ "$failed" -eq 0 ]]
