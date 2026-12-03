@@ -8,11 +8,8 @@ covers adding and playing games.
 
 - A Mac with an Apple chip (M1 or newer). Intel Macs are not supported.
 - macOS 26 or newer.
-- About 1.2 GB free for GameBeyond itself (the engine), about 25 MB more for
-  your first game's Windows files, and 15 to 45 MB for each further game on the
-  same disk, plus the games themselves. Games can live on an external drive: the
-  first game there costs about 1.2 GB and each further one about 15 MB, plus
-  the game.
+- About 1.2 GB free for GameBeyond itself, plus your games. Games can live on
+  an external drive.
 - Rosetta, and for many recent games D3DMetal; both free from Apple (steps 2
   and 3).
 - Your own game accounts (Steam, Rockstar and so on) or your own game discs.

@@ -43,10 +43,8 @@ own installer), choose **Choose a Folder…** and pick a folder on the other
 disk. To move a game later, right-click it and choose **Move…**. A game on
 another disk can only be played while that disk is connected.
 
-Besides the engine (about 1.2 GB, once), a game's Windows files take little:
-about 25 MB for the first game and 15 to 45 MB for each further one on the same
-disk. On another disk the first game costs about 1.2 GB and each further one
-about 15 MB. The games themselves come on top.
+Besides GameBeyond itself (about 1.2 GB, once per disk), a game takes little
+more than its own files.
 
 ## Play
 
