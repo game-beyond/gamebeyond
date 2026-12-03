@@ -315,47 +315,42 @@ make_legacy_environment() {
 #
 # make_icon_exe PATH [IMAGE]
 make_icon_exe() {
-  python3 - "$1" "${2:-icon-image}" <<'PY'
-import struct, sys
-
-path, image = sys.argv[1], sys.argv[2].encode()
-RVA, RAW = 0x1000, 0x200
-
-def directory(entries):
-    # (id, offset, is_directory), sorted by id as Windows lays them out.
-    table = struct.pack("<IIHHHH", 0, 0, 0, 0, 0, len(entries))
-    for ident, offset, is_dir in entries:
-        table += struct.pack("<II", ident, offset | (0x80000000 if is_dir else 0))
-    return table
-
-group = struct.pack("<HHH", 0, 1, 1) + struct.pack("<BBBBHHIH", 16, 16, 0, 0, 1, 32, len(image), 1)
-# Root, the two type directories, their name and language levels, then the
-# data entries and the data. Every directory here holds one entry: 24 bytes.
-root_size, level = 16 + 2 * 8, 24
-icon_type, group_type = root_size, root_size + level
-icon_name, group_name = group_type + level, group_type + 2 * level
-icon_entry, group_entry = group_type + 3 * level, group_type + 3 * level + 16
-icon_data = group_entry + 16
-group_data = icon_data + len(image)
-tree = directory([(3, icon_type, True), (14, group_type, True)])
-tree += directory([(1, icon_name, True)]) + directory([(1, group_name, True)])
-tree += directory([(0x409, icon_entry, False)]) + directory([(0x409, group_entry, False)])
-tree += struct.pack("<IIII", RVA + icon_data, len(image), 0, 0)
-tree += struct.pack("<IIII", RVA + group_data, len(group), 0, 0)
-tree += image + group
-section = tree + b"\0" * (-len(tree) % 0x200)
-
-pe = 0x40
-optional = struct.pack("<HBBIIIIII", 0x10B, 0, 0, 0, 0, 0, 0, 0, 0)
-optional += b"\0" * (0x60 - len(optional))
-directories = [(0, 0)] * 16
-directories[2] = (RVA, len(tree))
-optional += b"".join(struct.pack("<II", *entry) for entry in directories)
-header = b"MZ" + b"\0" * (0x3C - 2) + struct.pack("<I", pe)
-header += b"PE\0\0" + struct.pack("<HHIIIHH", 0x14C, 1, 0, 0, 0, len(optional), 0x102)
-header += optional
-header += struct.pack("<8sIIIIIIHHI", b".rsrc", len(tree), RVA, len(section), RAW, 0, 0, 0, 0, 0x40000040)
-with open(path, "wb") as out:
-    out.write(header + b"\0" * (RAW - len(header)) + section)
-PY
+  perl -e '
+    my ($path, $image) = @ARGV;
+    my ($rva, $raw) = (0x1000, 0x200);
+    # (id, offset, is_directory) entries, sorted by id as Windows lays them out
+    sub directory {
+      my $table = pack("V V v v v v", 0, 0, 0, 0, 0, scalar @_);
+      $table .= pack("V V", $_->[0], $_->[1] | ($_->[2] ? 0x80000000 : 0)) for @_;
+      return $table;
+    }
+    my $group = pack("v v v", 0, 1, 1) . pack("C C C C v v V v", 16, 16, 0, 0, 1, 32, length $image, 1);
+    # Root, the two type directories, their name and language levels, then the
+    # data entries and the data. Every directory here holds one entry: 24 bytes.
+    my ($root_size, $level) = (16 + 2 * 8, 24);
+    my ($icon_type, $group_type) = ($root_size, $root_size + $level);
+    my ($icon_name, $group_name) = ($group_type + $level, $group_type + 2 * $level);
+    my ($icon_entry, $group_entry) = ($group_type + 3 * $level, $group_type + 3 * $level + 16);
+    my $icon_data = $group_entry + 16;
+    my $group_data = $icon_data + length $image;
+    my $tree = directory([3, $icon_type, 1], [14, $group_type, 1]);
+    $tree .= directory([1, $icon_name, 1]) . directory([1, $group_name, 1]);
+    $tree .= directory([0x409, $icon_entry, 0]) . directory([0x409, $group_entry, 0]);
+    $tree .= pack("V V V V", $rva + $icon_data, length $image, 0, 0);
+    $tree .= pack("V V V V", $rva + $group_data, length $group, 0, 0);
+    $tree .= $image . $group;
+    my $section = $tree . ("\0" x ((0x200 - length($tree) % 0x200) % 0x200));
+    my $pe = 0x40;
+    my $optional = pack("v C C V V V V V V", 0x10B, 0, 0, 0, 0, 0, 0, 0, 0);
+    $optional .= "\0" x (0x60 - length $optional);
+    my @directories = map { [0, 0] } 1 .. 16;
+    $directories[2] = [$rva, length $tree];
+    $optional .= join "", map { pack("V V", @$_) } @directories;
+    my $header = "MZ" . ("\0" x (0x3C - 2)) . pack("V", $pe);
+    $header .= "PE\0\0" . pack("v v V V V v v", 0x14C, 1, 0, 0, 0, length $optional, 0x102);
+    $header .= $optional;
+    $header .= pack("a8 V V V V V V v v V", ".rsrc", length $tree, $rva, length $section, $raw, 0, 0, 0, 0, 0x40000040);
+    open(my $out, ">:raw", $path) or die "$path: $!\n";
+    print $out $header . ("\0" x ($raw - length $header)) . $section;
+  ' "$1" "${2:-icon-image}"
 }

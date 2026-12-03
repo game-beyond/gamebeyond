@@ -64,8 +64,7 @@ plist_value() {
 }
 
 status_field() {
-  run "${2:-status}" --json |
-    python3 -c 'import json,sys; print(json.load(sys.stdin)["'"$1"'"])'
+  run "${2:-status}" --json | jq -r --arg field "$1" '.[$field]'
 }
 
 new_fixture() {
