@@ -15,7 +15,7 @@ extension GameBeyondModel {
 
     func goBackEngine() {
         var updated: Date?
-        if case .updated(_, let on) = engineUpdate { updated = on }
+        if case .updated(_, let on, _) = engineUpdate { updated = on }
         guard confirm(EngineUpdateOffer.goBackQuestion(game: selectedName, updated: updated), button: "Go Back") else { return }
         run(["engine-rollback", "--yes"], label: "Going back to the previous Windows engine")
     }
@@ -27,6 +27,11 @@ extension GameBeyondModel {
 
     func finishEngineUpdate() {
         run(["engine-recover"], label: "Finishing the last engine update")
+    }
+
+    func stayOnEngine() {
+        guard confirm(EngineUpdateOffer.stayQuestion(game: selectedName), button: "Stay on This Engine") else { return }
+        run(["engine-forget", "--yes"], label: "Dropping the last engine update's record")
     }
 
     private func confirm(_ question: (title: String, text: String), button: String) -> Bool {
@@ -53,9 +58,11 @@ struct EngineUpdateRow: View {
                 case .available:
                     Button("Update…") { model.updateEngine() }
                         .disabled(model.busy || model.running)
-                case .updated:
-                    Button("Go Back…") { model.goBackEngine() }
-                        .disabled(model.busy || model.running)
+                case .updated(_, _, let problem):
+                    if problem == nil {
+                        Button("Go Back…") { model.goBackEngine() }
+                            .disabled(model.busy || model.running)
+                    }
                     // only deletes the way back, so a running game is no reason to wait
                     Button("Keep…") { model.keepEngine() }
                         .disabled(model.busy)
@@ -63,10 +70,14 @@ struct EngineUpdateRow: View {
                     Button("Finish") { model.finishEngineUpdate() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.busy)
-                case .unreadable(let problem):
+                case .unreadable(let problem, let canStay):
                     Button("Copy Details") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(problem, forType: .string)
+                    }
+                    if canStay {
+                        Button("Stay on This Engine…") { model.stayOnEngine() }
+                            .disabled(model.busy)
                     }
                 case .none:
                     EmptyView()

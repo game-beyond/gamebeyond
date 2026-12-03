@@ -67,6 +67,10 @@ public struct EnvironmentStatus: Equatable, Sendable, Decodable {
     public let engineUpdateProblem: String?
     /// when the kept update was prepared, in seconds since 1970
     public let engineUpdatedAt: Int?
+    /// a finished update whose copies cannot be confirmed: why Go Back is not possible
+    public let engineGoBackProblem: String?
+    /// a record that cannot be trusted, with an engine in place to stay on
+    public let engineUpdateCanForget: Bool?
 
     public init(json: Data) throws {
         self = try JSONDecoder().decode(EnvironmentStatus.self, from: json)

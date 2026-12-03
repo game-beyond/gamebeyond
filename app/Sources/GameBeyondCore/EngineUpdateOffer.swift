@@ -7,18 +7,22 @@ import Foundation
 public enum EngineUpdateOffer: Equatable, Sendable {
     case none
     case available
-    case updated(previous: String, on: Date?)
+    /// `goBackProblem`: the copies cannot be confirmed, so only Keep is offered
+    case updated(previous: String, on: Date?, goBackProblem: String?)
     case interrupted
-    /// the record cannot be trusted, so nothing acts on it
-    case unreadable(String)
+    /// the record cannot be trusted, so nothing acts on it by itself; `canStay`:
+    /// the player may choose to stay on the engine in place and drop it
+    case unreadable(String, canStay: Bool)
 
     public init(_ status: EnvironmentStatus) {
         if status.engineUpdateInterrupted == true {
             let problem = status.engineUpdateProblem ?? ""
-            self = problem.isEmpty ? .interrupted : .unreadable(problem)
+            self = problem.isEmpty ? .interrupted : .unreadable(problem, canStay: status.engineUpdateCanForget == true)
         } else if let previous = status.previousEngine, !previous.isEmpty {
             let seconds = status.engineUpdatedAt ?? 0
-            self = .updated(previous: previous, on: seconds > 0 ? Date(timeIntervalSince1970: TimeInterval(seconds)) : nil)
+            let problem = status.engineGoBackProblem ?? ""
+            self = .updated(previous: previous, on: seconds > 0 ? Date(timeIntervalSince1970: TimeInterval(seconds)) : nil,
+                            goBackProblem: problem.isEmpty ? nil : problem)
         } else if status.engineUpdateAvailable == true {
             self = .available
         } else {
@@ -40,9 +44,13 @@ public enum EngineUpdateOffer: Equatable, Sendable {
         switch self {
         case .none: return ""
         case .available: return running ? "Close \(game) to update it." : "A newer one is ready. You can go back if it doesn't help."
+        case .updated(_, _, .some):
+            return "Going back isn't possible any more; \(game) is fine on its current engine."
         case .updated: return "If \(game) runs worse, you can go back."
         case .interrupted: return "Finish puts \(game) back the way it was. Nothing is lost."
-        case .unreadable: return "Nothing was changed. Copy the details and ask for help."
+        case .unreadable(_, let canStay):
+            return canStay ? "Nothing was changed. Ask for help, or stay on the engine it has now."
+                : "Nothing was changed. Copy the details and ask for help."
         }
     }
 
@@ -54,12 +62,14 @@ public enum EngineUpdateOffer: Equatable, Sendable {
         case .available:
             return "\(game) uses an older Windows engine. Updating may fix problems or make it run better. "
                 + "You can go back if it doesn't." + scope
-        case .updated(let previous, _):
+        case .updated(_, _, let problem?):
+            return problem
+        case .updated(let previous, _, _):
             return "The previous engine (\(previous)) is kept until you choose Keep." + scope
         case .interrupted:
             return "GameBeyond was stopped while it changed \(game)'s engine. Finishing puts it back the way it "
                 + "was; it also happens by itself the next time you play."
-        case .unreadable(let problem):
+        case .unreadable(let problem, _):
             // the runtime's own words: what is wrong, and what to send
             return problem
         }
@@ -85,5 +95,14 @@ public enum EngineUpdateOffer: Equatable, Sendable {
     public static func keepQuestion(game: String) -> (title: String, text: String) {
         ("Keep the new Windows engine?",
          "The previous one is deleted to free its space, so \(game) can't go back to it afterwards.")
+    }
+}
+
+extension EngineUpdateOffer {
+    public static func stayQuestion(game: String) -> (title: String, text: String) {
+        ("Stay on the engine \(game) has now?",
+         "GameBeyond can't tell how far the last engine update got. This keeps the engine in place as it is and "
+            + "drops the update's record, so going back is no longer possible. If \(game) doesn't start "
+            + "afterwards, it may need installing again.")
     }
 }
