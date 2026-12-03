@@ -19,10 +19,9 @@ FIXTURE_REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CASES="$FIXTURE_REPO/tests/cases"
 
 # Longest first, so none of them starts last; a case not named here runs after.
-ORDER=(engine-update-crashes engine-update moving engine-fetch remove-all
-  renderer-harness moving-disk processes sharing installers busy graphics
-  environments launch renderers icons settings d3dmetal tools engine-update-disk
-  engine-staging static swift)
+ORDER=(moving renderer-harness moving-disk engine-update-crashes engine-update engine-fetch
+  sharing engine-update-disk remove-all renderers d3dmetal installers graphics swift
+  launch processes busy environments settings icons tools engine-staging static)
 # Run last, one at a time, with no other case beside them.
 SERIAL=()
 
