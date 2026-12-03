@@ -1,7 +1,6 @@
 #!/bin/bash
-# What every test section uses: counters, checks, the runtime run against a
-# fixture, and cleanup of what a section made. Sourced by run-tests.sh and
-# by a section run on its own.
+# What every case uses: counters, checks, the runtime run against a fixture,
+# and cleanup of what a case made. Sourced by case.sh.
 
 passed=0
 failed=0
@@ -81,12 +80,37 @@ new_fixture() {
   assert_isolated
 }
 
+# A real volume: a disk image of FORMAT, attached at $ROOT/NAME until cleanup.
+#
+# attach_volume FORMAT NAME SIZE
+attach_volume() {
+  local format="$1" image="$ROOT/$2.dmg" mountpoint="$ROOT/$2"
+  hdiutil create -size "$3" -fs "$format" -volname "$2" -quiet "$image" 2>/dev/null &&
+    mkdir -p "$mountpoint" &&
+    hdiutil attach "$image" -nobrowse -mountpoint "$mountpoint" -quiet 2>/dev/null || return 1
+  VOLUMES+=("$mountpoint")
+}
+
+# What launch exports, from the runtime's own function rather than a process.
+launch_env() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=steam bash -c \
+    'source "$1"; prepare_gamebeyond_environment; env' _ "$FIXTURE_REPO/bin/gamebeyond"
+}
+
 TMPDIRS=()
 VOLUMES=()
-# Disk images first: a folder holding a mounted one cannot be deleted.
+# What the case left running first: run-tests.sh starts each case leading a
+# process group of its own. Then disk images: a folder holding a mounted one
+# cannot be deleted. Last the counts, for run-tests.sh to add up.
 cleanup() {
-  local item
+  local status=$? item
+  if [[ "$(ps -o pgid= -p $$ | tr -d ' ')" == "$$" ]]; then
+    trap '' TERM
+    kill -TERM -- -$$ 2>/dev/null
+  fi
   for item in ${VOLUMES[@]+"${VOLUMES[@]}"}; do hdiutil detach "$item" -force -quiet 2>/dev/null; done
   for item in ${TMPDIRS[@]+"${TMPDIRS[@]}"}; do rm -rf "$item"; done
+  [[ -z "${GAMEBEYOND_TEST_COUNTS:-}" ]] ||
+    printf '%d %d %d\n' "$passed" "$failed" "$status" > "$GAMEBEYOND_TEST_COUNTS"
 }
 trap cleanup EXIT

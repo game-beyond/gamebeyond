@@ -19,7 +19,9 @@ ARTIFACT=$(cd "$1" && pwd -P)
 MODE=$2
 shift 2
 
-swift build -c release --package-path "$REPO/app" --product gamebeyond >/dev/null ||
+# run-tests.sh builds it once before any case runs
+[[ -n "${GAMEBEYOND_TEST_BUILT:-}" ]] ||
+  swift build -c release --package-path "$REPO/app" --product gamebeyond >/dev/null ||
   { printf 'error: the Swift tool did not build\n' >&2; exit 1; }
 BINARY="$REPO/app/.build/release/gamebeyond"
 
