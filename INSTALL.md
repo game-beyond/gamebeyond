@@ -84,7 +84,9 @@ are not inside the app and stay as they are.
 
 If a new version uses a different Windows engine, Home offers it with a
 **Download** button. Games you add after that use the new engine; games you
-already have keep the one they were made with. Engines no game uses any more
+already have keep the one they were made with until you click **Update…** in
+their settings, with **Go Back…** if it does not help
+([details](ADDING-GAMES.md#the-windows-engine)). Engines no game uses any more
 are removed when the new one downloads.
 
 ## Removing

@@ -1392,7 +1392,7 @@ status_json() {
   ! engine_update_available || available='true'
   # one reading of the process list serves both checks that need it
   local PROCESS_LIST
-  PROCESS_LIST=$(LC_ALL=en_US.UTF-8 ps -Ao pid=,args=)
+  PROCESS_LIST=$(LC_ALL=en_US.UTF-8 ps -Ao pid=,args=) || PROCESS_LIST=""
   environment_running && running='true'
 
   # jq, not printf: a path, a name or a folder may hold a quote, a backslash

@@ -152,6 +152,12 @@ DESKTOP_ONLY=$!
 wait_until 2 runs_program "$DESKTOP_ONLY" "$STANDIN"
 check "a desktop naming Steam is not Steam running" "false" "$(status_field steamRunning)"
 kill "$DESKTOP_ONLY" 2>/dev/null; wait "$DESKTOP_ONLY" 2>/dev/null
+# a process list that cannot be read is no reason to fail the status
+mkdir -p "$ROOT/failing-ps"
+printf '#!/bin/sh\nexit 1\n' > "$ROOT/failing-ps/ps"
+chmod +x "$ROOT/failing-ps/ps"
+check "status answers when ps fails" "false|false" \
+  "$(PATH="$ROOT/failing-ps:$PATH" run status --json | jq -r '"\(.running)|\(.steamRunning)"')"
 check "environment_running uses no grep pipeline either" "0" \
   "$(awk '/^environment_processes\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'grep')"
 # Detection matches the whole command line, because missing a live Wine server
