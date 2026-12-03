@@ -291,16 +291,15 @@ final class GameBeyondModel: ObservableObject {
 
     /// Re-reads state on a timer so the window reflects games starting and
     /// stopping without anyone pressing Refresh. Left open behind other apps
-    /// with nothing running, it reads once a minute instead: each read starts
-    /// several processes and wakes the games' disk, which drained the battery.
+    /// it reads less often: each read starts several processes and wakes the
+    /// games' disk, which drained the battery. Once a minute with nothing
+    /// running; while a game plays in front, often enough to see it stop.
     func startPolling(every seconds: TimeInterval = 3) {
         poll?.invalidate()
         poll = Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.readsInFlight == 0 else { return }
-                let idle = !NSApp.isActive && self.runningEnvironments.isEmpty
-                    && self.busyEnvironments.isEmpty
-                guard !idle || Date().timeIntervalSince(self.lastPoll) >= Self.idlePollInterval
+                guard Date().timeIntervalSince(self.lastPoll) >= self.backgroundPollInterval
                 else { return }
                 self.lastPoll = Date()
                 self.refresh()
@@ -310,6 +309,13 @@ final class GameBeyondModel: ObservableObject {
     }
 
     static let idlePollInterval: TimeInterval = 60
+    static let playingPollInterval: TimeInterval = 15
+
+    /// Zero while the window is in front or a command runs: every tick reads.
+    private var backgroundPollInterval: TimeInterval {
+        guard !NSApp.isActive, busyEnvironments.isEmpty else { return 0 }
+        return runningEnvironments.isEmpty ? Self.idlePollInterval : Self.playingPollInterval
+    }
     private var lastPoll = Date.distantPast
 
     func stopPolling() {
