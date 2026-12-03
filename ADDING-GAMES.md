@@ -80,7 +80,20 @@ Each game or launcher keeps the Windows engine it was made with. When a
 GameBeyond update brings a different engine, Home offers to download it, and
 games added after that use it.
 
-<!-- engine-update: add once merged -->
+To move a game or launcher you already have to the new engine, close it, open
+its settings and click **Update…** next to **Windows engine**. For a launcher
+this applies to every game in it. Afterwards you choose:
+
+- **Go Back…** returns it to the previous engine and puts its Windows
+  settings and anything installed into Windows back as they were on the day of
+  the update. What changed there since is lost: sign-ins some launchers keep
+  there, and the saves a few older games keep in Windows settings. Your games
+  and the files in your user folders are not touched.
+- **Keep…** stays on the new engine and deletes the previous one to free its
+  space; going back is then no longer possible.
+
+If an update is cut short, for example by a crash, it is finished or undone
+the next time you play or change that game.
 
 ## Remove a game
 
