@@ -15,8 +15,14 @@ ok() {
   passed=$((passed + 1))
 }
 
+# each check label, one per line, to GAMEBEYOND_TEST_LABELS when it is set
+record_label() {
+  [[ -z "${GAMEBEYOND_TEST_LABELS:-}" ]] || printf "%s\n" "$1" >> "$GAMEBEYOND_TEST_LABELS"
+}
+
 check() {
   local label="$1" expected="$2" actual="$3"
+  record_label "$label"
   if [[ "$expected" == "$actual" ]]; then
     ok
   else
@@ -25,6 +31,7 @@ check() {
 }
 
 check_true() {
+  record_label "$1"
   if [[ -n "$2" && "$2" != 0 ]]; then ok; else fail "$1"; fi
 }
 
