@@ -13,6 +13,17 @@ public struct EngineUpdate {
         folders = try EnvironmentFolders.open(environment)
     }
 
+    init(_ folders: EnvironmentFolders) {
+        self.folders = folders
+    }
+
+    /// what to do about a record that cannot be trusted, and what to send
+    public func helpText(_ problem: String) -> String {
+        "the record of the last engine update cannot be trusted (\(problem)), so nothing was changed. "
+            + "Leave the game's files as they are and ask for help, sending what this lists: "
+            + "ls -laR \"\(folders.support.path)/\(EnvironmentFolders.update)\""
+    }
+
     public func state() throws -> EngineUpdateState { try EngineUpdateState.read(folders) }
 
     public func statusJSON() -> Data { EngineUpdateState.json(folders) }
@@ -54,7 +65,7 @@ public struct EngineUpdate {
 
     /// Go Back: from a finished update, or one cut short
     public func rollback() throws {
-        try locked {
+        try locked(refusing: true) {
             let phase = try state().phase
             guard phase != .none, phase != .preparing, let update = try folders.updateFolder() else {
                 throw RuntimeError("there is no earlier Windows engine to go back to", code: 1)

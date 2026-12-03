@@ -45,6 +45,7 @@ enum EngineSnapshot {
         folders.support.flush()
         TestHooks.crash(at: "preparing")
         guard let update = try folders.updateFolder() else { throw RuntimeError("the update folder went away", code: 2) }
+        let identity = try EngineRecord.make(in: update)
         let copies = try EnvironmentFolders.subfolder(UpdateEntry.prefix, in: update)
         for part in PrefixPart.all {
             let folder = part.folder(folders)
@@ -53,6 +54,7 @@ enum EngineSnapshot {
                 guard TreeCensus.of(part.name, in: copies) == TreeCensus.of(part.name, in: folder) else {
                     throw RuntimeError("the copy of \(folder.path)/\(part.name) is incomplete", code: 2)
                 }
+                try copies.setTag(part.name, identity.tag)
             } else {
                 try copies.makeMarker(part.name + UpdateEntry.absentSuffix)
             }
@@ -60,6 +62,8 @@ enum EngineSnapshot {
         try ProfileLinks.record(folders, into: update)
         // made now, while there is space: going back then only renames
         _ = try EnvironmentFolders.subfolder(UpdateEntry.discard, in: update)
+        // the engine kept to go back to carries the mark from the start
+        try folders.support.setTag(EnvironmentFolders.engine, identity.tag)
         copies.flush()
         TestHooks.crash(at: "snapshot")
 

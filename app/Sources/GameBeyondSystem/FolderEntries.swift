@@ -63,10 +63,33 @@ extension Folder {
         if fcntl(descriptor, F_FULLFSYNC) != 0 { sync() }
     }
 
-    /// when the folder was made, in seconds since 1970, from the file system
-    public var birthTime: Int? {
-        var info = stat()
-        return fstat(descriptor, &info) == 0 ? Int(info.st_birthtimespec.tv_sec) : nil
+    /// an extended attribute, read by its name alone: a mark that travels with
+    /// the file or folder through renames, clones and ditto
+    public func hasTag(_ name: String, _ tag: String) -> Bool {
+        withEntry(name) { fgetxattr($0, tag, nil, 0, 0, 0) >= 0 } ?? false
+    }
+
+    public func setTag(_ name: String, _ tag: String) throws {
+        try TestHooks.step("write")
+        // one byte, never read: ditto drops an empty attribute from a folder
+        var mark: UInt8 = 49
+        guard withEntry(name, { fsetxattr($0, tag, &mark, 1, 0, 0) == 0 }) == true else {
+            throw RuntimeError.system("cannot mark \(path)/\(name)")
+        }
+    }
+
+    public func removeTag(_ name: String, _ tag: String) {
+        _ = withEntry(name) { fremovexattr($0, tag, 0) }
+    }
+
+    /// a descriptor for a file or folder here, never through a link
+    private func withEntry<Result>(_ name: String, _ body: (Int32) -> Result) -> Result? {
+        let kind = status(name).kind
+        guard kind == .regular || kind == .directory else { return nil }
+        let entry = openat(descriptor, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard entry >= 0 else { return nil }
+        defer { close(entry) }
+        return body(entry)
     }
 
     public var device: dev_t? {

@@ -41,14 +41,13 @@ public struct EngineUpdateState {
     public let phase: EngineUpdatePhase
     /// the kept engine's name, once there is a way back
     public let previousEngine: String?
-    /// when the update was prepared: the update folder's creation time, so
-    /// nothing is read from a file for it
+    /// when the update was prepared, from the name of its prepared-<seconds>-<id>
+    /// file; nil when that name is missing or malformed
     public var updatedAt: Int? = nil
 
     /// reads the phase; throws EngineUpdateUnreadable when the record cannot be trusted
     public static func read(_ folders: EnvironmentFolders) throws -> EngineUpdateState {
         guard let update = try folders.updateFolder() else { return EngineUpdateState(phase: .none, previousEngine: nil) }
-        let made = update.birthTime
         var found: [EngineUpdatePhase] = []
         for phase in EngineUpdatePhase.markers {
             switch update.status(phase.rawValue).kind {
@@ -68,8 +67,9 @@ public struct EngineUpdateState {
         if phase == .ready, kept.kind != .directory {
             throw EngineUpdateUnreadable("\(update.path) records a finished update but keeps no earlier engine")
         }
+        if phase != .preparing { _ = try EngineRecord.verify(folders, update: update) }
         let name = kept.kind == .directory ? update.folder(UpdateEntry.previousEngine).flatMap(Self.engineName) : nil
-        return EngineUpdateState(phase: phase, previousEngine: name, updatedAt: made)
+        return EngineUpdateState(phase: phase, previousEngine: name, updatedAt: EngineRecord.identity(in: update)?.seconds)
     }
 
     /// the name an engine's MANIFEST.json gives, when it is one plain name
@@ -91,7 +91,7 @@ public struct EngineUpdateState {
             object["updatedAt"] = state.updatedAt ?? 0
         } catch {
             object["phase"] = "unreadable"
-            object["problem"] = "\(error)"
+            object["problem"] = error is EngineUpdateUnreadable ? EngineUpdate(folders).helpText("\(error)") : "\(error)"
         }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])) ?? Data("{}".utf8)
         return data + Data("\n".utf8)
