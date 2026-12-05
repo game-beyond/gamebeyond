@@ -154,6 +154,18 @@ printf 'xact\ncorefonts\n' >> "$TRICKS_LOG"
 check "reports a recipe once all of it is in" "vcrun2005,directx-legacy,corefonts" \
   "$(components_field)"
 check_true "rejects an unknown component" "$(run component nope | grep -c 'error:')"
+# .NET is Wine Mono in C:\windows\mono, not a winetricks verb; where it is,
+# Wine's .NET loader is no longer switched off.
+MONO_BIN="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/drive_c/windows/mono/mono-2.0/bin"
+launch_overrides() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c 'source "$1"; ENV_ID=steam; WRAPPER="$ENVIRONMENTS/steam.app"; PLIST="$WRAPPER/Contents/Info.plist"
+    prepare_gamebeyond_environment; printf "%s\n" "$WINEDLLOVERRIDES"' _ "$FIXTURE_REPO/bin/gamebeyond" | cut -d';' -f1
+}
+check ".NET is off without Wine Mono" "mscoree,mshtml=" "$(launch_overrides)"
+mkdir -p "$MONO_BIN" && : > "$MONO_BIN/libmono-2.0-x86.dll"
+check "reports .NET once Wine Mono is there" "vcrun2005,directx-legacy,corefonts,dotnet" "$(components_field)"
+check ".NET is on with it" "mshtml=" "$(launch_overrides)"
+check_true "adding it again changes nothing" "$(run component dotnet | grep -c 'can already run here')"
 
 check "Steam's installer runs silently" "/S" \
   "$(bash -c 'source "$1"; client_installer_args steam' _ "$FIXTURE_REPO/bin/gamebeyond")"
