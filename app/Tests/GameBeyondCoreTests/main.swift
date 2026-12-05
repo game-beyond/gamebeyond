@@ -219,6 +219,13 @@ t.expect(
 t.expect(
     RunningGame.first(inCommands: [#"C:\Program Files (x86)\Steam\Steam.exe"#]) == nil,
     "reports nothing when only Steam is running")
+let batmanRunning = [#"C:\Program Files (x86)\Steam\steamapps\common\Batman Arkham Asylum GOTY\Binaries\ShippingPC-BmGame.exe"#]
+t.expectEqual(
+    RunningGame.first(inCommands: batmanRunning, installedIn: ["batman arkham asylum goty", "Tomb Raider"]),
+    "Batman Arkham Asylum GOTY", "a running game is shown where it is installed")
+t.expect(
+    RunningGame.first(inCommands: batmanRunning, installedIn: []) == nil,
+    "and not on another launcher's page, which has no such game")
 
 print("steam library")
 let manifest = """

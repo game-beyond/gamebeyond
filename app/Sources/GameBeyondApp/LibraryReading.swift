@@ -159,7 +159,9 @@ extension LibraryReading {
             clients: clients,
             runningEnvironments: running,
             runningSteamGame: running.contains(target)
-                ? RunningGame.first(inCommands: commands) : nil,
+                ? RunningGame.first(inCommands: commands,
+                                    installedIn: (facts[target]?.games ?? []).map(\.installDirectory))
+                : nil,
             runningTitles: runningTitles,
             allGames: allGames,
             covers: merge(\.covers),
