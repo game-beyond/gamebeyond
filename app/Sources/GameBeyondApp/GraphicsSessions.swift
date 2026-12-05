@@ -52,12 +52,19 @@ extension GameBeyondModel {
         let target = environment ?? selected
         guard !isBusy(target), !appID.isEmpty || !isRunning(target) else { return }
         let game = appID.isEmpty ? [] : ["--game", appID]
+        let label = "Changing graphics for " + (name ?? selectedName)
         run(["graphics", choice] + game,
-            label: "Changing graphics for " + (name ?? selectedName),
-            environment: target) { [weak self] succeeded in
-            self?.loadGraphics(for: [target])
-            completion?(succeeded)
-        }
+            label: label,
+            environment: target,
+            completion: { [weak self] succeeded in
+                self?.loadGraphics(for: [target])
+                completion?(succeeded)
+            },
+            // such as D3DMetal games running faster once Steam restarts
+            successMessage: { output in
+                output.split(separator: "\n").last { $0.hasSuffix("restarts.") }.map(String.init)
+                    ?? label + " complete"
+            })
     }
 
     /// Home lists games from environments that may not be selected.
