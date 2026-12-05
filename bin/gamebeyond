@@ -467,11 +467,14 @@ launch_gamebeyond() {
   args+=("$@")
   log_dir="$WRAPPER/Contents/SharedSupport/Logs"
   mkdir -p "$log_dir"
-  local started="$log_dir/.wine-started.$$" job reason
+  local started="$log_dir/.wine-started.$$" job reason record_vulkan=''
+  # a launcher started now hands its environment to every game it starts
+  [[ "$already_running" == 1 ]] || record_vulkan=1
   /bin/rm -f "$started"
   (
     cd "$directory"
     WINE_STARTED_MARKER="$started"
+    RECORD_LAUNCHER_VULKAN="$record_vulkan"
     run_gamebeyond_wine "${args[@]}"
   ) </dev/null >"$log_dir/GameBeyondEngine.log" 2>&1 &
   job=$!
