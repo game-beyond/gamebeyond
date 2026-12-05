@@ -67,4 +67,15 @@ public enum RunningGame {
         return nil
     }
 
+    /// The first running game that is one of these install folders: process
+    /// names say nothing of the environment, so a game running in Steam is
+    /// not shown on another launcher's page.
+    public static func first(inCommands commands: [String], installedIn folders: [String]) -> String? {
+        let installed = Set(folders.map { $0.lowercased() })
+        for command in commands {
+            if let name = name(fromCommand: command), installed.contains(name.lowercased()) { return name }
+        }
+        return nil
+    }
+
 }
