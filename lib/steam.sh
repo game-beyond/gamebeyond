@@ -333,6 +333,9 @@ play_game() {
     until steam_running || (( waited >= 180 )); do
       sleep 1
       waited=$((waited + 1))
+      # what was running a moment ago (an install shutting down) may have
+      # ended without Steam: start it then, or it would be waited on forever
+      environment_running || launch_gamebeyond
     done
     (( waited < 180 )) || die 'Steam did not start'
     # Steam needs a moment past process start before it accepts -applaunch.

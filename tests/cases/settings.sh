@@ -95,6 +95,20 @@ check_true "rejects an app id that is not a number" \
 check_true "play passes them after -applaunch" \
   "$(awk '/^play_game\(\)/,/^}/' "$FIXTURE_REPO/lib/steam.sh" |
      grep -c 'applaunch "$appid" ${options\[@\]+"${options\[@\]}"}')"
+# Play pressed while an install's Wine was still shutting down: the
+# environment looked running, so Steam was not started, then it stopped.
+check "play starts Steam once what was running has stopped" "launched once, then applaunch 400" \
+  "$(GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" bash -c '
+    source "$1"; set +e
+    ticks=0 launched=0
+    require_wrapper() { :; }; mount_remembered_disc() { :; }; prepare_steam_ui() { :; }
+    launch_options() { :; }; sleep() { ticks=$((ticks + 1)); }
+    environment_running() { (( ticks < 2 || launched )); }
+    steam_running() { (( launched )); }
+    launch_gamebeyond() { launched=$((launched + 1)); }
+    run_gamebeyond_wine() { printf "launched %s, then %s %s\n" "$([[ $launched == 1 ]] && echo once)" "${2#-}" "$3"; }
+    STEAM_ROOT=$(mktemp -d); : > "$STEAM_ROOT/steam.exe"
+    play_game 400 | grep "then"; rm -rf "$STEAM_ROOT"' _ "$FIXTURE_REPO/bin/gamebeyond")"
 
 printf 'retina\n'
 new_fixture
