@@ -66,7 +66,7 @@ GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 # build, in the app bundle the binary itself.
 GAMEBEYOND_SWIFT="${GAMEBEYOND_SWIFT:-$GAMEBEYOND_LIB/../libexec/gamebeyond}"
 for part in exit settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch engine-cleanup engine-update rosetta compact remove-all; do
+  engine-release engine-fetch engine-cleanup engine-update rosetta compact remove-all dotnet; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -398,7 +398,10 @@ prepare_gamebeyond_environment() {
   # Every selected renderer's own fragment, from the prefix's receipt.
   local renderer_fragment
   renderer_fragment=$(renderer_dll_overrides) || exit 1
-  export WINEDLLOVERRIDES="mscoree,mshtml=;winemenubuilder.exe=d${renderer_fragment:+;$renderer_fragment}${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
+  # .NET stays off where Wine Mono is missing: Wine would stop to fetch it
+  local disabled=mscoree,mshtml
+  ! dotnet_installed || disabled=mshtml
+  export WINEDLLOVERRIDES="$disabled=;winemenubuilder.exe=d${renderer_fragment:+;$renderer_fragment}${WINEDLLOVERRIDES:+;$WINEDLLOVERRIDES}"
   d3dmetal_environment
   graphics_environment
   performance_environment
@@ -1267,19 +1270,21 @@ run_own_installer() {
   return "$status"
 }
 
-COMPONENTS=(vcrun2005 vcrun2022 directx-legacy corefonts)
+COMPONENTS=(vcrun2005 vcrun2022 directx-legacy corefonts dotnet)
 
 # The winetricks verbs behind each component the app offers.
 component_verbs() {
   case "$1" in
     vcrun2005|vcrun2022|corefonts) printf '%s\n' "$1" ;;
     directx-legacy) printf '%s\n' d3dx9_26 d3dx9_43 d3dcompiler_43 xact xact_x64 xinput ;;
+    dotnet) ;;  # Wine Mono, not a winetricks verb (lib/dotnet.sh)
     *) die "component must be one of: ${COMPONENTS[*]}" ;;
   esac
 }
 
 install_component() {
   local verbs verb
+  [[ "$1" != dotnet ]] || { install_dotnet; return; }
   verbs=$(component_verbs "$1")
   require_wrapper
   require_stopped
@@ -1294,6 +1299,10 @@ installed_components_json() {
   local log component verb list='' complete
   log="$(environment_prefix)/winetricks.log"
   for component in "${COMPONENTS[@]}"; do
+    if [[ "$component" == dotnet ]]; then
+      ! dotnet_installed || list+="${list:+, }\"dotnet\""
+      continue
+    fi
     complete=1
     for verb in $(component_verbs "$component"); do
       grep -qw "$verb" "$log" 2>/dev/null || { complete=0; break; }

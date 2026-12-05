@@ -56,6 +56,12 @@ struct InstallerView: View {
                         command: "directx-legacy"
                     )
                     component(
+                        ".NET programs",
+                        "Needed by games and launchers written for .NET, such as Batman: Arkham Asylum's.",
+                        symbol: "gearshape.2",
+                        command: "dotnet"
+                    )
+                    component(
                         "Microsoft fonts",
                         "Fonts some installers and older games expect.",
                         symbol: "textformat",
