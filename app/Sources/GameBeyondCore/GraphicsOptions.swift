@@ -17,6 +17,9 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
     public let environment: Environment
     let games: [String: Game]
     public let gameAvailable: [String]
+    /// What a launcher game can change to while its launcher runs; none from a
+    /// runtime that predates it.
+    let gameLive: [String]
 
     /// Every choice the app knows, in menu order. An id the runtime offers
     /// beyond these has no name to show, so it is left out.
@@ -27,10 +30,11 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
         environment = try container.decode(Environment.self, forKey: .environment)
         games = try container.decodeIfPresent([String: Game].self, forKey: .games) ?? [:]
         gameAvailable = try container.decodeIfPresent([String].self, forKey: .gameAvailable) ?? []
+        gameLive = try container.decodeIfPresent([String].self, forKey: .gameLive) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
-        case environment, games, gameAvailable
+        case environment, games, gameAvailable, gameLive
     }
 
     /// Tolerates text before and after the object.
@@ -49,6 +53,14 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
 
     public func choice(forGame appID: String) -> String {
         games[appID]?.choice ?? "auto"
+    }
+
+    /// A launcher game's choices while its launcher runs, its own among them.
+    /// None from Built-in, which reaches the game only as the launcher starts.
+    public func liveChoices(forGame appID: String) -> [String] {
+        let current = choice(forGame: appID)
+        guard current != "builtin" else { return [] }
+        return gameChoices.filter { gameLive.contains($0) || $0 == current }
     }
 
     /// What actually drew the game: its own choice, else the environment's,
