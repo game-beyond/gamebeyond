@@ -352,7 +352,7 @@ graphics_environment() {
   [[ -z "$excluded" || -z "${GAMEBEYOND_DLLPATH_FIRST:-}" ]] ||
     export GAMEBEYOND_DLLPATH_FIRST_EXCLUDE="$excluded"
   # what the launcher's games inherit, for game_graphics_live
-  if [[ -n "${RECORD_LAUNCHER_VULKAN:-}" ]]; then
+  if [[ -n "${RECORD_GAMES_VULKAN:-}" ]]; then
     plutil -replace 'GameBeyond Launcher Vulkan' -string "${CX_LIBVULKAN:-}" "$PLIST" 2>/dev/null || true
   fi
 }

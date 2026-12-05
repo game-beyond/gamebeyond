@@ -142,7 +142,7 @@ check "DXVK is offered again once Steam stops" '["auto","dxmt","dxvk"]' "$(graph
 plutil -remove 'GameBeyond Launcher Vulkan' "$ROOT/Environments/steam.app/Contents/Info.plist"
 record_launcher_vulkan() {
   GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=steam bash -c \
-    'source "$1"; RECORD_LAUNCHER_VULKAN=1; prepare_gamebeyond_environment' _ "$FIXTURE_REPO/bin/gamebeyond"
+    'source "$1"; RECORD_GAMES_VULKAN=1; prepare_gamebeyond_environment' _ "$FIXTURE_REPO/bin/gamebeyond"
   plist_value 'GameBeyond Launcher Vulkan'
 }
 check "Steam started on D3DMetal alone records the loader its games inherit" "libvulkan.1.dylib" \

@@ -474,7 +474,7 @@ launch_gamebeyond() {
   (
     cd "$directory"
     WINE_STARTED_MARKER="$started"
-    RECORD_LAUNCHER_VULKAN="$record_vulkan"
+    RECORD_GAMES_VULKAN="$record_vulkan"
     run_gamebeyond_wine "${args[@]}"
   ) </dev/null >"$log_dir/GameBeyondEngine.log" 2>&1 &
   job=$!
