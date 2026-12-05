@@ -119,7 +119,12 @@ wait_until 2 runs_program "$STEAM_PID" "$STEAM_STANDIN"
 check "a game's choice changes while Steam runs" "Graphics for game 620 set to dxvk." \
   "$(run graphics dxvk --game 620)"
 check "and back" "Graphics for game 620 set to auto." "$(run graphics auto --game 620)"
-check "offering every choice but Built-in then" '["auto","dxmt","dxvk"]' "$(graphics_field '["gameLive"]')"
+plutil -replace 'GameBeyond Launcher Vulkan' -string libMoltenVK.dylib "$ROOT/Environments/steam.app/Contents/Info.plist"
+run graphics dxvk --game 620 >/dev/null
+check "the last game off DXVK says D3DMetal's games stay slower until Steam restarts" \
+  "D3DMetal games run faster after Steam restarts." "$(run graphics auto --game 620 | tail -n 1)"
+plutil -remove 'GameBeyond Launcher Vulkan' "$ROOT/Environments/steam.app/Contents/Info.plist"
+check "offering every choice but Built-in then, and only what the engine carries" '["auto","dxvk"]' "$(graphics_field '["gameLive"]')"
 check_true "Built-in still waits for Steam to stop" \
   "$(run graphics builtin --game 620 | grep -c 'stop the environment first: Built-in')"
 cp "$ROOT/standin" "$GAME_DIR/bin/standin"
@@ -135,10 +140,10 @@ rm -f "$GAME_DIR/bin/standin"
 plutil -replace 'GameBeyond Launcher Vulkan' -string libvulkan.1.dylib "$ROOT/Environments/steam.app/Contents/Info.plist"
 check_true "DXVK waits too when Steam started on the loader that hides MoltenVK" \
   "$(run graphics dxvk --game 620 | grep -c 'stop the environment first: DXVK')"
-check "which the choices say" '["auto","dxmt"]' "$(graphics_field '["gameLive"]')"
+check "which the choices say" '["auto"]' "$(graphics_field '["gameLive"]')"
 kill -9 "$STEAM_PID" 2>/dev/null
 wait "$STEAM_PID" 2>/dev/null
-check "DXVK is offered again once Steam stops" '["auto","dxmt","dxvk"]' "$(graphics_field '["gameLive"]')"
+check "DXVK is offered again once Steam stops" '["auto","dxvk"]' "$(graphics_field '["gameLive"]')"
 plutil -remove 'GameBeyond Launcher Vulkan' "$ROOT/Environments/steam.app/Contents/Info.plist"
 record_launcher_vulkan() {
   GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=steam bash -c \
@@ -150,6 +155,68 @@ check "Steam started on D3DMetal alone records the loader its games inherit" "li
 run graphics dxvk --game 620 >/dev/null
 check "and the engine's own with a game on DXVK" "" "$(record_launcher_vulkan)"
 run graphics auto --game 620 >/dev/null
+
+# The record is what Steam itself was started with: written whenever a launch
+# starts this environment's Steam, kept while it runs, gone when it stops.
+make_steam_cef "$ROOT"
+"$STEAM_STANDIN" >/dev/null 2>&1 &
+STEAM_PID=$!
+wait_until 2 runs_program "$STEAM_PID" "$STEAM_STANDIN"
+plutil -replace 'GameBeyond Launcher Vulkan' -string stale "$ROOT/Environments/steam.app/Contents/Info.plist"
+check "a launch that starts Steam in a running environment records afresh" "libvulkan.1.dylib" \
+  "$(run launch >/dev/null; plist_value 'GameBeyond Launcher Vulkan')"
+kill -9 "$STEAM_PID" 2>/dev/null
+wait "$STEAM_PID" 2>/dev/null
+(exec -a 'C:\Program Files (x86)\Steam\Steam.exe' "$STEAM_STANDIN") >/dev/null 2>&1 &
+STEAM_PID=$!
+wait_until 2 runs_program "$STEAM_PID" "$STEAM_STANDIN"
+plutil -replace 'GameBeyond Launcher Vulkan' -string stale "$ROOT/Environments/steam.app/Contents/Info.plist"
+check "one that only hands Steam a request keeps what Steam started with" "stale" \
+  "$(run launch >/dev/null; plist_value 'GameBeyond Launcher Vulkan')"
+run stop >/dev/null
+check "and stopping forgets it" "" "$(plist_value 'GameBeyond Launcher Vulkan')"
+kill -9 "$STEAM_PID" 2>/dev/null
+wait "$STEAM_PID" 2>/dev/null
+
+# A choice recorded before programs kept their own order gets it at launch.
+run graphics dxvk --game 620 >/dev/null
+rm -f "$IMPORTED"
+check "a launch writes a placed renderer's order its programs lack" \
+  "$(every_dll 'old.exe:=native,builtin' 'portal2.exe:=native,builtin')" \
+  "$(run launch >/dev/null; imported_overrides)"
+USER_REG="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/user.reg"
+for program in old.exe portal2.exe; do
+  printf '\n[Software\\\\Wine\\\\AppDefaults\\\\%s\\\\DllOverrides] 1796472849\n' "$program"
+  for dll in d3d9 d3d10 d3d10_1 d3d10core d3d11 dxgi; do printf '"%s"="native,builtin"\n' "$dll"; done
+done >> "$USER_REG"
+rm -f "$IMPORTED"
+run launch >/dev/null
+check "and starts no Wine for it when they have it" "0" "$([[ -e "$IMPORTED" ]] && echo 1 || echo 0)"
+run stop >/dev/null
+
+# A registry that cannot be written leaves the game as it was, and says why.
+run graphics auto --game 620 >/dev/null
+REG_OUT=$(GAMEBEYOND_TEST_REG_STATUS=1 run graphics dxvk --game 620)
+check_true "a registry write that fails is refused" "$(grep -c "registry tool failed (exit 1)" <<<"$REG_OUT")"
+check "keeping the game's choice" '{}' "$(graphics_field '["games"]')"
+check "and placing nothing" "0" "$(find "$GAME_DIR" -name '*.dll' | grep -c .)"
+
+# Games sharing a program name share its order; a name is never a pattern.
+OTHER_DIR="$STEAM_DIR/steamapps/common/Other"
+mkdir -p "$OTHER_DIR"
+printf '"AppState"\n{\n\t"appid"\t\t"700"\n\t"name"\t\t"Other"\n\t"installdir"\t\t"Other"\n}\n' \
+  > "$STEAM_DIR/steamapps/appmanifest_700.acf"
+windows_program "$OTHER_DIR/Game [x64].exe" 8664
+windows_program "$OTHER_DIR/Old.exe" 8664
+run graphics dxvk --game 620 >/dev/null
+run graphics dxvk --game 700 >/dev/null
+check "a program named like a pattern gets its order" \
+  "$(every_dll 'game [x64].exe:=native,builtin' 'old.exe:=native,builtin')" "$(imported_overrides)"
+run graphics auto --game 700 >/dev/null
+check "and a game going back keeps a name another game still needs" \
+  "$(every_dll 'game [x64].exe:=-' 'old.exe:=native,builtin')" "$(imported_overrides)"
+run graphics auto --game 620 >/dev/null
+rm -rf "$OTHER_DIR" "$STEAM_DIR/steamapps/appmanifest_700.acf"
 # A copy that fails partway takes back what it placed, so trying again works.
 chmod 555 "$GAME_DIR/tools"
 check_true "a placement that cannot finish is refused" "$(run graphics dxvk --game 620 | grep -c 'error:')"

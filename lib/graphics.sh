@@ -26,7 +26,7 @@ engine_carries() {
 # Not a pipeline into `grep -q`: it exits at the first match, and `pipefail`
 # then reports the writer's SIGPIPE as a failure.
 offered() {
-  grep -qx "$1" <<<"$2"
+  grep -qxF -- "$1" <<<"$2"
 }
 
 environment_graphics_available() {
@@ -166,13 +166,67 @@ set_game_graphics() {
     die "quit the game first: its programs are running"
   fi
   place_game_renderer "$folder" "$choice"
-  if [[ "$choice" == auto ]]; then
-    plutil -remove "GameBeyond Graphics $appid" "$PLIST" 2>/dev/null || true
-  else
-    plutil -replace "GameBeyond Graphics $appid" -string "$choice" "$PLIST"
+  record_game_graphics "$appid" "$choice"
+  if ! write_native_first "$(game_programs "$folder")"; then
+    # as it was: the registry is what makes the placed DLLs count
+    ( place_game_renderer "$folder" "$previous" ) 2>/dev/null || true
+    record_game_graphics "$appid" "$previous"
+    die "could not set $choice for this game: $NATIVE_FIRST_ERROR"
   fi
-  write_native_first "$(game_programs "$folder")"
   printf 'Graphics for game %s set to %s.\n' "$appid" "$choice"
+  # The launcher keeps MoltenVK for its games while one is on DXVK or DXMT,
+  # which slows D3DMetal's; leaving it takes a restart.
+  if [[ -z "$(placed_game_programs)" && "$(d3dmetal_version)" != off &&
+        "$(plutil -extract 'GameBeyond Launcher Vulkan' raw "$PLIST" 2>/dev/null)" == libMoltenVK.dylib ]] &&
+     environment_running; then
+    printf 'D3DMetal games run faster after Steam restarts.\n'
+  fi
+}
+
+record_game_graphics() {
+  if [[ "$2" == auto ]]; then
+    plutil -remove "GameBeyond Graphics $1" "$PLIST" 2>/dev/null || true
+  else
+    plutil -replace "GameBeyond Graphics $1" -string "$2" "$PLIST"
+  fi
+}
+
+# Choices recorded before each program kept its own order lack it, and the
+# launch no longer hands one to every program, so a launch writes what is
+# missing. Read from user.reg first: a launch with nothing missing pays no Wine
+# start.
+sync_native_first() {
+  is_launcher || return 0
+  local missing
+  missing=$(programs_missing_native_first "$(placed_game_programs)")
+  [[ -z "$missing" ]] || write_native_first "$missing" keep-server ||
+    printf 'warning: %s\n' "$NATIVE_FIRST_ERROR" >&2
+}
+
+# Those of PROGRAMS whose own DllOverrides in user.reg lack any renderer DLL's
+# native-first value.
+programs_missing_native_first() {
+  [[ -n "$1" ]] || return 0
+  PROGRAMS="$1" DLLS="$NATIVE_FIRST_DLLS" awk '
+    BEGIN {
+      count = split(ENVIRON["PROGRAMS"], list, "\n")
+      for (i = 1; i <= count; i++) if (list[i] != "") found[list[i]] = 0
+      split(ENVIRON["DLLS"], dlls, " ")
+      for (i in dlls) { wanted["\"" dlls[i] "\"=\"native,builtin\""] = 1; total++ }
+      prefix = "[software\\\\wine\\\\appdefaults\\\\"
+      suffix = "\\\\dlloverrides]"
+    }
+    /^\[/ {
+      program = ""
+      header = tolower($0)
+      sub(/\] [0-9]+$/, "]", header)
+      if (index(header, prefix) == 1 && substr(header, length(header) - length(suffix) + 1) == suffix)
+        program = substr(header, length(prefix) + 1, length(header) - length(prefix) - length(suffix))
+      next
+    }
+    program in found && ($0 in wanted) { found[program]++ }
+    END { for (program in found) if (found[program] < total) print program }
+  ' "$(environment_prefix)/user.reg" 2>/dev/null || printf '%s\n' "$1"
 }
 
 # Whether a program of the game in FOLDER runs. Windows programs are not
@@ -199,9 +253,11 @@ placed_game_programs() {
 # program starts, so no launcher restart is needed. A program no game with a
 # placed renderer has loses those values; any others under its key stay.
 # Through the engine's reg, never user.reg: a running Wine server keeps the
-# registry and writes over that file. Unicode, for any program name.
+# registry and writes over that file. Unicode, for any program name. With
+# keep-server, a Wine start follows, so the server is not waited out. On
+# failure, NATIVE_FIRST_ERROR says why.
 write_native_first() {
-  local programs="$1" placed program dll file output was_running=0
+  local programs="$1" keep="${2:-}" placed program dll file output status=0 was_running=0
   [[ -n "$programs" ]] || return 0
   placed=$(placed_game_programs)
   file="$(environment_prefix)/drive_c/windows/temp/gamebeyond-graphics-$$.reg"
@@ -222,14 +278,16 @@ write_native_first() {
       done <<<"$programs"
     } | iconv -f UTF-8 -t UTF-16LE
   } > "$file"
-  environment_running && was_running=1
-  output=$(run_gamebeyond_wine reg import "C:\\windows\\temp\\${file##*/}" 2>&1) || {
-    /bin/rm -f "$file"
-    die "could not write the game's graphics to the registry: $(tail -n 1 <<<"$output")"
-  }
+  [[ -n "$keep" ]] || ! environment_running || was_running=1
+  output=$(run_gamebeyond_wine reg import "C:\\windows\\temp\\${file##*/}" 2>&1) || status=$?
   /bin/rm -f "$file"
   # the server started for this alone saves the registry as it exits
-  [[ "$was_running" == 1 ]] || run_gamebeyond_command wineserver -w
+  [[ -n "$keep" || "$was_running" == 1 ]] || run_gamebeyond_command wineserver -w || true
+  if [[ "$status" != 0 ]]; then
+    output=$(sed -n 's/^error: //p; /[^[:space:]]/p' <<<"$output" | tail -n 1)
+    NATIVE_FIRST_ERROR="Wine's registry tool failed (exit $status${output:+: $output})"
+    return 1
+  fi
 }
 
 # Takes away what an earlier choice placed, then places this one's DLLs beside
@@ -362,7 +420,9 @@ graphics_environment() {
 # does DXVK when the launcher started on the Khronos loader, which hides
 # MoltenVK from it.
 game_graphics_live() {
-  printf 'auto\ndxmt\n'
+  printf 'auto\n'
+  ! engine_carries dxmt || printf 'dxmt\n'
+  engine_carries dxvk || return 0
   [[ "$(plutil -extract 'GameBeyond Launcher Vulkan' raw "$PLIST" 2>/dev/null)" == libvulkan.1.dylib ]] &&
     environment_running || printf 'dxvk\n'
 }
