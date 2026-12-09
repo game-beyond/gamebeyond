@@ -806,6 +806,7 @@ create_wrapper() {
   install_gamebeyond_engine
   unlock_engines
   apply_environment_defaults
+  add_dotnet_to_new_environment
   DISCARD_ON_EXIT=""
   printf 'Ready.\n'
 }

@@ -167,6 +167,30 @@ check "reports .NET once Wine Mono is there" "vcrun2005,directx-legacy,corefonts
 check ".NET is on with it" "mshtml=" "$(launch_overrides)"
 check_true "adding it again changes nothing" "$(run component dotnet | grep -c 'can already run here')"
 
+# A new environment starts with .NET; one that cannot get it is made all the same.
+MONO_SERVED="$ROOT/served-wine-mono.msi"
+printf 'wine mono\n' > "$MONO_SERVED"
+MONO_SUM=$(shasum -a 256 "$MONO_SERVED" | awk '{print $1}')
+NEW_ENV_OUTPUT=$(GAMEBEYOND_WINE_MONO_URL="file://$MONO_SERVED" GAMEBEYOND_WINE_MONO_SHA256="$MONO_SUM" \
+  run new-env 'Dotnet Game')
+check "a new environment says it adds .NET" "1" "$(grep -c '^Adding .NET' <<<"$NEW_ENV_OUTPUT")"
+check "and has it" "dotnet" \
+  "$(run_env dotnet-game status --json | jq -r '.installedComponents | join(",")')"
+check "with no installer left in C:" "" \
+  "$(find "$ROOT/Environments/dotnet-game.app/Contents/drive_c/" -maxdepth 1 -name '*.msi')"
+NEW_ENV_OUTPUT=$(run new-env 'Offline Game'; printf 'status %s' "$?")
+check "offline, a new environment is still made" "status 0" "$(tail -1 <<<"$NEW_ENV_OUTPUT")"
+check "saying in one plain line that .NET was not added" "1" \
+  "$(grep -c '^.NET was not added (could not download Wine Mono); add it later from Windows Extras.$' <<<"$NEW_ENV_OUTPUT")"
+check "with no error line for the app to take as a failure" "0" "$(grep -c '^error:' <<<"$NEW_ENV_OUTPUT")"
+check "and without .NET" "" \
+  "$(run_env offline-game status --json | jq -r '.installedComponents | join(",")')"
+NEW_ENV_OUTPUT=$(GAMEBEYOND_WINE_MONO_URL="file://$MONO_SERVED" GAMEBEYOND_WINE_MONO_SHA256="$MONO_SUM" \
+  GAMEBEYOND_TEST_MSIEXEC_STATUS=1 run new-env 'Broken Installer'; printf 'status %s' "$?")
+check "a failing installer does not fail it either" "status 0" "$(tail -1 <<<"$NEW_ENV_OUTPUT")"
+check "nor a bad checksum" "status 0" "$(GAMEBEYOND_WINE_MONO_URL="file://$MONO_SERVED" \
+  run new-env 'Bad Checksum' >/dev/null; printf 'status %s' "$?")"
+
 check "Steam's installer runs silently" "/S" \
   "$(bash -c 'source "$1"; client_installer_args steam' _ "$FIXTURE_REPO/bin/gamebeyond")"
 check "other installers stay interactive" "" \

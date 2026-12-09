@@ -12,5 +12,7 @@ fi
 # depend on the Mac the suite runs on. 1280x828 leaves 1280x800 after the
 # window's title bar.
 export GAMEBEYOND_SCREEN=1280x828
+# A new environment fetches Wine Mono; offline here unless a case serves one.
+export GAMEBEYOND_WINE_MONO_URL="file:///nonexistent/wine-mono.msi"
 source "$FIXTURE_REPO/tests/fixture.sh"
 source "$FIXTURE_REPO/tests/helpers.sh"
