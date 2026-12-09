@@ -34,10 +34,26 @@ struct GraphicsNotice: Equatable {
 extension GameBeyondModel {
     var graphics: GraphicsOptions? { graphicsByEnvironment[selected] }
 
+    private func graphicsOptions(for game: SteamGame) -> GraphicsOptions? {
+        graphicsByEnvironment[game.environment.isEmpty ? selected : game.environment]
+    }
+
+    /// The layer drawing the game, its own choice or what Automatic means;
+    /// nil when unknown.
+    func graphicsLayer(for game: SteamGame) -> String? {
+        GraphicsChain.layer(forGame: game.appID, options: graphicsOptions(for: game))
+    }
+
+    /// The selected game or launcher, for the status bar.
+    var selectedChain: GraphicsChain {
+        GraphicsChain(engine: engine,
+                      layer: GraphicsChain.layer(forGame: "", options: graphics),
+                      dlss: dlss, dlssAvailable: dlssAvailable)
+    }
+
     /// The game's choice when it is not Automatic, so it is never hidden.
     func graphicsLabel(for game: SteamGame) -> String? {
-        let environment = game.environment.isEmpty ? selected : game.environment
-        guard let options = graphicsByEnvironment[environment] else { return nil }
+        guard let options = graphicsOptions(for: game) else { return nil }
         let choice = game.appID.isEmpty
             ? options.environment.choice : options.choice(forGame: game.appID)
         return choice == "auto" ? nil : GraphicsChoice.name(choice)
@@ -178,5 +194,14 @@ extension GameBeyondModel {
         if let data = try? JSONEncoder().encode(all) {
             UserDefaults.standard.set(data, forKey: historyDefaultsKey)
         }
+    }
+}
+
+extension GraphicsChoice {
+    /// The name without its vendor, where room is short: a poster's corner,
+    /// the status bar.
+    static func shortName(_ id: String) -> String {
+        let full = name(id)
+        return full.hasPrefix("Apple ") ? String(full.dropFirst("Apple ".count)) : full
     }
 }

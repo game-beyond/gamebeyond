@@ -97,6 +97,7 @@ extension GameBeyondModel {
             wrapperExists = false
             supported = true
             engineUpdate = .none
+            engine = nil
             profile = "modern"
             desktop = ""
             windows = "win10"
@@ -114,6 +115,7 @@ extension GameBeyondModel {
         wrapperExists = true
         supported = status.isSupported
         engineUpdate = EngineUpdateOffer(status)
+        engine = status.isSupported ? status.engine : nil
         profile = status.profile ?? "modern"
         desktop = status.desktop
         windows = status.windows

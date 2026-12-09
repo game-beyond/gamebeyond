@@ -828,6 +828,7 @@ gate.leave()
 t.expect(await next.value, "a finished request hands its turn on")
 
 testGraphics(&t)
+testGraphicsChain(&t)
 testLibrary(&t)
 testDisks(&t)
 testArt(&t)
