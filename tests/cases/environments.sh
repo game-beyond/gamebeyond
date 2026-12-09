@@ -29,6 +29,8 @@ check_true "flushes and validates the base prefix before cloning" \
   "$([[ -s "$ROOT/Environments/.base.app/Contents/SharedSupport/prefix/system.reg" && \
        -s "$ROOT/Environments/.base.app/Contents/SharedSupport/prefix/user.reg" && \
        -s "$ROOT/Environments/.base.app/Contents/SharedSupport/prefix/userdef.reg" ]] && echo 1 || echo 0)"
+check_true "turns off Wine's crash box in every environment" \
+  "$(grep -c '^"ShowCrashDialog"=dword:00000000' "$FRESH/Contents/SharedSupport/prefix/user.reg")"
 check_true "clones rather than copying, where the filesystem can" \
   "$(grep -c 'cp -c -R' "$FIXTURE_REPO/bin/gamebeyond")"
 check_true "and falls back for filesystems that cannot clone" \
@@ -155,8 +157,13 @@ check "reports a client present in its environment as installed" "installed" \
 check_true "Battle.net targets the installed client rather than its updater stub" \
   "$(awk -F'|' '$1 == "battlenet" { print $5 }' < <(bash -c 'source "$0"; client_catalog' "$FIXTURE_REPO/bin/gamebeyond") |
      grep -c 'Battle.net/Battle.net.exe$')"
-check "Battle.net disables only its embedded browser GPU process" "--disable-gpu" \
+check "Battle.net draws its browser in process with SwiftShader" \
+  "--disable-gpu-compositing --from-launcher --in-process-gpu --use-gl=swiftshader" \
   "$(bash -c 'source "$0"; client_launch_flags battlenet' "$FIXTURE_REPO/bin/gamebeyond")"
+check "Battle.net's Wine simulates copy-on-write pages" "1" \
+  "$(bash -c 'source "$0"; ENV_ID=battlenet; client_environment; printf %s "$WINE_SIMULATE_WRITECOPY"' "$FIXTURE_REPO/bin/gamebeyond")"
+check "no other client's does" "" \
+  "$(bash -c 'source "$0"; ENV_ID=steam; client_environment; printf %s "${WINE_SIMULATE_WRITECOPY:-}"' "$FIXTURE_REPO/bin/gamebeyond")"
 # Exercise the real command path too: catalog lookup must replace a stale or
 # default target, persist the flag through desktop settings, and pass it to
 # Wine without inheriting Steam's unrelated Chromium workarounds.
@@ -173,11 +180,12 @@ check_true "Battle.net launch uses its real client with the CEF GPU workaround" 
 check "Battle.net launch does not inherit Steam-only flags" "0" \
   "$(grep -c -- '-no-cef-sandbox\|-cef-single-process\|-noverifyfiles' "$GAMEBEYOND_TEST_LOG")"
 run_env battlenet desktop off >/dev/null
-check "desktop off preserves Battle.net's client flag" "--disable-gpu" \
+check "desktop off preserves Battle.net's client flag" \
+  "--disable-gpu-compositing --from-launcher --in-process-gpu --use-gl=swiftshader" \
   "$(plutil -extract 'Program Flags' raw "$BATTLENET/Contents/Info.plist")"
 run_env battlenet desktop 1600x900 >/dev/null
 check_true "a desktop size preserves Battle.net's client flag" \
-  "$(plutil -extract 'Program Flags' raw "$BATTLENET/Contents/Info.plist" | grep -c -- '--disable-gpu$')"
+  "$(plutil -extract 'Program Flags' raw "$BATTLENET/Contents/Info.plist" | grep -c -- '--use-gl=swiftshader$')"
 run_env battlenet remove-env battlenet >/dev/null
 # EA links EA Desktop\EA Desktop to its versioned folder; Wine keeps that link
 # as a folder named "EA Desktop?" carrying the reparse data.
