@@ -62,18 +62,6 @@ Some games offer DLSS only on NVIDIA cards, so a game may still grey it out.
 Tried a game? [Open an issue](https://github.com/game-beyond/gamebeyond/issues/new/choose)
 whether it worked or not. Both help.
 
-## How it works
-
-- `app/` is the SwiftUI app. It calls `bin/gamebeyond`, a Bash command that
-  does the Wine work (`lib/` holds its parts). It updates itself with
-  [Sparkle](https://sparkle-project.org).
-- [`engine/`](engine) is GameBeyondEngine, the Wine build that runs the games.
-  It is released separately, and the app downloads the version it was built
-  for.
-- `compat/` holds small fixes for the Steam and Rockstar sign-in windows.
-- Everything the app creates lives in
-  `~/Library/Application Support/GameBeyond/`.
-
 ## Building from source
 
 You need macOS 26, Swift 6.2 (Command Line Tools are enough) and mingw-w64
