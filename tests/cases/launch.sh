@@ -130,3 +130,31 @@ check_true "play-title refuses a launcher that is not installed" \
   "$(grep -c 'error: launch executable is missing' <<<"$TITLE_OUT")"
 check "and does not claim to start it" "0" "$(grep -c 'Starting' <<<"$TITLE_OUT")"
 unset GAMEBEYOND_TEST_ARGV_LOG
+
+# GOG Galaxy installs to Program Files, not (x86), and its Chromium aborts
+# unless its own setting turns GPU compositing off; GOG may rewrite that file.
+new_fixture
+run_env gog create >/dev/null
+GOG_DRIVE="$ROOT/Environments/gog.app/Contents/drive_c"
+mkdir -p "$GOG_DRIVE/Program Files/GOG Galaxy" "$GOG_DRIVE/ProgramData/GOG.com/Galaxy"
+printf 'MZ' > "$GOG_DRIVE/Program Files/GOG Galaxy/GalaxyClient.exe"
+GOG_CONFIG="$GOG_DRIVE/ProgramData/GOG.com/Galaxy/config.json"
+printf '{"libraryPath": "C:\\\\Games"}\n' > "$GOG_CONFIG"
+check "GOG Galaxy counts as installed in Program Files" "gog|GOG Galaxy|installed" \
+  "$(run clients | grep '^gog|')"
+export GAMEBEYOND_TEST_LOG="$ROOT/gog.log"
+: > "$GAMEBEYOND_TEST_LOG"
+run_env gog launch >/dev/null
+wait_until 2 grep -qs 'GalaxyClient.exe' "$GAMEBEYOND_TEST_LOG"
+check_true "launches GOG Galaxy itself" \
+  "$(grep -c 'C:\\Program Files\\GOG Galaxy\\GalaxyClient.exe' "$GAMEBEYOND_TEST_LOG")"
+check "turns GOG's GPU compositing off in its own setting" \
+  '--disable-gpu --disable-gpu-compositing --disable-renderer-accessibility' \
+  "$(/usr/bin/jq -r '.chromiumClientAppArguments | keys | join(" ")' "$GOG_CONFIG")"
+check "keeps GOG's other settings" 'C:\Games' "$(/usr/bin/jq -r .libraryPath "$GOG_CONFIG")"
+run_env gog stop >/dev/null
+printf '{"libraryPath": "C:\\\\Games"}\n' > "$GOG_CONFIG"
+run_env gog launch >/dev/null
+check "sets it again after GOG rewrote its settings" "1" \
+  "$(/usr/bin/jq '.chromiumClientAppArguments | has("--disable-gpu")' "$GOG_CONFIG" | grep -c true)"
+run_env gog stop >/dev/null

@@ -806,6 +806,7 @@ create_wrapper() {
   install_gamebeyond_engine
   unlock_engines
   apply_environment_defaults
+  add_dotnet_to_new_environment
   DISCARD_ON_EXIT=""
   printf 'Ready.\n'
 }
@@ -1174,7 +1175,7 @@ run_environment_installer() {
   map_installer_drive "$directory"
   windows_path="I:\\$(basename "$path")"
   case "$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')" in
-    *.msi) (cd "$directory" && run_gamebeyond_wine msiexec /i "$windows_path") ;;
+    *.msi) (cd "$directory" && run_gamebeyond_wine msiexec /i "$windows_path" "$@") ;;
     *) (cd "$directory" && run_gamebeyond_wine start /d 'I:\' /wait "$windows_path" "$@") ;;
   esac
 }
@@ -1659,6 +1660,7 @@ case "$command" in
     case "$ENV_ID" in
       steam) prepare_steam_ui ;;
       rockstar) prepare_rockstar_launch ;;
+      gog) prepare_gog_ui ;;
     esac
     mount_remembered_disc
     launch_gamebeyond

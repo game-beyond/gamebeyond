@@ -179,6 +179,27 @@ run_env battlenet desktop 1600x900 >/dev/null
 check_true "a desktop size preserves Battle.net's client flag" \
   "$(plutil -extract 'Program Flags' raw "$BATTLENET/Contents/Info.plist" | grep -c -- '--disable-gpu$')"
 run_env battlenet remove-env battlenet >/dev/null
+# EA links EA Desktop\EA Desktop to its versioned folder; Wine keeps that link
+# as a folder named "EA Desktop?" carrying the reparse data.
+run_env ea create >/dev/null
+check "a new launcher environment inherits nothing of Steam" "0" \
+  "$(plutil -extract "Program Flags" raw "$ROOT/Environments/ea.app/Contents/Info.plist" | grep -ci steam)"
+EA_DESKTOP="$ROOT/Environments/ea.app/Contents/drive_c/Program Files/Electronic Arts/EA Desktop"
+mkdir -p "$EA_DESKTOP/13.1/EA Desktop" "$EA_DESKTOP/EA Desktop?"
+: > "$EA_DESKTOP/13.1/EA Desktop/EADesktop.exe"
+xattr -wx user.WINEREPARSE "$(perl -MEncode -e '
+  my $target = encode("UTF-16LE", "13.1\\EA Desktop"); my $length = length $target;
+  print unpack("H*", pack("V v v v v v v V", 0xA000000C, 12 + 2 * $length, 0,
+    0, $length, $length, $length, 1) . $target . $target)')" "$EA_DESKTOP/EA Desktop?"
+check "a client behind a Wine symbolic link counts as installed" "installed" \
+  "$(run clients | grep '^ea|' | cut -d'|' -f3)"
+export GAMEBEYOND_TEST_LOG="$ROOT/ea-launch.log"
+: > "$GAMEBEYOND_TEST_LOG"
+run_env ea launch >/dev/null
+wait_until 2 grep -qs 'EADesktop.exe' "$GAMEBEYOND_TEST_LOG"
+check_true "EA launches through the link's target, its browser GPU off" \
+  "$(grep -c 'EA Desktop\\13.1\\EA Desktop\\EADesktop.exe --disable-gpu' "$GAMEBEYOND_TEST_LOG")"
+run_env ea remove-env ea >/dev/null
 # An interrupted install leaves an environment with nothing in it. That must
 # not count as installed, and must not be thrown away either. Rockstar's
 # installer unpacks its support files and only then fetches the launcher, so

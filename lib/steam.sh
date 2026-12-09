@@ -19,8 +19,8 @@ client_catalog() {
   cat <<'CATALOG'
 battlenet|Battle.net|https://www.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=LIVE|Battle.net-Setup.exe|Program Files (x86)/Battle.net/Battle.net.exe
 ea|EA app|https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe|EAappInstaller.exe|Program Files/Electronic Arts/EA Desktop/EA Desktop/EADesktop.exe
-epic|Epic Games Store|https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi|EpicGamesLauncherInstaller.msi|Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win32/EpicGamesLauncher.exe
-gog|GOG Galaxy|https://webinstallers.gog-statics.com/download/GOG_Galaxy_2.0.exe|GOG_Galaxy_2.0.exe|Program Files (x86)/GOG Galaxy/GalaxyClient.exe
+epic|Epic Games Store|https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi|EpicGamesLauncherInstaller.msi|Program Files/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe
+gog|GOG Galaxy|https://webinstallers.gog-statics.com/download/GOG_Galaxy_2.0.exe|GOG_Galaxy_2.0.exe|Program Files/GOG Galaxy/GalaxyClient.exe
 rockstar|Rockstar Games Launcher|https://gamedownloads.rockstargames.com/public/installer/Rockstar-Games-Launcher.exe|Rockstar-Games-Launcher.exe|Program Files/Rockstar Games/Launcher/Launcher.exe
 steam|Steam|https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe|SteamSetup.exe|Program Files (x86)/Steam/steam.exe
 ubisoft|Ubisoft Connect|https://ubistatic3-a.akamaihd.net/orbit/launcher_installer/UbisoftConnectInstaller.exe|UbisoftConnectInstaller.exe|Program Files (x86)/Ubisoft/Ubisoft Game Launcher/upc.exe
@@ -40,19 +40,51 @@ client_name() {
 # Direct3D renderer. Battle.net's CEF otherwise starts ANGLE's Vulkan backend,
 # requests VK_KHR_win32_surface from Wine/MoltenVK, and terminates its GPU
 # process because that Windows surface extension cannot exist on macOS.
-# Steam's NSIS installer has nothing to choose; run silently, it no longer
-# waits on a window that can open behind everything else.
+# Installers run without a click where they can: Steam and Ubisoft Connect
+# (NSIS) and Epic (MSI) silently; Battle.net past its language screen, which
+# the app's own settings change later. EA's would otherwise start the app
+# while the install is still being reported; it still needs one click.
 client_installer_args() {
   case "$1" in
-    steam) printf '%s\n' /S ;;
+    steam|ubisoft) printf '%s\n' /S ;;
+    epic) printf '%s\n' /qn ;;
+    battlenet) printf '%s\n' --lang=enUS ;;
+    ea) printf '%s\n' 'EAX_LAUNCH_CLIENT=0' ;;
   esac
 }
 
+# EA's CEF crashes its GPU process (skia output surface), falls back to
+# SwiftShader, then fails every shared image and paints a blank window.
+# EALauncher.exe passes no arguments on, so EA starts as EADesktop.exe.
 client_launch_flags() {
   case "$1" in
     steam) printf '%s\n' "$STEAM_ARGS" ;;
-    battlenet) printf '%s\n' '--disable-gpu' ;;
+    battlenet|ea) printf '%s\n' '--disable-gpu' ;;
   esac
+}
+
+# Wine keeps a Windows symbolic link as a folder named NAME? holding the link
+# in its user.WINEREPARSE attribute, so the Mac sees no NAME. EA installs to
+# a versioned folder and links EA Desktop\EA Desktop to it. Prints PATH under
+# DRIVE with such links followed; only relative ones, never leaving the drive.
+resolve_wine_links() {
+  local drive="$1" resolved='' part target
+  local IFS=/
+  for part in $2; do
+    if [[ ! -e "$drive/${resolved:+$resolved/}$part" && -d "$drive/${resolved:+$resolved/}$part?" ]]; then
+      part=$(xattr -px user.WINEREPARSE "$drive/${resolved:+$resolved/}$part?" 2>/dev/null |
+        perl -MEncode -0777 -ne '
+          s/\s+//g; my $data = pack("H*", $_);
+          my ($tag, $offset, $length, $flags) = unpack("V x4 v v x4 V", $data);
+          exit 1 unless defined $flags && $tag == 0xA000000C && ($flags & 1);
+          my $target = decode("UTF-16LE", substr($data, 20 + $offset, $length));
+          $target =~ tr{\\}{/};
+          exit 1 if $target eq "" || $target =~ m{(^|/)\.\.?(/|$)};
+          binmode STDOUT, ":utf8"; print $target') || return 1
+    fi
+    resolved="${resolved:+$resolved/}$part"
+  done
+  printf '%s\n' "$resolved"
 }
 
 # id|name|state, where state is one of:
@@ -70,7 +102,8 @@ list_clients() {
       state=offline
     elif [[ ! -d "$ENVIRONMENTS/$id.app" ]]; then
       state=available
-    elif [[ -f "$ENVIRONMENTS/$id.app/Contents/drive_c/$dir" ]]; then
+    elif dir=$(resolve_wine_links "$ENVIRONMENTS/$id.app/Contents/drive_c" "$dir") &&
+         [[ -f "$ENVIRONMENTS/$id.app/Contents/drive_c/$dir" ]]; then
       state=installed
     else
       state=incomplete
@@ -91,20 +124,25 @@ remove_client() {
 
 # Points an environment at its own client, so launching it starts that client
 # rather than whatever the base was configured for. Steam keeps its extra
-# arguments: its Chromium UI needs them on Apple silicon.
+# arguments: its Chromium UI needs them on Apple silicon. Run before every
+# launch, so a link a client's update moved is followed anew.
 configure_client_launch() {
   local id="$1" exe
   IFS='|' read -r _ _ _ _ exe < <(client_catalog | grep "^$id|") || true
   [[ -n "$exe" ]] || return 0
+  exe=$(resolve_wine_links "$WRAPPER/Contents/drive_c" "$exe") || return 0
   [[ -f "$WRAPPER/Contents/drive_c/$exe" ]] || return 0
   apply_launch_executable "$exe"
   return 0
 }
 
+# Steam's environment predates the key; no other one may fall back to Steam,
+# or a launcher not found after its install showed and started Steam.
 current_launch_executable() {
   local executable
   executable=$(plutil -extract 'GameBeyond Launch Executable' raw "$PLIST" 2>/dev/null) ||
-    executable='Program Files (x86)/Steam/Steam.exe'
+    { [[ "$ENV_ID" == steam ]] && executable='Program Files (x86)/Steam/Steam.exe'; } ||
+    return 0
   printf '%s\n' "$executable"
 }
 
@@ -547,6 +585,28 @@ prepare_rockstar_ui() {
     mv -f "$staged" "$target"
   fi
   printf 'Rockstar sign-in compatibility fix is ready.\n'
+}
+
+# GOG Galaxy is Qt WebEngine (Chromium) with its GPU in-process. On Wine its
+# compositor aborts setting up GPU compositing (int3 in Qt6WebEngineCore on
+# VizCompositorThread) seconds after the sign-in window opens, taking the client
+# down. GOG overwrites QTWEBENGINE_CHROMIUM_FLAGS from its own setting, a map of
+# switches in the global config, so the switches go there. Before every launch:
+# GOG may rewrite the file.
+GOG_CHROMIUM_SWITCHES='{"--disable-renderer-accessibility": "", "--disable-gpu": "", "--disable-gpu-compositing": ""}'
+
+prepare_gog_ui() {
+  local config="$WRAPPER/Contents/drive_c/ProgramData/GOG.com/Galaxy/config.json" staged
+  mkdir -p "$(dirname "$config")"
+  [[ -s "$config" ]] || printf '{}\n' > "$config"
+  staged="$config.gamebeyond-new.$$"
+  if ! /usr/bin/jq --argjson switches "$GOG_CHROMIUM_SWITCHES" \
+      '.chromiumClientAppArguments = $switches' "$config" > "$staged"; then
+    /bin/rm -f "$staged"
+    printf 'warning: GOG Galaxy settings could not be read; its window may close on start\n' >&2
+    return 0
+  fi
+  mv -f "$staged" "$config"
 }
 
 # Steam's installer leaves only a bootstrapper; its UI helpers arrive with the

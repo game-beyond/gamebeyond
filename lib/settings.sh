@@ -19,11 +19,12 @@ current_desktop() {
   printf '%s\n' "${flags#*/desktop=GameBeyond,}" | cut -d' ' -f1
 }
 set_desktop() {
-  local size="$1" executable windows_path extras
+  local size="$1" executable windows_path='' extras
   require_wrapper
   require_stopped
   executable=$(current_launch_executable)
-  windows_path="C:\\${executable//\//\\}"
+  # none chosen yet: the desktop alone, not the base's Steam
+  [[ -z "$executable" ]] || windows_path=" \"C:\\${executable//\//\\}\""
   extras=$(client_launch_flags "$ENV_ID")
   case "$size" in
     off)
@@ -40,7 +41,7 @@ set_desktop() {
   esac
   plutil -replace 'Program Name and Path' -string '/windows/explorer.exe' "$PLIST"
   plutil -replace 'Program Flags' -string \
-    "/desktop=GameBeyond,$size \"$windows_path\"${extras:+ $extras}" "$PLIST"
+    "/desktop=GameBeyond,$size$windows_path${extras:+ $extras}" "$PLIST"
   printf 'Virtual desktop set to %s; restart the environment to apply it.\n' "$size"
 }
 set_msync() {
