@@ -405,6 +405,7 @@ prepare_gamebeyond_environment() {
   d3dmetal_environment
   graphics_environment
   performance_environment
+  client_environment
   unset WINEARCH
   PATH="$GAMEBEYOND_ENGINE/bin:$PATH"
   export PATH
@@ -664,6 +665,8 @@ base_environment_is_current() {
   [[ -s "$base/Contents/SharedSupport/prefix/system.reg" ]] || return 1
   [[ -s "$base/Contents/SharedSupport/prefix/user.reg" ]] || return 1
   [[ -s "$base/Contents/SharedSupport/prefix/userdef.reg" ]] || return 1
+  # a crashed helper opens no Program Error box; a base made before is redone
+  grep -q '^"ShowCrashDialog"=dword:00000000' "$base/Contents/SharedSupport/prefix/user.reg" || return 1
   [[ -d "$base/Contents/SharedSupport/prefix/drive_c/windows" ]] || return 1
   if [[ "$profile" == winxp32 ]]; then
     grep -qx '#arch=win32' "$base/Contents/SharedSupport/prefix/system.reg" || return 1
@@ -727,7 +730,9 @@ build_base_env() {
   [[ "$profile" != winxp32 ]] || windows_version=winxp
   if ! run_gamebeyond_wine reg add 'HKCU\Software\Wine' /v Version /t REG_SZ \
     /d "$windows_version" /f \
-    >>"$base/Contents/SharedSupport/Logs/PrefixCreate.log" 2>&1; then
+    >>"$base/Contents/SharedSupport/Logs/PrefixCreate.log" 2>&1 ||
+    ! run_gamebeyond_wine reg add 'HKCU\Software\Wine\WineDbg' /v ShowCrashDialog /t REG_DWORD \
+    /d 0 /f >>"$base/Contents/SharedSupport/Logs/PrefixCreate.log" 2>&1; then
     tail -n 40 "$base/Contents/SharedSupport/Logs/PrefixCreate.log" >&2 || true
     die "GameBeyondEngine $profile Windows-version seeding failed"
   fi
