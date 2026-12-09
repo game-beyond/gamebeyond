@@ -66,7 +66,7 @@ GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 # build, in the app bundle the binary itself.
 GAMEBEYOND_SWIFT="${GAMEBEYOND_SWIFT:-$GAMEBEYOND_LIB/../libexec/gamebeyond}"
 for part in exit settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch engine-cleanup engine-update rosetta compact remove-all dotnet; do
+  engine-release engine-fetch engine-cleanup engine-update rosetta compact remove-all dotnet detection; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -1572,6 +1572,9 @@ Commands:
   graphics [--json | CHOICE [--game APPID]]
                       how games are drawn: auto, dxvk, dxmt or builtin, for the
                       environment or for one Steam game in it
+  detect              what each game's files say, as JSON: the Direct3D versions
+                      its program imports (none: unknown), whether it or its
+                      launcher is .NET, and what Steam installs before it
   performance --since SECONDS --json
                       frame rate of the session since that time, and whether
                       the graphics card was the limit
@@ -1599,7 +1602,7 @@ command="${1:-}"
 # lock themselves.
 case "$command:${2:-}:${3:-}" in
   doctor:*|clients:*|status:*|games:*|environments:*|exe-icon:*|logs:*|renderers:*|\
-  performance:*|graphics::|graphics:--json:|launch-options:*:--show|launch-arguments:--show:|\
+  performance:*|detect:*|graphics::|graphics:--json:|launch-options:*:--show|launch-arguments:--show:|\
   stop:*|help:*|-h:*|--help:*|::|engine-fetch:*|engine-stage:*|d3dmetal-import:*|\
   rosetta-install:*|install-client:*|remove-client:*|remove-env:*|remove-all:*|new-env:*|engine-forget:*) ;;
   *) require_not_busy
@@ -1746,6 +1749,7 @@ case "$command" in
       *) die 'usage: graphics [--json | CHOICE [--game APPID]]' ;;
     esac
     ;;
+  detect) [[ $# -eq 1 ]] || die 'detect takes no arguments'; require_wrapper; game_detection ;;
   performance)
     [[ $# -eq 4 && "$2" == --since && "$4" == --json ]] ||
       die 'usage: performance --since SECONDS --json'

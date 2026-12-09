@@ -10,7 +10,9 @@ case "renderer-tool":
     exit(RendererToolCommand.run(Array(arguments.dropFirst())))
 case "engine-update":
     exit(EngineUpdateCommand.run(Array(arguments.dropFirst())))
+case "game-detect":
+    exit(GameDetectCommand.run(Array(arguments.dropFirst())))
 default:
-    Console.error("usage: gamebeyond renderer-tool|engine-update COMMAND [OPTIONS]  (renderer-tool help, engine-update help)")
+    Console.error("usage: gamebeyond renderer-tool|engine-update COMMAND [OPTIONS]  (renderer-tool help, engine-update help), or game-detect KEY PATH...")
     exit(2)
 }

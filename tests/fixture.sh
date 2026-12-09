@@ -360,3 +360,43 @@ make_icon_exe() {
     print $out $header . ("\0" x ($raw - length $header)) . $section;
   ' "$1" "${2:-icon-image}"
 }
+
+# The smallest Windows program naming its imports: a PE32 header and one
+# section holding the import table and the names. --dotnet adds a CLR header;
+# --size pads the file to that many bytes, for the largest-program choice.
+#
+# make_importing_exe PATH [--dotnet] [--size BYTES] [DLL...]
+make_importing_exe() {
+  perl -e '
+    my $path = shift;
+    my ($dotnet, $size) = (0, 0);
+    while (@ARGV && $ARGV[0] =~ /^--/) {
+      my $flag = shift;
+      $dotnet = 1 if $flag eq "--dotnet";
+      $size = shift if $flag eq "--size";
+    }
+    my ($rva, $raw) = (0x1000, 0x200);
+    my $table_size = 20 * (@ARGV + 1);
+    my ($table, $names) = ("", "");
+    for my $dll (@ARGV) {
+      $table .= pack("V V V V V", 0, 0, 0, $rva + $table_size + length $names, 0);
+      $names .= "$dll\0";
+    }
+    $table .= "\0" x 20;
+    my $data = $table . $names;
+    my $section = $data . ("\0" x ((0x200 - length($data) % 0x200) % 0x200));
+    my $optional = pack("v", 0x10B) . ("\0" x (0x5C - 2)) . pack("V", 16);
+    my @directories = map { [0, 0] } 1 .. 16;
+    $directories[1] = [$rva, $table_size] if @ARGV;
+    $directories[14] = [$rva, 72] if $dotnet;
+    $optional .= join "", map { pack("V V", @$_) } @directories;
+    my $header = "MZ" . ("\0" x (0x3C - 2)) . pack("V", 0x40);
+    $header .= "PE\0\0" . pack("v v V V V v v", 0x14C, 1, 0, 0, 0, length $optional, 0x102);
+    $header .= $optional;
+    $header .= pack("a8 V V V V V V v v V", ".rdata", length $section, $rva, length $section, $raw, 0, 0, 0, 0, 0x40000040);
+    my $file = $header . ("\0" x ($raw - length $header)) . $section;
+    $file .= "\0" x ($size - length $file) if $size > length $file;
+    open(my $out, ">:raw", $path) or die "$path: $!\n";
+    print $out $file;
+  ' "$@"
+}
