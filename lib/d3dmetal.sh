@@ -67,6 +67,8 @@ d3dmetal_environment() {
   local version source
   version=$(d3dmetal_version)
   [[ "$version" != off ]] || return 0
+  # a game of your own whose profile avoids it, on Automatic
+  ! own_game_avoids_d3dmetal || return 0
   # Steam's bootstrapper hangs before its first update with D3DMetal loaded;
   # Steam's UI itself runs fine afterwards (it does not render through it).
   if [[ -f "$STEAM_ROOT/steam.exe" && ! -d "$STEAM_ROOT/bin/cef" ]]; then

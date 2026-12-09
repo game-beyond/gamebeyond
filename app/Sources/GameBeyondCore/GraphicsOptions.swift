@@ -28,6 +28,14 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
         public let automatic: String?
         /// Automatic would draw it with D3DMetal, which is not added.
         public let d3dmetalMissing: Bool?
+        /// Known-good settings checked on a Mac, when there are any.
+        public let profile: Profile?
+    }
+
+    public struct Profile: Equatable, Sendable, Decodable {
+        public let graphics: String?
+        public let avoid: [String]?
+        public let note: String?
     }
 
     public let environment: Environment

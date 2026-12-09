@@ -393,7 +393,7 @@ game_programs() {
 # win over each program's own native-first order (write_native_first).
 graphics_environment() {
   is_launcher || return 0
-  local appid choice names placed=0 excluded="${GAMEBEYOND_DLLPATH_FIRST_EXCLUDE:-}"
+  local appid choice names folder placed=0 excluded="${GAMEBEYOND_DLLPATH_FIRST_EXCLUDE:-}"
   while IFS='|' read -r appid choice; do
     case "$choice" in
       dxvk|dxmt) placed=1 ;;
@@ -403,6 +403,12 @@ graphics_environment() {
         ;;
     esac
   done < <(game_graphics_choices)
+  # on Automatic, kept off D3DMetal by their profile
+  while IFS= read -r appid; do
+    folder=$(game_folder "$appid" 2>/dev/null) || continue
+    names=$(game_programs "$folder" | paste -sd: -)
+    [[ -z "$names" ]] || excluded="${excluded:+$excluded:}$names"
+  done < <(launcher_games_avoiding_d3dmetal)
   if [[ "$placed" == 0 && "${CX_ACTIVE_GRAPHICS_BACKEND:-}" == d3dmetal ]]; then
     # MoltenVK chosen directly nearly halves D3DMetal's frame rate; the Khronos
     # loader hides it, and no library at all stops a game Steam starts. It

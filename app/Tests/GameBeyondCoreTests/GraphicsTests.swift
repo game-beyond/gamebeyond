@@ -66,7 +66,8 @@ func testGraphics(_ t: inout Harness) {
     {"environment": {"choice": "auto", "effective": "d3dmetal", "available": ["auto", "builtin"]},
      "games": {
        "35140": {"choice": "dxmt", "direct3d": [9], "available": ["auto", "dxvk", "builtin"],
-                 "layer": "builtin", "works": true, "automatic": "builtin"},
+                 "layer": "builtin", "works": true, "automatic": "builtin",
+                 "profile": {"avoid": ["d3dmetal"], "note": "Black on D3DMetal."}},
        "1174180": {"choice": "auto", "direct3d": [12], "available": ["auto"],
                    "layer": "builtin", "works": false, "automatic": "builtin", "d3dmetalMissing": true},
        "620": {"choice": "auto", "direct3d": [], "available": ["auto", "dxvk", "dxmt", "builtin"],
@@ -86,6 +87,7 @@ func testGraphics(_ t: inout Harness) {
                       "and what Automatic would draw it with")
         t.expectEqual(options.choiceToSet("builtin", forGame: "35140"), "auto",
                       "what Automatic already draws it with is set as Automatic")
+        t.expectEqual(options.games["35140"]?.profile?.note, "Black on D3DMetal.", "reads a game's profile")
         t.expect(!options.works(forGame: "1174180"), "nothing that can run it is said")
         t.expectEqual(options.missingD3DMetal, ["1174180"], "and which games D3DMetal is missing for")
         t.expect(options.unfitChoice(forGame: "1174180") == nil, "Automatic is never unfit")

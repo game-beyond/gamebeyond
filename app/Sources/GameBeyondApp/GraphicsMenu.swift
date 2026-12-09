@@ -105,6 +105,7 @@ struct GraphicsRow: View {
                         ? GraphicsChoice.current(options, game: "", choice: options.environment.choice)
                         : GraphicsChoice.label(options.environment.choice, automatic: automatic)) {
                 if let problem { Text(problem) }
+                if model.selectedIsCustom, let note = options.games[""]?.profile?.note { Text(note) }
                 GraphicsPicker(choices: options.environmentChoices,
                                current: options.environment.choice,
                                automatic: automatic) { model.setGraphics($0) }
@@ -138,6 +139,7 @@ struct GameGraphicsMenu: View {
             if let problem = GraphicsChoice.problem(options, game: game.appID) {
                 Text(problem)
             }
+            if let note = options.games[game.appID]?.profile?.note { Text(note) }
             if gameRunning {
                 Text("Quit \(game.name) to change this")
             } else if choices.isEmpty {

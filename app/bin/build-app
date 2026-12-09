@@ -55,7 +55,7 @@ cp "$REPO"/lib/*.sh "$REPO"/lib/*.pl "$RUNTIME/lib/"
 cp -R "$REPO/lib/tools" "$RUNTIME/lib/tools"
 cp "$REPO/compat/steam.cfg" "$REPO/compat/steamwebhelper-wrapper.c" \
   "$REPO/compat/socialclubhelper-wrapper.c" \
-  "$REPO/compat/LICENSE.notpop" "$RUNTIME/compat/"
+  "$REPO/compat/LICENSE.notpop" "$REPO/compat/game-profiles.json" "$RUNTIME/compat/"
 # A binary release carries the MIT notice with it.
 cp "$REPO/LICENSE" "$RUNTIME/LICENSE"
 cp "$ROOT/.build/artifacts/sparkle/Sparkle/LICENSE" "$RUNTIME/LICENSE.sparkle"

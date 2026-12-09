@@ -66,7 +66,7 @@ GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 # build, in the app bundle the binary itself.
 GAMEBEYOND_SWIFT="${GAMEBEYOND_SWIFT:-$GAMEBEYOND_LIB/../libexec/gamebeyond}"
 for part in exit settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch engine-cleanup engine-update rosetta compact remove-all dotnet detection graphics-fit; do
+  engine-release engine-fetch engine-cleanup engine-update rosetta compact remove-all dotnet detection graphics-fit profiles; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 

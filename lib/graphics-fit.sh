@@ -18,27 +18,34 @@ def fits: if length == 0 then ["d3dmetal", "dxvk", "dxmt", "builtin"]
 def modern: length == 0 or any(.[]; . >= 10);
 # What draws a game on CHOICE. A launcher game on DXMT that is only Direct3D 9
 # gets Wine'"'"'s own, as DXMT places no d3d9; a game of your own gets DXVK.
-# $d3dmetal is "on" when this environment loads D3DMetal.
-def layer($choice; $direct3d):
+# On Automatic, a profile avoiding D3DMetal keeps the game off it, onto
+# Wine'"'"'s own. $d3dmetal is "on" when this environment loads D3DMetal.
+def layer($choice; $direct3d; $avoid):
   if $choice == "auto" then
-    if $d3dmetal == "on" and ($direct3d | modern) then "d3dmetal"
+    if $d3dmetal == "on" and ($direct3d | modern) then
+      (if $avoid | index("d3dmetal") then "builtin" else "d3dmetal" end)
     elif $launcher then "builtin" else "dxvk" end
   elif $choice == "dxmt" and ($direct3d | modern | not) then
     (if $launcher then "builtin" else "dxvk" end)
   else $choice end;
-def game($choice; $detection; $offered):
+# The player'"'"'s choice wins over the profile, the profile over the files.
+def game($choice; $detection; $offered; $profile):
   ($detection.direct3d // []) as $direct3d | ($direct3d | fits) as $fits |
-  layer($choice; $direct3d) as $layer |
+  ($profile.avoid // []) as $avoid |
+  layer($choice; $direct3d; $avoid) as $layer |
   {choice: $choice, direct3d: $direct3d, dotnet: ($detection.dotnet // false),
    available: [$offered[] | select(. == "auto" or IN($fits[]))],
-   layer: $layer, works: ($layer | IN($fits[])), automatic: layer("auto"; $direct3d),
-   d3dmetalMissing: ($added == "" and $choice == "auto" and ($direct3d | length > 0 and modern))};
+   layer: $layer, works: ($layer | IN($fits[])), automatic: layer("auto"; $direct3d; $avoid),
+   d3dmetalMissing: ($added == "" and $choice == "auto" and ($avoid | index("d3dmetal") | not) and
+     ($profile.graphics == "d3dmetal" or ($direct3d | length > 0 and modern)))}
+  + if $profile then {profile: $profile} else {} end;
 '
 
 # Every game here, keyed by Steam app id, or "" for a game of your own:
 # {choice, direct3d, dotnet, available, layer, works, automatic,
-# d3dmetalMissing}: layer is what draws it, automatic what Automatic would,
-# d3dmetalMissing that Automatic would use D3DMetal, were it added. Games
+# d3dmetalMissing, profile}: layer is what draws it, automatic what Automatic would,
+# d3dmetalMissing that Automatic would use D3DMetal, were it added, profile
+# the known-good settings (lib/profiles.sh) when there are any. Games
 # with a saved choice that are no longer installed keep only it.
 graphics_games() {
   local launcher=false offered choices own=auto
@@ -53,13 +60,14 @@ graphics_games() {
   /usr/bin/jq -c --argjson launcher "$launcher" --arg own "$own" \
     --arg d3dmetal "$([[ "$(d3dmetal_version)" == off ]] && printf off || printf on)" \
     --arg added "$(d3dmetal_latest)" \
+    --argjson profiles "$(game_profiles)" \
     --arg offered_lines "$offered" --arg choices "${choices:-}" "$GRAPHICS_FIT_JQ"'
     def lines: split("\n") | map(select(length > 0));
     ($offered_lines | lines) as $offered |
     ([$choices | lines[] | index("|") as $bar | {key: .[:$bar], value: .[$bar + 1:]}] | from_entries) as $saved |
     . as $detected |
     ($saved | map_values({choice: .})) +
-    ($detected | with_entries(.value = game(if .key == "" then $own else ($saved[.key] // "auto") end; .value; $offered)))
+    ($detected | with_entries(.value = game(if .key == "" then $own else ($saved[.key] // "auto") end; .value; $offered; $profiles[.key])))
   ' < <(game_detection)
 }
 
