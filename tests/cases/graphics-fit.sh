@@ -38,6 +38,16 @@ check "a choice that fits is still set" "Graphics for game 203160 set to dxmt." 
   "$(run graphics dxmt --game 203160)"
 run graphics auto --game 203160 >/dev/null
 
+printf 'D3DMetal per game\n'
+check "a Direct3D 11 or 12 game on Automatic says D3DMetal is missing" '[true,true]' \
+  "$(run graphics --json | jq -c '[.games["203160", "1174180"] | .d3dmetalMissing]')"
+check "a Direct3D 9 or unknown one does not" '[false,false]' \
+  "$(run graphics --json | jq -c '[.games["35140", "620"] | .d3dmetalMissing]')"
+PLAY_OUT=$(run play 1174180)
+check_true "a Direct3D 12 game without it does not start, saying why" \
+  "$(grep -c "needs Apple.s D3DMetal (DirectX 12): add it" <<<"$PLAY_OUT")"
+check "before Steam is even started" "0" "$(grep -c 'Waiting for Steam' <<<"$PLAY_OUT")"
+
 # Saved before the game was known: kept and applied, and said plainly.
 plutil -replace 'GameBeyond Graphics 35140' -string dxmt "$ROOT/Environments/steam.app/Contents/Info.plist"
 check "a saved choice that cannot run the game is kept" '"dxmt"' "$(game 35140 .choice)"
@@ -70,3 +80,7 @@ make_importing_exe "$OWN/Game.exe" d3d12.dll
 touch -t 203001010000 "$OWN/Game.exe"
 check "a Direct3D 12 game of your own offers Automatic alone" '["auto"]' "$(own .environment.available)"
 check "and draws with D3DMetal" '"d3dmetal"' "$(own '.games[""].layer')"
+rm -rf "$ROOT/D3DMetal"
+run_env my-game graphics auto >/dev/null
+check_true "without D3DMetal it does not start" \
+  "$(run_env my-game launch | grep -c "needs Apple.s D3DMetal")"

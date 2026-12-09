@@ -68,7 +68,7 @@ func testGraphics(_ t: inout Harness) {
        "35140": {"choice": "dxmt", "direct3d": [9], "available": ["auto", "dxvk", "builtin"],
                  "layer": "builtin", "works": true, "automatic": "builtin"},
        "1174180": {"choice": "auto", "direct3d": [12], "available": ["auto"],
-                   "layer": "builtin", "works": false, "automatic": "builtin"},
+                   "layer": "builtin", "works": false, "automatic": "builtin", "d3dmetalMissing": true},
        "620": {"choice": "auto", "direct3d": [], "available": ["auto", "dxvk", "dxmt", "builtin"],
                "layer": "d3dmetal", "works": true, "automatic": "d3dmetal"}},
      "gameAvailable": ["auto", "dxvk", "dxmt", "builtin"], "gameLive": ["auto", "dxmt"]}
@@ -87,6 +87,7 @@ func testGraphics(_ t: inout Harness) {
         t.expectEqual(options.choiceToSet("builtin", forGame: "35140"), "auto",
                       "what Automatic already draws it with is set as Automatic")
         t.expect(!options.works(forGame: "1174180"), "nothing that can run it is said")
+        t.expectEqual(options.missingD3DMetal, ["1174180"], "and which games D3DMetal is missing for")
         t.expect(options.unfitChoice(forGame: "1174180") == nil, "Automatic is never unfit")
         t.expect(options.works(forGame: "440"), "a game the runtime does not list is not called broken")
         t.expectEqual(options.inUse(forGame: "620"), "d3dmetal", "an unknown game draws as Automatic does")

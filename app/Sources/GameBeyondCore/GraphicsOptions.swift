@@ -26,6 +26,8 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
         public let works: Bool?
         /// The layer Automatic would draw it with.
         public let automatic: String?
+        /// Automatic would draw it with D3DMetal, which is not added.
+        public let d3dmetalMissing: Bool?
     }
 
     public let environment: Environment
@@ -115,6 +117,11 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
         guard let game = games[appID], let available = game.available,
               game.choice != "auto", !available.contains(game.choice) else { return nil }
         return game.choice
+    }
+
+    /// The games Automatic would draw with D3DMetal, were it added, by key.
+    public var missingD3DMetal: [String] {
+        games.filter { $0.value.d3dmetalMissing == true }.keys.sorted()
     }
 
     /// False only when the runtime says nothing it uses can run the game.

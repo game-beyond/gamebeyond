@@ -31,13 +31,15 @@ def game($choice; $detection; $offered):
   layer($choice; $direct3d) as $layer |
   {choice: $choice, direct3d: $direct3d, dotnet: ($detection.dotnet // false),
    available: [$offered[] | select(. == "auto" or IN($fits[]))],
-   layer: $layer, works: ($layer | IN($fits[])), automatic: layer("auto"; $direct3d)};
+   layer: $layer, works: ($layer | IN($fits[])), automatic: layer("auto"; $direct3d),
+   d3dmetalMissing: ($added == "" and $choice == "auto" and ($direct3d | length > 0 and modern))};
 '
 
 # Every game here, keyed by Steam app id, or "" for a game of your own:
-# {choice, direct3d, dotnet, available, layer, works, automatic}: layer is
-# what draws it, automatic what Automatic would. Games with a saved
-# choice that are no longer installed keep only it.
+# {choice, direct3d, dotnet, available, layer, works, automatic,
+# d3dmetalMissing}: layer is what draws it, automatic what Automatic would,
+# d3dmetalMissing that Automatic would use D3DMetal, were it added. Games
+# with a saved choice that are no longer installed keep only it.
 graphics_games() {
   local launcher=false offered choices own=auto
   if is_launcher; then
@@ -50,6 +52,7 @@ graphics_games() {
   fi
   /usr/bin/jq -c --argjson launcher "$launcher" --arg own "$own" \
     --arg d3dmetal "$([[ "$(d3dmetal_version)" == off ]] && printf off || printf on)" \
+    --arg added "$(d3dmetal_latest)" \
     --arg offered_lines "$offered" --arg choices "${choices:-}" "$GRAPHICS_FIT_JQ"'
     def lines: split("\n") | map(select(length > 0));
     ($offered_lines | lines) as $offered |
@@ -79,4 +82,17 @@ graphics_name() {
     builtin) printf 'Built-in\n' ;;
     *) printf '%s\n' "$1" ;;
   esac
+}
+
+# Refuses to start game KEY ("" for a game of your own) when nothing it would
+# draw with can run it: a Direct3D 12 game without D3DMetal, or on a saved
+# choice that cannot.
+require_game_runs() {
+  local reason
+  reason=$(graphics_games | /usr/bin/jq -r --arg key "$1" '
+    .[$key] | select(. != null and .works == false) |
+    (.direct3d | map("DirectX \(.)") | join(" and ")) as $direct3d |
+    if .d3dmetalMissing then "this game needs Apple'"'"'s D3DMetal (\($direct3d)): add it in GameBeyond'"'"'s settings"
+    else "\(.layer | {d3dmetal: "D3DMetal", dxvk: "DXVK", dxmt: "DXMT", builtin: "Built-in"}[.] // .) cannot run this game (\($direct3d)): set its Graphics to Automatic" end')
+  [[ -z "$reason" ]] || die "$reason"
 }

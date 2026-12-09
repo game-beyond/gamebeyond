@@ -151,6 +151,10 @@ struct ControlCenterView: View {
     @ViewBuilder private var connectedContent: some View {
             gameCard
 
+            if let options = model.graphics {
+                D3DMetalNeeded(model: model, options: options)
+            }
+
             if let notice = model.graphicsNotice, notice.environment == model.selected {
                 GraphicsNoticeView(notice: notice, model: model)
             }
@@ -307,6 +311,8 @@ struct ControlCenterView: View {
         } else {
             bigButton("Play", symbol: "play.fill") { model.launchSelected() }
                 .keyboardShortcut(.return, modifiers: [.command])
+                // a game of your own that nothing here can run; the notice says why
+                .disabled(model.selectedIsCustom && model.graphics?.works(forGame: "") == false)
         }
     }
 

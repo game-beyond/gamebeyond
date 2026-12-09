@@ -1653,6 +1653,7 @@ case "$command" in
     ;;
   launch)
     require_wrapper
+    is_launcher || require_game_runs ""
     configure_client_launch "$ENV_ID"
     require_launch_executable
     case "$ENV_ID" in
