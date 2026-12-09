@@ -184,11 +184,6 @@ struct GameTile: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 GameArt(game: game, iconSize: 56, model: model)
-                    .overlay(alignment: .bottomTrailing) {
-                        if let layer = model.graphicsLayer(for: game) {
-                            LayerBadge(layer: layer)
-                        }
-                    }
                     .overlay {
                         ZStack {
                             RoundedRectangle(cornerRadius: GameArt.cornerRadius)
@@ -201,6 +196,11 @@ struct GameTile: View {
                         }
                         .opacity(hovering ? 1 : 0)
                     }
+                    .overlay(alignment: .bottomTrailing) {
+                        if hovering, let layer = model.graphicsLayer(for: game) {
+                            LayerBadge(layer: layer)
+                        }
+                    }
                     .shadow(color: .black.opacity(hovering ? 0.3 : 0.15), radius: hovering ? 8 : 4,
                             y: 2)
                 VStack(alignment: .leading, spacing: 1) {
@@ -208,9 +208,7 @@ struct GameTile: View {
                         .fontWeight(.medium)
                         .lineLimit(2, reservesSpace: true)
                     Text(isRunning ? "Running" : GameShelf.subtitle(
-                        for: game,
-                        // the corner label already names it
-                        graphics: model.graphicsLayer(for: game) == nil ? model.graphicsLabel(for: game) : nil))
+                        for: game, graphics: model.graphicsLabel(for: game)))
                         .font(.caption)
                         .foregroundStyle(isRunning ? AnyShapeStyle(.tint)
                                                    : AnyShapeStyle(.secondary))

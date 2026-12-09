@@ -79,11 +79,16 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
         return choices(forGame: appID).filter { gameLive.contains($0) || $0 == current }
     }
 
-    /// What draws the game: for a listed game, the runtime's word, nil when
-    /// unknown; else its own choice, the environment's, or what "auto"
-    /// resolves to. An empty `appID` is the environment's own game.
+    /// What draws the game: the runtime's word where it knows; else what
+    /// its settings ask for: the game's own choice, the environment's, or what "auto" resolves to.
+    /// An empty `appID` is the environment's own game.
     public func inUse(forGame appID: String) -> String? {
-        if let game = games[appID] { return game.layer }
+        if let game = games[appID] {
+            if let layer = game.layer { return layer }
+            // nothing here can draw it: no layer to name
+            guard game.choiceFits, !game.d3dmetalMissing else { return nil }
+            if game.choice == "auto", let automatic = game.automatic { return automatic }
+        }
         let own = appID.isEmpty ? "auto" : choice(forGame: appID)
         if own != "auto" { return own }
         if environment.choice != "auto" { return environment.choice }

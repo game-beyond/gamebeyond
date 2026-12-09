@@ -91,7 +91,8 @@ func testGraphics(_ t: inout Harness) {
         t.expectEqual(options.games["35140"]?.note, "Black on D3DMetal.", "reads a game's profile note")
         t.expect(options.inUse(forGame: "1174180") == nil, "a game nothing here draws has no layer")
         t.expectEqual(options.missingD3DMetal, ["1174180"], "and which games D3DMetal is missing for")
-        t.expect(options.inUse(forGame: "620") == nil, "an unknown game's layer is not guessed")
+        t.expectEqual(options.inUse(forGame: "620"), "d3dmetal",
+                      "a game whose layer is not known shows what its settings ask for")
         t.expect(options.automatic(forGame: "620") == nil, "nor what Automatic would use")
     } else {
         t.expect(false, "failed to parse graphics with detection")
