@@ -208,7 +208,9 @@ struct GameTile: View {
                         .fontWeight(.medium)
                         .lineLimit(2, reservesSpace: true)
                     Text(isRunning ? "Running" : GameShelf.subtitle(
-                        for: game, graphics: model.graphicsLabel(for: game)))
+                        for: game,
+                        // the corner label already names it
+                        graphics: model.graphicsLayer(for: game) == nil ? model.graphicsLabel(for: game) : nil))
                         .font(.caption)
                         .foregroundStyle(isRunning ? AnyShapeStyle(.tint)
                                                    : AnyShapeStyle(.secondary))
