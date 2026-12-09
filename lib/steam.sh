@@ -42,17 +42,47 @@ client_name() {
 # process because that Windows surface extension cannot exist on macOS.
 # Steam's NSIS installer has nothing to choose; run silently, it no longer
 # waits on a window that can open behind everything else.
+# EA's installer otherwise starts the app itself when done, without the flag
+# below, while the install is still being reported.
 client_installer_args() {
   case "$1" in
     steam) printf '%s\n' /S ;;
+    ea) printf '%s\n' 'EAX_LAUNCH_CLIENT=0' ;;
   esac
 }
 
+# EA's CEF crashes its GPU process (skia output surface), falls back to
+# SwiftShader, then fails every shared image and paints a blank window.
+# EALauncher.exe passes no arguments on, so EA starts as EADesktop.exe.
 client_launch_flags() {
   case "$1" in
     steam) printf '%s\n' "$STEAM_ARGS" ;;
-    battlenet) printf '%s\n' '--disable-gpu' ;;
+    battlenet|ea) printf '%s\n' '--disable-gpu' ;;
   esac
+}
+
+# Wine keeps a Windows symbolic link as a folder named NAME? holding the link
+# in its user.WINEREPARSE attribute, so the Mac sees no NAME. EA installs to
+# a versioned folder and links EA Desktop\EA Desktop to it. Prints PATH under
+# DRIVE with such links followed; only relative ones, never leaving the drive.
+resolve_wine_links() {
+  local drive="$1" resolved='' part target
+  local IFS=/
+  for part in $2; do
+    if [[ ! -e "$drive/${resolved:+$resolved/}$part" && -d "$drive/${resolved:+$resolved/}$part?" ]]; then
+      part=$(xattr -px user.WINEREPARSE "$drive/${resolved:+$resolved/}$part?" 2>/dev/null |
+        perl -MEncode -0777 -ne '
+          s/\s+//g; my $data = pack("H*", $_);
+          my ($tag, $offset, $length, $flags) = unpack("V x4 v v x4 V", $data);
+          exit 1 unless defined $flags && $tag == 0xA000000C && ($flags & 1);
+          my $target = decode("UTF-16LE", substr($data, 20 + $offset, $length));
+          $target =~ tr{\\}{/};
+          exit 1 if $target eq "" || $target =~ m{(^|/)\.\.?(/|$)};
+          binmode STDOUT, ":utf8"; print $target') || return 1
+    fi
+    resolved="${resolved:+$resolved/}$part"
+  done
+  printf '%s\n' "$resolved"
 }
 
 # id|name|state, where state is one of:
@@ -70,7 +100,8 @@ list_clients() {
       state=offline
     elif [[ ! -d "$ENVIRONMENTS/$id.app" ]]; then
       state=available
-    elif [[ -f "$ENVIRONMENTS/$id.app/Contents/drive_c/$dir" ]]; then
+    elif dir=$(resolve_wine_links "$ENVIRONMENTS/$id.app/Contents/drive_c" "$dir") &&
+         [[ -f "$ENVIRONMENTS/$id.app/Contents/drive_c/$dir" ]]; then
       state=installed
     else
       state=incomplete
@@ -91,20 +122,25 @@ remove_client() {
 
 # Points an environment at its own client, so launching it starts that client
 # rather than whatever the base was configured for. Steam keeps its extra
-# arguments: its Chromium UI needs them on Apple silicon.
+# arguments: its Chromium UI needs them on Apple silicon. Run before every
+# launch, so a link a client's update moved is followed anew.
 configure_client_launch() {
   local id="$1" exe
   IFS='|' read -r _ _ _ _ exe < <(client_catalog | grep "^$id|") || true
   [[ -n "$exe" ]] || return 0
+  exe=$(resolve_wine_links "$WRAPPER/Contents/drive_c" "$exe") || return 0
   [[ -f "$WRAPPER/Contents/drive_c/$exe" ]] || return 0
   apply_launch_executable "$exe"
   return 0
 }
 
+# Steam's environment predates the key; no other one may fall back to Steam,
+# or a launcher not found after its install showed and started Steam.
 current_launch_executable() {
   local executable
   executable=$(plutil -extract 'GameBeyond Launch Executable' raw "$PLIST" 2>/dev/null) ||
-    executable='Program Files (x86)/Steam/Steam.exe'
+    { [[ "$ENV_ID" == steam ]] && executable='Program Files (x86)/Steam/Steam.exe'; } ||
+    return 0
   printf '%s\n' "$executable"
 }
 
