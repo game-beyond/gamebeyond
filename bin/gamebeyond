@@ -1175,7 +1175,7 @@ run_environment_installer() {
   map_installer_drive "$directory"
   windows_path="I:\\$(basename "$path")"
   case "$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')" in
-    *.msi) (cd "$directory" && run_gamebeyond_wine msiexec /i "$windows_path") ;;
+    *.msi) (cd "$directory" && run_gamebeyond_wine msiexec /i "$windows_path" "$@") ;;
     *) (cd "$directory" && run_gamebeyond_wine start /d 'I:\' /wait "$windows_path" "$@") ;;
   esac
 }

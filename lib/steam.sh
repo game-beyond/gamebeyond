@@ -19,7 +19,7 @@ client_catalog() {
   cat <<'CATALOG'
 battlenet|Battle.net|https://www.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=LIVE|Battle.net-Setup.exe|Program Files (x86)/Battle.net/Battle.net.exe
 ea|EA app|https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe|EAappInstaller.exe|Program Files/Electronic Arts/EA Desktop/EA Desktop/EADesktop.exe
-epic|Epic Games Store|https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi|EpicGamesLauncherInstaller.msi|Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win32/EpicGamesLauncher.exe
+epic|Epic Games Store|https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi|EpicGamesLauncherInstaller.msi|Program Files/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe
 gog|GOG Galaxy|https://webinstallers.gog-statics.com/download/GOG_Galaxy_2.0.exe|GOG_Galaxy_2.0.exe|Program Files (x86)/GOG Galaxy/GalaxyClient.exe
 rockstar|Rockstar Games Launcher|https://gamedownloads.rockstargames.com/public/installer/Rockstar-Games-Launcher.exe|Rockstar-Games-Launcher.exe|Program Files/Rockstar Games/Launcher/Launcher.exe
 steam|Steam|https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe|SteamSetup.exe|Program Files (x86)/Steam/steam.exe
@@ -41,10 +41,12 @@ client_name() {
 # requests VK_KHR_win32_surface from Wine/MoltenVK, and terminates its GPU
 # process because that Windows surface extension cannot exist on macOS.
 # Steam's NSIS installer has nothing to choose; run silently, it no longer
-# waits on a window that can open behind everything else.
+# waits on a window that can open behind everything else. Epic's MSI wizard
+# otherwise sits on its first page waiting for a click.
 client_installer_args() {
   case "$1" in
     steam) printf '%s\n' /S ;;
+    epic) printf '%s\n' /qn ;;
   esac
 }
 
