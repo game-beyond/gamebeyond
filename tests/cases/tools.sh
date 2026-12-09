@@ -193,6 +193,8 @@ check "nor a bad checksum" "status 0" "$(GAMEBEYOND_WINE_MONO_URL="file://$MONO_
 
 check "Steam's installer runs silently" "/S" \
   "$(bash -c 'source "$1"; client_installer_args steam' _ "$FIXTURE_REPO/bin/gamebeyond")"
+check "Battle.net's installer skips its language screen" "--lang=enUS" \
+  "$(bash -c 'source "$1"; client_installer_args battlenet' _ "$FIXTURE_REPO/bin/gamebeyond")"
 check "other installers stay interactive" "" \
   "$(bash -c 'source "$1"; client_installer_args rockstar' _ "$FIXTURE_REPO/bin/gamebeyond")"
 check_true "install-client passes them to the installer" \
