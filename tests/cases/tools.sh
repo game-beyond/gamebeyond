@@ -193,6 +193,10 @@ check "nor a bad checksum" "status 0" "$(GAMEBEYOND_WINE_MONO_URL="file://$MONO_
 
 check "Steam's installer runs silently" "/S" \
   "$(bash -c 'source "$1"; client_installer_args steam' _ "$FIXTURE_REPO/bin/gamebeyond")"
+check "Epic's MSI installer runs silently" "/qn" \
+  "$(bash -c 'source "$1"; client_installer_args epic' _ "$FIXTURE_REPO/bin/gamebeyond")"
+check_true "an MSI installer gets them too" \
+  "$(awk '/^run_environment_installer\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'msiexec /i "\$windows_path" "\$@"')"
 check "other installers stay interactive" "" \
   "$(bash -c 'source "$1"; client_installer_args rockstar' _ "$FIXTURE_REPO/bin/gamebeyond")"
 check_true "install-client passes them to the installer" \
