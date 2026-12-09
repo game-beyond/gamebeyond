@@ -31,6 +31,25 @@ enum GraphicsChoice {
         return "\(name(id)) (\(name(automatic)))"
     }
 
+    /// A saved choice that looks unable to run the game, in a sentence.
+    static func problem(_ options: GraphicsOptions, game appID: String) -> String? {
+        guard let unfit = options.unfitChoice(forGame: appID) else { return nil }
+        let versions = options.games[appID]?.direct3d.map { "DirectX \($0)" }
+            .joined(separator: " and ") ?? ""
+        if let layer = options.inUse(forGame: appID), layer != unfit {
+            return "\(name(unfit)) can't draw \(versions), so \(name(layer)) does."
+        }
+        return "\(name(unfit)) may not run this game (\(versions))."
+    }
+
+    /// The menu's title: the choice, or what draws the game in its place.
+    static func current(_ options: GraphicsOptions, game appID: String, choice: String) -> String {
+        if options.unfitChoice(forGame: appID) != nil, let layer = options.inUse(forGame: appID) {
+            return "\(name(layer)) (\(name(choice)) can't run it)"
+        }
+        return label(choice, automatic: options.automatic(forGame: appID))
+    }
+
     static func help(choices: [String], launcher: String?) -> String {
         var text = "How the game's DirectX graphics are drawn on your Mac. Automatic "
             + "suits most games. If a game stutters or shows glitches, try another option."
@@ -69,7 +88,11 @@ struct GraphicsRow: View {
     @ObservedObject var model: GameBeyondModel
     let options: GraphicsOptions
 
-    private var automatic: String? { options.inUse(forGame: "") }
+    private var automatic: String? { options.automatic(forGame: "") }
+    /// What is wrong, for a game of your own: the environment is the game.
+    private var problem: String? {
+        model.selectedIsCustom ? GraphicsChoice.problem(options, game: "") : nil
+    }
 
     var body: some View {
         SettingRow("Graphics", symbol: "cube.transparent",
@@ -77,8 +100,11 @@ struct GraphicsRow: View {
                        choices: options.environmentChoices,
                        launcher: model.selectedIsCustom ? nil : model.selectedName),
                    model: model) {
-            SettingMenu(GraphicsChoice.label(options.environment.choice,
-                                             automatic: automatic)) {
+            SettingMenu(model.selectedIsCustom
+                        ? GraphicsChoice.current(options, game: "", choice: options.environment.choice)
+                        : GraphicsChoice.label(options.environment.choice, automatic: automatic)) {
+                if let problem { Text(problem) }
+                if model.selectedIsCustom, let note = options.games[""]?.note { Text(note) }
                 GraphicsPicker(choices: options.environmentChoices,
                                current: options.environment.choice,
                                automatic: automatic) { model.setGraphics($0) }
@@ -87,7 +113,8 @@ struct GraphicsRow: View {
     }
 }
 
-/// A launcher game's own choice, in its right-click menu.
+/// A launcher game's own choice, in its right-click menu: only the choices
+/// that can run it.
 struct GameGraphicsMenu: View {
     let game: SteamGame
     let environment: String
@@ -96,9 +123,10 @@ struct GameGraphicsMenu: View {
 
     private var launcherRunning: Bool { model.isRunning(environment) }
     private var gameRunning: Bool { model.isRunning(game) }
+    private var fitting: [String] { options.choices(forGame: game.appID) }
     /// Most choices apply on the game's next Play while the launcher runs.
     private var choices: [String] {
-        launcherRunning ? options.liveChoices(forGame: game.appID) : options.gameChoices
+        launcherRunning ? options.liveChoices(forGame: game.appID) : fitting
     }
     private var locked: Bool { model.isBusy(environment) || gameRunning || choices.isEmpty }
     private var launcher: String {
@@ -107,16 +135,20 @@ struct GameGraphicsMenu: View {
 
     var body: some View {
         Menu("Graphics", systemImage: "cube.transparent") {
+            if let problem = GraphicsChoice.problem(options, game: game.appID) {
+                Text(problem)
+            }
+            if let note = options.games[game.appID]?.note { Text(note) }
             if gameRunning {
                 Text("Quit \(game.name) to change this")
             } else if choices.isEmpty {
                 Text("Stop \(launcher) to change this")
-            } else if choices.count < options.gameChoices.count {
+            } else if choices.count < fitting.count {
                 Text("Stop \(launcher) for the other choices")
             }
-            GraphicsPicker(choices: choices.isEmpty ? options.gameChoices : choices,
+            GraphicsPicker(choices: choices.isEmpty ? fitting : choices,
                            current: options.choice(forGame: game.appID),
-                           automatic: options.inUse(forGame: "")) {
+                           automatic: options.automatic(forGame: game.appID)) {
                 model.setGraphics($0, environment: environment, appID: game.appID,
                                   name: game.name)
             }

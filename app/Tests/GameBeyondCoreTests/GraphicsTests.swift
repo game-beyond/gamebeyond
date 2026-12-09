@@ -8,7 +8,7 @@ func testGraphics(_ t: inout Harness) {
     Reading graphics
     {
       "environment": {"choice": "auto", "effective": "d3dmetal", "available": ["auto", "d3dmetal", "builtin"]},
-      "games": {"780310": {"choice": "dxvk"}},
+      "games": {"780310": {"choice": "dxvk", "layer": "dxvk", "direct3d": [], "available": ["auto", "dxvk", "dxmt", "builtin"], "choiceFits": true, "d3dmetalMissing": false}},
       "gameAvailable": ["auto", "d3dmetal", "dxvk", "dxmt", "builtin", "future"]
     }
     done
@@ -46,7 +46,8 @@ func testGraphics(_ t: inout Harness) {
 
     let liveJSON = """
     {"environment": {"choice": "auto", "available": ["auto", "builtin"]},
-     "games": {"620": {"choice": "dxvk"}, "70": {"choice": "builtin"}},
+     "games": {"620": {"choice": "dxvk", "direct3d": [], "available": ["auto", "dxvk", "dxmt", "builtin"], "choiceFits": true, "d3dmetalMissing": false},
+      "70": {"choice": "builtin", "direct3d": [], "available": ["auto", "dxvk", "dxmt", "builtin"], "choiceFits": true, "d3dmetalMissing": false}},
      "gameAvailable": ["auto", "dxvk", "dxmt", "builtin"], "gameLive": ["auto", "dxmt"]}
     """
     if let options = GraphicsOptions.parse(liveJSON) {
@@ -61,6 +62,40 @@ func testGraphics(_ t: inout Harness) {
     }
     t.expectEqual(GraphicsOptions.parse(launcherJSON)?.liveChoices(forGame: "780310"), ["dxvk"],
                   "an older runtime without gameLive offers only the game's own choice")
+
+    let fitJSON = """
+    {"environment": {"choice": "auto", "effective": "d3dmetal", "available": ["auto", "builtin"]},
+     "games": {
+       "35140": {"choice": "dxmt", "direct3d": [9], "available": ["auto", "dxvk", "dxmt", "builtin"],
+                 "choiceFits": false, "d3dmetalMissing": false,
+                 "layer": "builtin", "automatic": "builtin", "note": "Black on D3DMetal."},
+       "1174180": {"choice": "dxvk", "direct3d": [12], "available": ["auto", "dxvk", "builtin"],
+                   "choiceFits": false, "d3dmetalMissing": true},
+       "620": {"choice": "auto", "direct3d": [], "available": ["auto", "dxvk", "dxmt", "builtin"],
+               "choiceFits": true, "d3dmetalMissing": false}},
+     "gameAvailable": ["auto", "dxvk", "dxmt", "builtin"], "gameLive": ["auto", "dxmt"]}
+    """
+    if let options = GraphicsOptions.parse(fitJSON) {
+        t.expectEqual(options.choices(forGame: "35140"), ["auto", "dxvk", "dxmt", "builtin"],
+                      "a game is offered what can run it, Built-in and its saved choice")
+        t.expectEqual(options.liveChoices(forGame: "35140"), ["auto", "dxmt"],
+                      "and while the launcher runs, what of that applies at once")
+        t.expectEqual(options.unfitChoice(forGame: "35140"), "dxmt",
+                      "a saved choice that looks unable to run it is said")
+        t.expectEqual(options.inUse(forGame: "35140"), "builtin",
+                      "with the layer that actually draws it")
+        t.expectEqual(options.automatic(forGame: "35140"), "builtin",
+                      "and what Automatic would draw it with")
+        t.expectEqual(options.choiceToSet("builtin", forGame: "35140"), "auto",
+                      "what Automatic already draws it with is set as Automatic")
+        t.expectEqual(options.games["35140"]?.note, "Black on D3DMetal.", "reads a game's profile note")
+        t.expect(options.inUse(forGame: "1174180") == nil, "a game nothing here draws has no layer")
+        t.expectEqual(options.missingD3DMetal, ["1174180"], "and which games D3DMetal is missing for")
+        t.expect(options.inUse(forGame: "620") == nil, "an unknown game's layer is not guessed")
+        t.expect(options.automatic(forGame: "620") == nil, "nor what Automatic would use")
+    } else {
+        t.expect(false, "failed to parse graphics with detection")
+    }
 
     let bare = GraphicsOptions.parse("""
     {"environment": {"choice": "auto", "available": ["auto", "builtin"]}}

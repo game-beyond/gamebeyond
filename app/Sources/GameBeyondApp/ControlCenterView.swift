@@ -151,6 +151,10 @@ struct ControlCenterView: View {
     @ViewBuilder private var connectedContent: some View {
             gameCard
 
+            if let options = model.graphics {
+                D3DMetalNeeded(model: model, options: options)
+            }
+
             if let notice = model.graphicsNotice, notice.environment == model.selected {
                 GraphicsNoticeView(notice: notice, model: model)
             }

@@ -1,0 +1,7 @@
+{
+  "steam": {
+    "203160": {"avoid": ["d3dmetal"], "note": "Tomb Raider shows a black screen on D3DMetal."},
+    "780310": {"graphics": "d3dmetal", "note": "The Riftbreaker runs on D3DMetal, not DXVK."},
+    "1174180": {"graphics": "d3dmetal", "note": "Red Dead Redemption 2 runs on D3DMetal."}
+  }
+}
