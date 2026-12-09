@@ -6,7 +6,8 @@ func testGraphicsChain(_ t: inout Harness) {
     print("graphics chain")
     let options = GraphicsOptions.parse("""
     {"environment": {"choice": "auto", "effective": "d3dmetal", "available": ["auto", "builtin"]},
-     "games": {"780310": {"choice": "dxvk"}, "42": {"choice": "future"}},
+     "games": {"780310": {"choice": "dxvk", "layer": "dxvk", "direct3d": [], "available": ["auto", "dxvk"], "choiceFits": true, "d3dmetalMissing": false},
+               "42": {"choice": "future", "layer": "future", "direct3d": [], "available": ["auto"], "choiceFits": true, "d3dmetalMissing": false}},
      "gameAvailable": ["auto", "dxvk", "builtin"], "gameLive": ["auto"]}
     """)
     t.expectEqual(GraphicsChain.layer(forGame: "780310", options: options), "dxvk",
