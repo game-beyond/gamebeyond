@@ -20,6 +20,15 @@ struct GraphicsNotice: Equatable {
     /// The choice that drew the session.
     let used: String
     let advice: GraphicsAdvice
+
+    /// The choice the notice suggests.
+    var suggested: String {
+        switch advice {
+        case .tryOther(let id, _, _): id
+        case .goBack(let id, _, _): id
+        case .stoppedEarly(let id): id
+        }
+    }
 }
 
 extension GameBeyondModel {
@@ -34,20 +43,28 @@ extension GameBeyondModel {
         return choice == "auto" ? nil : GraphicsChoice.name(choice)
     }
 
-    /// Sets the environment's choice, or one launcher game's when `appID` is
-    /// given. Like every setting it needs the environment stopped.
+    /// Sets the environment's choice, which needs the environment stopped, or
+    /// one launcher game's when `appID` is given, which mostly does not: the
+    /// runtime refuses what waits for the launcher's start, or the game's end.
     func setGraphics(_ choice: String, environment: String? = nil, appID: String = "",
                      name: String? = nil,
                      completion: (@MainActor (Bool) -> Void)? = nil) {
         let target = environment ?? selected
-        guard !isBusy(target), !isRunning(target) else { return }
+        guard !isBusy(target), !appID.isEmpty || !isRunning(target) else { return }
         let game = appID.isEmpty ? [] : ["--game", appID]
+        let label = "Changing graphics for " + (name ?? selectedName)
         run(["graphics", choice] + game,
-            label: "Changing graphics for " + (name ?? selectedName),
-            environment: target) { [weak self] succeeded in
-            self?.loadGraphics(for: [target])
-            completion?(succeeded)
-        }
+            label: label,
+            environment: target,
+            completion: { [weak self] succeeded in
+                self?.loadGraphics(for: [target])
+                completion?(succeeded)
+            },
+            // such as D3DMetal games running faster once Steam restarts
+            successMessage: { output in
+                output.split(separator: "\n").last { $0.hasSuffix("restarts.") }.map(String.init)
+                    ?? label + " complete"
+            })
     }
 
     /// Home lists games from environments that may not be selected.
@@ -125,14 +142,8 @@ extension GameBeyondModel {
     /// compare it with.
     func acceptGraphicsNotice() {
         guard let notice = graphicsNotice else { return }
-        let choice: String
-        switch notice.advice {
-        case .tryOther(let id, _, _): choice = id
-        case .goBack(let id, _, _): choice = id
-        case .stoppedEarly(let id): choice = id
-        }
         let options = graphicsByEnvironment[notice.environment]
-        setGraphics(options?.choiceToSet(choice, forGame: notice.appID) ?? choice,
+        setGraphics(options?.choiceToSet(notice.suggested, forGame: notice.appID) ?? notice.suggested,
                     environment: notice.environment, appID: notice.appID,
                     name: notice.name) { [weak self] succeeded in
             guard let self, succeeded else { return }

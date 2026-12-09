@@ -74,6 +74,12 @@ fi
 if [ "${1:-}" = reg ] && [ "${2:-}" = add ]; then
   exit 0
 fi
+# The last file imported, as text, for a test to read; C: is the prefix's drive_c.
+if [ "${1:-}" = reg ] && [ "${2:-}" = import ]; then
+  file="$WINEPREFIX/drive_c$(printf '%s' "$3" | sed 's/^[Cc]://; s|\\|/|g')"
+  iconv -f UTF-16 -t UTF-8 "$file" | tr -d '\r' > "$WINEPREFIX/last-import.reg"
+  exit "${GAMEBEYOND_TEST_REG_STATUS:-0}"
+fi
 # What an installer exits with, as `start /wait` passes it on.
 if [ "${1:-}" = start ]; then
   exit "${GAMEBEYOND_TEST_START_STATUS:-0}"

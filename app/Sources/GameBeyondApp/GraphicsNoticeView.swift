@@ -6,7 +6,15 @@ struct GraphicsNoticeView: View {
     let notice: GraphicsNotice
     @ObservedObject var model: GameBeyondModel
 
-    private var running: Bool { model.isRunning(notice.environment) }
+    /// Whether the change waits for the environment to stop. A launcher game's
+    /// mostly applies on its next Play.
+    private var waits: Bool {
+        guard model.isRunning(notice.environment) else { return false }
+        guard !notice.appID.isEmpty,
+              let options = model.graphicsByEnvironment[notice.environment] else { return true }
+        return !options.liveChoices(forGame: notice.appID)
+            .contains(options.choiceToSet(notice.suggested, forGame: notice.appID))
+    }
 
     private var message: String {
         switch notice.advice {
@@ -43,7 +51,7 @@ struct GraphicsNoticeView: View {
                 Text(message)
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
-                if running {
+                if waits {
                     Text("Stop \(model.selectedName) to change it.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -54,7 +62,7 @@ struct GraphicsNoticeView: View {
                 .buttonStyle(.glass)
             Button(action) { model.acceptGraphicsNotice() }
                 .buttonStyle(.glassProminent)
-                .disabled(running || model.isBusy(notice.environment))
+                .disabled(waits || model.isBusy(notice.environment))
         }
         .controlSize(.regular)
         .padding(14)

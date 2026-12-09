@@ -467,11 +467,15 @@ launch_gamebeyond() {
   args+=("$@")
   log_dir="$WRAPPER/Contents/SharedSupport/Logs"
   mkdir -p "$log_dir"
-  local started="$log_dir/.wine-started.$$" job reason
+  local started="$log_dir/.wine-started.$$" job reason record_vulkan=''
+  # a launcher started now hands its environment to every game it starts
+  environment_steam_running || record_vulkan=1
+  sync_native_first
   /bin/rm -f "$started"
   (
     cd "$directory"
     WINE_STARTED_MARKER="$started"
+    RECORD_GAMES_VULKAN="$record_vulkan"
     run_gamebeyond_wine "${args[@]}"
   ) </dev/null >"$log_dir/GameBeyondEngine.log" 2>&1 &
   job=$!
@@ -504,6 +508,16 @@ steam_running() {
   processes=$(process_list)
   # Windows file names are case-insensitive; Steam runs as Steam.exe or steam.exe.
   grep -qi '^ *[0-9][0-9]* C:\\Program Files (x86)\\Steam\\Steam\.exe' <<<"$processes"
+}
+
+# Steam of this environment: its process, named as steam_running reads it,
+# mapping this environment's engine. steam_running matches any environment's.
+environment_steam_running() {
+  local steam_pids
+  steam_pids=$(process_list | grep -i '^ *[0-9][0-9]* C:\\Program Files (x86)\\Steam\\Steam\.exe' |
+    awk '{print $1}') || true
+  [[ -n "$steam_pids" ]] || return 1
+  grep -qxF -f <(printf '%s\n' $steam_pids) <<<"$(environment_wine_pids)"
 }
 
 require_stopped() {
@@ -559,6 +573,8 @@ stop_environment() {
   fi
   reap_environment_processes
   server_running && die 'GameBeyondEngine did not stop'
+  # what the launcher handed its games ends with it
+  plutil -remove 'GameBeyond Launcher Vulkan' "$PLIST" 2>/dev/null || true
   unmap_installer_drive
   clear_installer_folder
   detach_environment_disc

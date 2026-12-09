@@ -44,6 +44,24 @@ func testGraphics(_ t: inout Harness) {
         t.expect(false, "failed to parse custom graphics")
     }
 
+    let liveJSON = """
+    {"environment": {"choice": "auto", "available": ["auto", "builtin"]},
+     "games": {"620": {"choice": "dxvk"}, "70": {"choice": "builtin"}},
+     "gameAvailable": ["auto", "dxvk", "dxmt", "builtin"], "gameLive": ["auto", "dxmt"]}
+    """
+    if let options = GraphicsOptions.parse(liveJSON) {
+        t.expectEqual(options.liveChoices(forGame: "620"), ["auto", "dxvk", "dxmt"],
+                      "while the launcher runs, a game keeps its own choice beside the live ones")
+        t.expectEqual(options.liveChoices(forGame: "440"), ["auto", "dxmt"],
+                      "and is offered only what applies on its next Play")
+        t.expect(options.liveChoices(forGame: "70").isEmpty,
+                 "a game on Built-in changes only with the launcher stopped")
+    } else {
+        t.expect(false, "failed to parse live graphics")
+    }
+    t.expectEqual(GraphicsOptions.parse(launcherJSON)?.liveChoices(forGame: "780310"), ["dxvk"],
+                  "an older runtime without gameLive offers only the game's own choice")
+
     let bare = GraphicsOptions.parse("""
     {"environment": {"choice": "auto", "available": ["auto", "builtin"]}}
     """)

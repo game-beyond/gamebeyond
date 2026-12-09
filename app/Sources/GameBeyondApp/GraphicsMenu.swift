@@ -94,17 +94,27 @@ struct GameGraphicsMenu: View {
     let options: GraphicsOptions
     @ObservedObject var model: GameBeyondModel
 
-    private var locked: Bool { model.isBusy(environment) || model.isRunning(environment) }
+    private var launcherRunning: Bool { model.isRunning(environment) }
+    private var gameRunning: Bool { model.isRunning(game) }
+    /// Most choices apply on the game's next Play while the launcher runs.
+    private var choices: [String] {
+        launcherRunning ? options.liveChoices(forGame: game.appID) : options.gameChoices
+    }
+    private var locked: Bool { model.isBusy(environment) || gameRunning || choices.isEmpty }
     private var launcher: String {
         model.clients.first { $0.id == environment }?.name ?? "the launcher"
     }
 
     var body: some View {
         Menu("Graphics", systemImage: "cube.transparent") {
-            if model.isRunning(environment) {
+            if gameRunning {
+                Text("Quit \(game.name) to change this")
+            } else if choices.isEmpty {
                 Text("Stop \(launcher) to change this")
+            } else if choices.count < options.gameChoices.count {
+                Text("Stop \(launcher) for the other choices")
             }
-            GraphicsPicker(choices: options.gameChoices,
+            GraphicsPicker(choices: choices.isEmpty ? options.gameChoices : choices,
                            current: options.choice(forGame: game.appID),
                            automatic: options.inUse(forGame: "")) {
                 model.setGraphics($0, environment: environment, appID: game.appID,
