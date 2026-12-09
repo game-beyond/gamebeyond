@@ -184,6 +184,11 @@ struct GameTile: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 GameArt(game: game, iconSize: 56, model: model)
+                    .overlay(alignment: .bottomTrailing) {
+                        if let layer = model.graphicsLayer(for: game) {
+                            LayerBadge(layer: layer)
+                        }
+                    }
                     .overlay {
                         ZStack {
                             RoundedRectangle(cornerRadius: GameArt.cornerRadius)
@@ -217,6 +222,23 @@ struct GameTile: View {
         .help(game.name)
         .disabled(model.isBusy(game.environment))
         .gameMenu(game, model: model)
+    }
+}
+
+/// The graphics layer drawing a game, small in its poster's corner.
+private struct LayerBadge: View {
+    let layer: String
+
+    var body: some View {
+        Text(GraphicsChoice.shortName(layer))
+            .font(.system(size: 9, weight: .medium))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .glassEffect(.regular, in: .capsule)
+            .padding(6)
+            .accessibilityLabel("Graphics: " + GraphicsChoice.name(layer))
     }
 }
 

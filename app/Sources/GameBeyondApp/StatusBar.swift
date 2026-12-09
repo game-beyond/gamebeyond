@@ -3,16 +3,22 @@ import SwiftUI
 
 /// The window's foot, under the sidebar and the page alike: every disk games
 /// are kept on and how full it is, so room is never something to go and find;
-/// and a warning when the Mac lacks something games need.
+/// what the selected game runs through; and a warning when the Mac lacks
+/// something games need.
 struct StatusBar: View {
     @ObservedObject var model: GameBeyondModel
 
     private var engineMissing: Bool { model.system?.needsEngine == true }
+    /// Only on a game's or launcher's own page, once its status is read.
+    private var showsChain: Bool {
+        !model.showingHome && !model.showingCustom && model.detailsLoaded && model.wrapperExists
+    }
 
     var body: some View {
         HStack(spacing: 20) {
             ForEach(model.disks) { DiskItem(disk: $0) }
             Spacer(minLength: 8)
+            if showsChain { ChainItem(chain: model.selectedChain) }
             if let waiting = model.updateWaiting {
                 Label(waiting, systemImage: "arrow.down.circle")
                     .lineLimit(1)
@@ -78,6 +84,35 @@ private struct DiskItem: View {
         .lineLimit(1)
         .fixedSize()
         .help(help)
+    }
+}
+
+/// The graphics layer, DLSS when on, and quietly the engine version: one
+/// line that gives way first when the bar is short of room.
+private struct ChainItem: View {
+    let chain: GraphicsChain
+
+    private var help: String {
+        var parts: [String] = []
+        if let layer = chain.layer {
+            parts.append("Graphics drawn with " + GraphicsChoice.name(layer)
+                         + (chain.upscaling ? ", with DLSS upscaling" : ""))
+        }
+        if let version = chain.engineVersion { parts.append("Windows engine " + version) }
+        return parts.joined(separator: ". ")
+    }
+
+    var body: some View {
+        let lead = [chain.layer.map(GraphicsChoice.shortName), chain.upscaling ? "DLSS on" : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+        let engine = chain.engineVersion.map { (lead.isEmpty ? "" : " · ") + "Engine " + $0 } ?? ""
+        if !lead.isEmpty || !engine.isEmpty {
+            Text("\(lead)\(Text(engine).foregroundStyle(.tertiary))")
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(-1)
+                .help(help)
+        }
     }
 }
 
