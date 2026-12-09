@@ -20,7 +20,7 @@ client_catalog() {
 battlenet|Battle.net|https://www.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=LIVE|Battle.net-Setup.exe|Program Files (x86)/Battle.net/Battle.net.exe
 ea|EA app|https://origin-a.akamaihd.net/EA-Desktop-Client-Download/installer-releases/EAappInstaller.exe|EAappInstaller.exe|Program Files/Electronic Arts/EA Desktop/EA Desktop/EADesktop.exe
 epic|Epic Games Store|https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi|EpicGamesLauncherInstaller.msi|Program Files/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe
-gog|GOG Galaxy|https://webinstallers.gog-statics.com/download/GOG_Galaxy_2.0.exe|GOG_Galaxy_2.0.exe|Program Files (x86)/GOG Galaxy/GalaxyClient.exe
+gog|GOG Galaxy|https://webinstallers.gog-statics.com/download/GOG_Galaxy_2.0.exe|GOG_Galaxy_2.0.exe|Program Files/GOG Galaxy/GalaxyClient.exe
 rockstar|Rockstar Games Launcher|https://gamedownloads.rockstargames.com/public/installer/Rockstar-Games-Launcher.exe|Rockstar-Games-Launcher.exe|Program Files/Rockstar Games/Launcher/Launcher.exe
 steam|Steam|https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe|SteamSetup.exe|Program Files (x86)/Steam/steam.exe
 ubisoft|Ubisoft Connect|https://ubistatic3-a.akamaihd.net/orbit/launcher_installer/UbisoftConnectInstaller.exe|UbisoftConnectInstaller.exe|Program Files (x86)/Ubisoft/Ubisoft Game Launcher/upc.exe
@@ -583,6 +583,28 @@ prepare_rockstar_ui() {
     mv -f "$staged" "$target"
   fi
   printf 'Rockstar sign-in compatibility fix is ready.\n'
+}
+
+# GOG Galaxy is Qt WebEngine (Chromium) with its GPU in-process. On Wine its
+# compositor aborts setting up GPU compositing (int3 in Qt6WebEngineCore on
+# VizCompositorThread) seconds after the sign-in window opens, taking the client
+# down. GOG overwrites QTWEBENGINE_CHROMIUM_FLAGS from its own setting, a map of
+# switches in the global config, so the switches go there. Before every launch:
+# GOG may rewrite the file.
+GOG_CHROMIUM_SWITCHES='{"--disable-renderer-accessibility": "", "--disable-gpu": "", "--disable-gpu-compositing": ""}'
+
+prepare_gog_ui() {
+  local config="$WRAPPER/Contents/drive_c/ProgramData/GOG.com/Galaxy/config.json" staged
+  mkdir -p "$(dirname "$config")"
+  [[ -s "$config" ]] || printf '{}\n' > "$config"
+  staged="$config.gamebeyond-new.$$"
+  if ! /usr/bin/jq --argjson switches "$GOG_CHROMIUM_SWITCHES" \
+      '.chromiumClientAppArguments = $switches' "$config" > "$staged"; then
+    /bin/rm -f "$staged"
+    printf 'warning: GOG Galaxy settings could not be read; its window may close on start\n' >&2
+    return 0
+  fi
+  mv -f "$staged" "$config"
 }
 
 # Steam's installer leaves only a bootstrapper; its UI helpers arrive with the
