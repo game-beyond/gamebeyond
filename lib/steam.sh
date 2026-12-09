@@ -41,10 +41,11 @@ client_name() {
 # requests VK_KHR_win32_surface from Wine/MoltenVK, and terminates its GPU
 # process because that Windows surface extension cannot exist on macOS.
 # Steam's NSIS installer has nothing to choose; run silently, it no longer
-# waits on a window that can open behind everything else.
+# waits on a window that can open behind everything else. Ubisoft Connect's
+# is NSIS too, and otherwise sits on its language and licence pages.
 client_installer_args() {
   case "$1" in
-    steam) printf '%s\n' /S ;;
+    steam|ubisoft) printf '%s\n' /S ;;
   esac
 }
 
