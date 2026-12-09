@@ -68,6 +68,7 @@ extension GameBeyondModel {
     func changeSelection(to id: String) {
         guard selected != id else { return }
         selected = id
+        gameTab = .games
         runningGame = nil
         if let remembered = readings[id] {
             applyDetails(remembered)
