@@ -71,7 +71,6 @@ set_environment_graphics() {
   require_stopped
   offered "$choice" "$(environment_graphics_available)" ||
     die "graphics must be one of: $(environment_graphics_available | paste -sd' ' -)"
-  is_launcher || require_graphics_fit "" "$choice"
   if is_launcher; then
     case "$choice" in
       auto) [[ -z "$(d3dmetal_latest)" ]] || set_d3dmetal on >/dev/null ;;
@@ -158,7 +157,6 @@ set_game_graphics() {
   offered "$choice" "$(game_graphics_available)" ||
     die "graphics for a game must be one of: $(game_graphics_available | paste -sd' ' -)"
   folder=$(game_folder "$appid")
-  require_graphics_fit "$appid" "$choice"
   previous=$(game_graphics_choice "$appid")
   if [[ "$previous" == builtin ]] || ! offered "$choice" "$(game_graphics_live)"; then
     [[ "$choice" != builtin && "$previous" != builtin ]] || waits=Built-in
@@ -437,11 +435,20 @@ game_graphics_live() {
 
 graphics_json() {
   require_wrapper
-  /usr/bin/jq -nc --argjson games "$(graphics_games)" \
-    --arg choice "$(environment_graphics_choice)" \
+  local choice environment_available game_available choices='' offered
+  choice=$(environment_graphics_choice)
+  environment_available=$(environment_graphics_available)
+  game_available=$(game_graphics_available)
+  offered=$environment_available
+  if is_launcher; then
+    choices=$(game_graphics_choices)
+    offered=$game_available
+  fi
+  /usr/bin/jq -nc --argjson games "$(graphics_games "$offered" "$choices" "$choice")" \
+    --arg choice "$choice" \
     --arg effective "$(environment_graphics_effective)" \
-    --arg environment_available "$(environment_graphics_available)" \
-    --arg game_available "$(game_graphics_available)" \
+    --arg environment_available "$environment_available" \
+    --arg game_available "$game_available" \
     --arg game_live "$(game_graphics_live)" '
     def lines: split("\n") | map(select(length > 0));
     {environment: {choice: $choice, effective: $effective,

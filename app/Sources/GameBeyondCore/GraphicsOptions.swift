@@ -10,31 +10,23 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
         public let available: [String]
     }
 
-    /// One game, keyed by Steam app id, or "" for a game of your own. All but
-    /// `choice` are absent from a runtime that predates them, and for a game
-    /// with a saved choice that is no longer installed.
+    /// One installed game, keyed by Steam app id, or "" for a game of your own.
     public struct Game: Equatable, Sendable, Decodable {
         public let choice: String
         /// Direct3D versions its files import; empty is unknown.
-        public let direct3d: [Int]?
-        public let dotnet: Bool?
-        /// The choices that can run it.
-        public let available: [String]?
-        /// The layer that actually draws it: d3dmetal, dxvk, dxmt or builtin.
+        public let direct3d: [Int]
+        /// The choices worth offering it: those that can run it, Built-in
+        /// and its saved choice.
+        public let available: [String]
+        /// Whether its saved choice can run it.
+        public let choiceFits: Bool
+        /// A Direct3D 12 game, and D3DMetal is not added on this Mac.
+        public let d3dmetalMissing: Bool
+        /// What draws it, when known: d3dmetal, dxvk, dxmt or builtin.
         public let layer: String?
-        /// Whether that layer can run it.
-        public let works: Bool?
-        /// The layer Automatic would draw it with.
+        /// What Automatic would draw it with, when known.
         public let automatic: String?
-        /// Automatic would draw it with D3DMetal, which is not added.
-        public let d3dmetalMissing: Bool?
-        /// Known-good settings checked on a Mac, when there are any.
-        public let profile: Profile?
-    }
-
-    public struct Profile: Equatable, Sendable, Decodable {
-        public let graphics: String?
-        public let avoid: [String]?
+        /// Its profile's note, settings checked on a Mac.
         public let note: String?
     }
 
@@ -87,11 +79,11 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
         return choices(forGame: appID).filter { gameLive.contains($0) || $0 == current }
     }
 
-    /// What actually draws the game: the runtime's word for it, else its own
-    /// choice, the environment's, or what "auto" resolves to. Nil when that is
-    /// unknown. An empty `appID` is the environment's own game.
+    /// What draws the game: for a listed game, the runtime's word, nil when
+    /// unknown; else its own choice, the environment's, or what "auto"
+    /// resolves to. An empty `appID` is the environment's own game.
     public func inUse(forGame appID: String) -> String? {
-        if let layer = games[appID]?.layer { return layer }
+        if let game = games[appID] { return game.layer }
         let own = appID.isEmpty ? "auto" : choice(forGame: appID)
         if own != "auto" { return own }
         if environment.choice != "auto" { return environment.choice }
@@ -104,37 +96,30 @@ public struct GraphicsOptions: Equatable, Sendable, Decodable {
         id == automatic(forGame: appID) ? "auto" : id
     }
 
-    /// The choices offered to one game: those that can run it, or, from a
-    /// runtime that does not say, a launcher game's list or the environment's
-    /// for a game of your own.
+    /// The choices offered to one game: a listed game's own, else a launcher
+    /// game's list or the environment's for a game of your own.
     public func choices(forGame appID: String) -> [String] {
         if appID.isEmpty { return environmentChoices }
-        return games[appID]?.available.map { available in Self.ids.filter(available.contains) }
-            ?? gameChoices
+        return games[appID].map { game in Self.ids.filter(game.available.contains) } ?? gameChoices
     }
 
     /// What Automatic draws the game with, when known.
     public func automatic(forGame appID: String) -> String? {
-        if let automatic = games[appID]?.automatic { return automatic }
+        if let game = games[appID] { return game.automatic }
         if !appID.isEmpty, environment.choice != "auto" { return environment.choice }
         return environment.effective.flatMap { $0.isEmpty || $0 == "auto" ? nil : $0 }
     }
 
-    /// The game's saved choice when it cannot run the game: kept, not offered.
+    /// The game's saved choice when it looks unable to run the game: kept and
+    /// still offered, with a note.
     public func unfitChoice(forGame appID: String) -> String? {
-        guard let game = games[appID], let available = game.available,
-              game.choice != "auto", !available.contains(game.choice) else { return nil }
+        guard let game = games[appID], !game.choiceFits else { return nil }
         return game.choice
     }
 
-    /// The games Automatic would draw with D3DMetal, were it added, by key.
+    /// The Direct3D 12 games here that D3DMetal, not added, would draw.
     public var missingD3DMetal: [String] {
-        games.filter { $0.value.d3dmetalMissing == true }.keys.sorted()
-    }
-
-    /// False only when the runtime says nothing it uses can run the game.
-    public func works(forGame appID: String) -> Bool {
-        games[appID]?.works ?? true
+        games.filter { $0.value.d3dmetalMissing }.keys.sorted()
     }
 }
 

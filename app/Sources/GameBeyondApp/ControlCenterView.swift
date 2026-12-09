@@ -311,8 +311,6 @@ struct ControlCenterView: View {
         } else {
             bigButton("Play", symbol: "play.fill") { model.launchSelected() }
                 .keyboardShortcut(.return, modifiers: [.command])
-                // a game of your own that nothing here can run; the notice says why
-                .disabled(model.selectedIsCustom && model.graphics?.works(forGame: "") == false)
         }
     }
 

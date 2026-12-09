@@ -87,38 +87,37 @@ func testGameDetection(_ t: inout Harness) {
 
     t.expectEqual(GameDetection.direct3d(imports: ["d3d10_1.dll", "d3d11.dll", "dxgi.dll", "d3d10core.dll"]),
                   [10, 11], "Direct3D versions are named by their DLLs, dxgi by none")
+    t.expectEqual(GameDetection.direct3d(imports: ["d3d12.dll", "vulkan-1.dll"]), [],
+                  "a program also importing Vulkan is unknown")
+    t.expectEqual(GameDetection.direct3d(imports: ["d3d9.dll", "d3d11.dll"]), [],
+                  "and so is one naming versions no one layer serves together")
 
     // a Steam-like game: a small .NET launcher, a large DirectX 9 game
     _ = program("batman/Binaries/BmLauncher.exe", windowsProgram(imports: ["mscoree.dll"], dotNet: true))
     _ = program("batman/Binaries/ShippingPC-BmGame.exe", windowsProgram(imports: ["d3d9.dll"], padding: 4096))
+    _ = program("batman/Binaries/ModTool.exe", windowsProgram(imports: ["mscoree.dll"], dotNet: true))
     _ = program("batman/_CommonRedist/huge.exe", windowsProgram(imports: ["d3d12.dll"], padding: 65536))
-    _ = program("batman/Binaries/UnrealCrashReporter.exe", windowsProgram(imports: ["d3d11.dll"], padding: 65536))
-    scratch.write("""
-        "InstallScript"
-        {
-            // comment
-            "Run Process"
-            {
-                "DirectX" { "process 1" "%INSTALLDIR%\\\\_CommonRedist\\\\DXSETUP.exe" }
-                ".NET 3.5" { "process 1" "dotnetfx35.exe" }
-            }
-            "Registry" { "HKEY_LOCAL_MACHINE\\\\Software" { "string" { "x" "y" } } }
-        }
-        """, scratch.root + "/batman/installscript.vdf")
+    _ = program("batman/Binaries/CrashReportClient.exe", windowsProgram(imports: ["d3d11.dll"], padding: 65536))
     let batman = GameDetection.detect(path: scratch.root + "/batman/")
-    t.expectEqual(batman.program, "Binaries/ShippingPC-BmGame.exe",
+    t.expectEqual(batman.program, scratch.root + "/batman/Binaries/ShippingPC-BmGame.exe",
                   "the main program is the largest, past redistributables and crash reporters")
     t.expectEqual(batman.direct3d, [9], "its Direct3D version is what it imports")
     t.expect(batman.dotnet, "a .NET launcher beside it makes the game .NET")
-    t.expectEqual(batman.redistributables, [".NET 3.5", "DirectX"],
-                  "installscript.vdf's Run Process names what it installs")
+    _ = program("tool/Game.exe", windowsProgram(imports: ["d3d11.dll"], padding: 4096))
+    _ = program("tool/Editor.exe", windowsProgram(imports: ["mscoree.dll"], dotNet: true))
+    t.expect(!GameDetection.detect(path: scratch.root + "/tool").dotnet,
+             "any other .NET program beside it does not")
+    _ = program("crash/TheCrashSite.exe", windowsProgram(imports: ["d3d11.dll"], padding: 4096))
+    t.expectEqual(GameDetection.detect(path: scratch.root + "/crash").direct3d, [11],
+                  "a game whose name holds \"crash\" is still its own main program")
 
     // the program imports none: the DLLs beside it say, a placed renderer not
     _ = program("unity/Game.exe", windowsProgram(imports: ["kernel32.dll"], padding: 8192))
     _ = program("unity/UnityPlayer.dll", windowsProgram(imports: ["d3d11.dll"]))
     _ = program("unity/d3d9.dll", windowsProgram(imports: ["d3d11.dll", "d3d9.dll"]))
+    mkfifo(scratch.root + "/unity/pipe.dll", 0o644)
     let unity = GameDetection.detect(path: scratch.root + "/unity")
-    t.expectEqual(unity.direct3d, [11], "a program importing none takes its DLLs' versions")
+    t.expectEqual(unity.direct3d, [11], "a program importing none takes its DLLs' versions, past a pipe")
     t.expect(!unity.dotnet, "and is not .NET")
 
     _ = program("packed/Game.exe", windowsProgram(imports: ["kernel32.dll"]))
@@ -127,6 +126,45 @@ func testGameDetection(_ t: inout Harness) {
     t.expectEqual(GameDetection.detect(path: scratch.root + "/missing"), GameDetection(),
                   "a folder that is not there is unknown")
     let own = GameDetection.detect(path: scratch.root + "/batman/Binaries/BmLauncher.exe")
-    t.expect(own.dotnet && own.program == "BmLauncher.exe",
-             "a game of your own is read from the program it starts")
+    t.expect(own.dotnet, "a game of your own is read from the program it starts")
+
+    testGameDetectionCache(&t, scratch: scratch)
+}
+
+func testGameDetectionCache(_ t: inout Harness, scratch: Scratch) {
+    print("game detection cache")
+    let file = scratch.root + "/detection.jsonl"
+    let game = scratch.root + "/cached"
+    let main = game + "/Game.exe"
+    try? FileManager.default.createDirectory(atPath: game, withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: main, contents: windowsProgram(imports: ["d3d11.dll"]))
+    var reads = 0
+    let cache = GameDetectionCache(file: file) { reads += 1; return GameDetection.detect(path: $0) }
+    let request = GameDetectionCache.Request(key: "1", flags: "4", path: game)
+    t.expectEqual(cache.answers([request])["1"]?.direct3d, [11], "a game is read")
+    _ = cache.answers([request])
+    t.expectEqual(reads, 1, "and kept while nothing changed")
+    _ = cache.answers([GameDetectionCache.Request(key: "1", flags: "1026", path: game)])
+    t.expectEqual(reads, 2, "read again when Steam's state for it changes")
+    FileManager.default.createFile(atPath: main, contents: windowsProgram(imports: ["d3d9.dll"], padding: 64))
+    let updated = GameDetectionCache.Request(key: "1", flags: "1026", path: game)
+    t.expectEqual(cache.answers([updated])["1"]?.direct3d, [9], "and when its program changes")
+
+    // killed partway: the game being read is unknown from then on
+    let hung = GameDetectionCache.Request(key: "2", flags: "4", path: scratch.root + "/hung")
+    let line = #"{"flags":"4","key":"2","path":"\#(hung.path)","pending":true}"# + "\n"
+    if let handle = FileHandle(forWritingAtPath: file) {
+        handle.seekToEndOfFile()
+        handle.write(Data(line.utf8))
+        handle.closeFile()
+    }
+    reads = 0
+    let answers = cache.answers([updated, hung])
+    t.expectEqual(answers["2"], GameDetection(), "a reading that never finished is unknown")
+    t.expectEqual(reads, 0, "and is not tried again on every read")
+    _ = cache.answers([updated])
+    let lines = (try? String(contentsOfFile: file, encoding: .utf8))?.split(separator: "\n").count
+    t.expectEqual(lines, 1, "a game no longer asked for is forgotten, one line kept per game")
+    FileManager.default.createFile(atPath: file, contents: Data("not json\n".utf8))
+    t.expectEqual(cache.answers([updated])["1"]?.direct3d, [9], "an unreadable cache is read afresh")
 }

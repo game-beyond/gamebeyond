@@ -31,16 +31,15 @@ enum GraphicsChoice {
         return "\(name(id)) (\(name(automatic)))"
     }
 
-    /// What is wrong with the game's graphics, in a sentence: a saved choice
-    /// that cannot run it, or nothing here that can.
+    /// A saved choice that looks unable to run the game, in a sentence.
     static func problem(_ options: GraphicsOptions, game appID: String) -> String? {
-        let unfit = options.unfitChoice(forGame: appID)
-        if !options.works(forGame: appID) {
-            return unfit.map { "\(name($0)) can't run this game. Choose Automatic." }
-                ?? "This game needs Apple's D3DMetal."
+        guard let unfit = options.unfitChoice(forGame: appID) else { return nil }
+        let versions = options.games[appID]?.direct3d.map { "DirectX \($0)" }
+            .joined(separator: " and ") ?? ""
+        if let layer = options.inUse(forGame: appID), layer != unfit {
+            return "\(name(unfit)) can't draw \(versions), so \(name(layer)) does."
         }
-        guard let unfit, let layer = options.inUse(forGame: appID) else { return nil }
-        return "\(name(unfit)) can't run this game, so it uses \(name(layer))."
+        return "\(name(unfit)) may not run this game (\(versions))."
     }
 
     /// The menu's title: the choice, or what draws the game in its place.
@@ -105,7 +104,7 @@ struct GraphicsRow: View {
                         ? GraphicsChoice.current(options, game: "", choice: options.environment.choice)
                         : GraphicsChoice.label(options.environment.choice, automatic: automatic)) {
                 if let problem { Text(problem) }
-                if model.selectedIsCustom, let note = options.games[""]?.profile?.note { Text(note) }
+                if model.selectedIsCustom, let note = options.games[""]?.note { Text(note) }
                 GraphicsPicker(choices: options.environmentChoices,
                                current: options.environment.choice,
                                automatic: automatic) { model.setGraphics($0) }
@@ -139,7 +138,7 @@ struct GameGraphicsMenu: View {
             if let problem = GraphicsChoice.problem(options, game: game.appID) {
                 Text(problem)
             }
-            if let note = options.games[game.appID]?.profile?.note { Text(note) }
+            if let note = options.games[game.appID]?.note { Text(note) }
             if gameRunning {
                 Text("Quit \(game.name) to change this")
             } else if choices.isEmpty {

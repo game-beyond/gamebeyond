@@ -20,17 +20,16 @@ check "no games, nothing detected" '{}' "$(run detect)"
 steam_game 35140 Batman
 BATMAN="$STEAM_DIR/steamapps/common/Batman"
 mkdir -p "$BATMAN/Binaries"
-make_importing_exe "$BATMAN/Binaries/BmLauncher.exe" --dotnet mscoree.dll
+make_importing_exe "$BATMAN/BmLauncher.exe" --dotnet mscoree.dll
 make_importing_exe "$BATMAN/Binaries/ShippingPC-BmGame.exe" --size 9000 KERNEL32.dll d3d9.dll
-printf '"InstallScript"\n{\n\t"Run Process"\n\t{\n\t\t"DirectX"\n\t\t{\n\t\t}\n\t}\n}\n' > "$BATMAN/installscript.vdf"
 steam_game 203160 'Tomb Raider'
-make_importing_exe "$STEAM_DIR/steamapps/common/Tomb Raider/TombRaider.exe" d3d11.dll dxgi.dll
+TOMB="$STEAM_DIR/steamapps/common/Tomb Raider/TombRaider.exe"
+make_importing_exe "$TOMB" d3d11.dll dxgi.dll
 steam_game 999 Empty
-check "a Steam game's program, Direct3D, .NET launcher and redistributables" \
-  '{"direct3d":[9],"dotnet":true,"program":"Binaries/ShippingPC-BmGame.exe","redistributables":["DirectX"]}' \
+check "a Steam game's Direct3D, and its .NET launcher" '{"direct3d":[9],"dotnet":true}' \
   "$(run detect | jq -cS '.["35140"]')"
 check "each installed game" '[11]' "$(run detect | jq -c '.["203160"].direct3d')"
-check "a game with no program is unknown" '{"direct3d":[],"dotnet":false,"redistributables":[]}' \
+check "a game with no program is unknown" '{"direct3d":[],"dotnet":false}' \
   "$(run detect | jq -cS '.["999"]')"
 
 run_env mygame new-env 'My Game' >/dev/null
@@ -43,17 +42,27 @@ check "a game of your own is read from its program, under an empty key" '[12]' \
   "$(run_env my-game detect | jq -c '.[""].direct3d')"
 
 printf 'detection cache\n'
-CACHE="$ROOT/Environments/steam.app/Contents/SharedSupport/game-detection.json"
-check "what was read is kept" '["203160","35140","999"]' "$(jq -c '.games | keys' "$CACHE")"
-make_importing_exe "$STEAM_DIR/steamapps/common/Tomb Raider/TombRaider.exe" d3d12.dll
-check "and not read again while the game is unchanged" '[11]' "$(run detect | jq -c '.["203160"].direct3d')"
+CACHE="$ROOT/Environments/steam.app/Contents/SharedSupport/game-detection.jsonl"
+check "what was read is kept, a line a game" '203160 35140 999' "$(jq -r .key "$CACHE" | sort | paste -sd' ' -)"
+touch -r "$TOMB" "$ROOT/stamp"
+make_importing_exe "$TOMB" d3d12.dll
+touch -r "$ROOT/stamp" "$TOMB"
+check "and not read again while its program is unchanged" '[11]' "$(run detect | jq -c '.["203160"].direct3d')"
 touch -t 203001010000 "$STEAM_DIR/steamapps/appmanifest_203160.acf"
-check "an update to the game reads it again" '[12]' "$(run detect | jq -c '.["203160"].direct3d')"
+check "nor while Steam rewrites its manifest, downloading" '[11]' "$(run detect | jq -c '.["203160"].direct3d')"
+sed -i '' 's/"installdir"/"StateFlags"\t\t"4"\n\t"installdir"/' "$STEAM_DIR/steamapps/appmanifest_203160.acf"
+check "Steam's state for it changing reads it again" '[12]' "$(run detect | jq -c '.["203160"].direct3d')"
+make_importing_exe "$TOMB" d3d10.dll
+touch -t 203101010000 "$TOMB"
+check "and so does its program changing" '[10]' "$(run detect | jq -c '.["203160"].direct3d')"
 rm -rf "$STEAM_DIR/steamapps/common/Empty" "$STEAM_DIR/steamapps/appmanifest_999.acf"
 run detect >/dev/null
-check "a removed game is forgotten" '["203160","35140"]' "$(jq -c '.games | keys' "$CACHE")"
-printf 'not json' > "$CACHE"
+check "a removed game is forgotten" '203160 35140' "$(jq -r .key "$CACHE" | sort | paste -sd' ' -)"
+printf 'not json\n' > "$CACHE"
 check "an unreadable record is read afresh" '[9]' "$(run detect | jq -c '.["35140"].direct3d')"
+printf '{"flags":"","key":"35140","path":"%s","pending":true}\n' "$BATMAN" >> "$CACHE"
+check "a reading cut short is unknown, not read again on every poll" '[]' \
+  "$(run detect | jq -c '.["35140"].direct3d')"
 
 printf '.NET before play\n'
 make_importing_exe "$OWN/Game.exe" --dotnet mscoree.dll
@@ -63,6 +72,10 @@ check_true "a .NET game of your own adds .NET before it starts" \
   "$(grep -c 'This game needs .NET; adding it first.' <<<"$DOTNET_OUT")"
 check "and when that fails, says so in one line" "1" "$(grep -c '^warning: could not add .NET' <<<"$DOTNET_OUT")"
 check "and starts it anyway" "0" "$(grep -c '^error:' <<<"$DOTNET_OUT")"
+run_env my-game stop >/dev/null
+DOTNET_OUT=$(GAMEBEYOND_WINE_MONO_URL=https://127.0.0.1:9/wine-mono.msi run_env my-game launch)
+check "a failure is not tried again on the next Play" "0" "$(grep -c 'adding it first' <<<"$DOTNET_OUT")"
+check "which says where to add it instead" "1" "$(grep -c 'Windows extras' <<<"$DOTNET_OUT")"
 run_env my-game stop >/dev/null
 MONO="$ROOT/Environments/my-game.app/Contents/SharedSupport/prefix/drive_c/windows/mono/mono-2.0/bin"
 mkdir -p "$MONO" && : > "$MONO/libmono-2.0-x86.dll"

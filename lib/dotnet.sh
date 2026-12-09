@@ -23,7 +23,7 @@ ensure_wine_mono_installer() {
   [[ "$actual" != "$WINE_MONO_SHA256" ]] || return 0
   mkdir -p "$(dirname "$WINE_MONO_INSTALLER")"
   printf 'Downloading Wine Mono %s...\n' "$WINE_MONO_VERSION"
-  curl --fail --location --progress-bar --proto '=https,file' --proto-redir '=https' --tlsv1.2 \
+  curl --fail --location --progress-bar --connect-timeout 20 --max-time 900 --proto '=https,file' --proto-redir '=https' --tlsv1.2 \
     "${GAMEBEYOND_WINE_MONO_URL:-$WINE_MONO_URL}" --output "$temporary" ||
     die 'could not download Wine Mono'
   actual=$(shasum -a 256 "$temporary" | awk '{print $1}')

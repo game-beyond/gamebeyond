@@ -1,8 +1,7 @@
 {
   "steam": {
-    "203160": {"avoid": ["d3dmetal", "dxvk"], "note": "Tomb Raider: a black screen on D3DMetal, and DXVK lost the device."},
-    "780310": {"graphics": "d3dmetal", "note": "The Riftbreaker: runs on D3DMetal, not DXVK."},
-    "1174180": {"graphics": "d3dmetal", "note": "Red Dead Redemption 2: runs on D3DMetal."}
-  },
-  "programs": {}
+    "203160": {"avoid": ["d3dmetal"], "note": "Tomb Raider shows a black screen on D3DMetal."},
+    "780310": {"graphics": "d3dmetal", "note": "The Riftbreaker runs on D3DMetal, not DXVK."},
+    "1174180": {"graphics": "d3dmetal", "note": "Red Dead Redemption 2 runs on D3DMetal."}
+  }
 }

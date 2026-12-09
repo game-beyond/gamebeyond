@@ -9,7 +9,10 @@ public struct PortableExecutable: Equatable, Sendable {
     public let isDotNet: Bool
 
     public init?(path: String) {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        // a regular file only: opening a pipe named like a DLL waits forever
+        var status = stat()
+        guard stat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+              let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         self.init { offset, count in
             guard (try? handle.seek(toOffset: offset)) != nil,
