@@ -40,15 +40,16 @@ client_name() {
 # Direct3D renderer. Battle.net's CEF otherwise starts ANGLE's Vulkan backend,
 # requests VK_KHR_win32_surface from Wine/MoltenVK, and terminates its GPU
 # process because that Windows surface extension cannot exist on macOS.
-# Steam's NSIS installer has nothing to choose; run silently, it no longer
-# waits on a window that can open behind everything else. Epic's MSI wizard
-# otherwise sits on its first page waiting for a click.
+# Installers run without a click where they can: Steam and Ubisoft Connect
+# (NSIS) and Epic (MSI) silently; Battle.net past its language screen, which
+# the app's own settings change later. EA's would otherwise start the app
+# while the install is still being reported; it still needs one click.
 client_installer_args() {
   case "$1" in
-    steam) printf '%s\n' /S ;;
+    steam|ubisoft) printf '%s\n' /S ;;
     epic) printf '%s\n' /qn ;;
-    ea) printf "%s\n" "EAX_LAUNCH_CLIENT=0" ;;
-    battlenet) printf "%s\n" --lang=enUS ;;
+    battlenet) printf '%s\n' --lang=enUS ;;
+    ea) printf '%s\n' 'EAX_LAUNCH_CLIENT=0' ;;
   esac
 }
 
