@@ -1656,6 +1656,7 @@ case "$command" in
     case "$ENV_ID" in
       steam) prepare_steam_ui ;;
       rockstar) prepare_rockstar_launch ;;
+      gog) prepare_gog_ui ;;
     esac
     mount_remembered_disc
     launch_gamebeyond
