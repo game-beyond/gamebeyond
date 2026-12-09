@@ -54,3 +54,17 @@ run detect >/dev/null
 check "a removed game is forgotten" '["203160","35140"]' "$(jq -c '.games | keys' "$CACHE")"
 printf 'not json' > "$CACHE"
 check "an unreadable record is read afresh" '[9]' "$(run detect | jq -c '.["35140"].direct3d')"
+
+printf '.NET before play\n'
+make_importing_exe "$OWN/Game.exe" --dotnet mscoree.dll
+touch -t 203001010000 "$OWN/Game.exe"
+DOTNET_OUT=$(GAMEBEYOND_WINE_MONO_URL=https://127.0.0.1:9/wine-mono.msi run_env my-game launch)
+check_true "a .NET game of your own adds .NET before it starts" \
+  "$(grep -c 'This game needs .NET; adding it first.' <<<"$DOTNET_OUT")"
+check "and when that fails, says so in one line" "1" "$(grep -c '^warning: could not add .NET' <<<"$DOTNET_OUT")"
+check "and starts it anyway" "0" "$(grep -c '^error:' <<<"$DOTNET_OUT")"
+run_env my-game stop >/dev/null
+MONO="$ROOT/Environments/my-game.app/Contents/SharedSupport/prefix/drive_c/windows/mono/mono-2.0/bin"
+mkdir -p "$MONO" && : > "$MONO/libmono-2.0-x86.dll"
+check "with .NET there, nothing is added" "0" "$(run_env my-game launch | grep -c '.NET')"
+run_env my-game stop >/dev/null

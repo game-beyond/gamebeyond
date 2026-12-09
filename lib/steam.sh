@@ -324,6 +324,7 @@ play_game() {
   [[ "$appid" =~ ^[0-9]+$ ]] || die 'play requires a numeric Steam app id'
   [[ -f "$STEAM_ROOT/steam.exe" ]] || die 'Steam is not installed'
   require_game_runs "$appid"
+  ensure_game_dotnet "$appid"
 
   # The environment can be up with Steam gone, so wait on Steam itself rather
   # than on the wrapper having any processes at all.

@@ -78,3 +78,18 @@ pair_value() {
     shift 2
   done
 }
+
+# Before game KEY ("" for a game of your own) starts: .NET (Wine Mono) when
+# it or its launcher is a .NET program and this environment lacks it. Never
+# holds the game back: what goes wrong is one line.
+ensure_game_dotnet() {
+  [[ "$(game_detection | /usr/bin/jq -r --arg key "$1" '.[$key].dotnet // false')" == true ]] || return 0
+  ! dotnet_installed || return 0
+  if environment_running; then
+    printf 'warning: this game needs .NET: stop the environment and play again to add it\n' >&2
+    return 0
+  fi
+  printf 'This game needs .NET; adding it first.\n'
+  ( install_dotnet ) >/dev/null 2>&1 ||
+    printf 'warning: could not add .NET for this game; starting it anyway\n' >&2
+}
