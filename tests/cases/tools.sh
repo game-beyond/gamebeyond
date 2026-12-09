@@ -201,5 +201,7 @@ check "Battle.net's installer skips its language screen" "--lang=enUS" \
   "$(bash -c 'source "$1"; client_installer_args battlenet' _ "$FIXTURE_REPO/bin/gamebeyond")"
 check "other installers stay interactive" "" \
   "$(bash -c 'source "$1"; client_installer_args rockstar' _ "$FIXTURE_REPO/bin/gamebeyond")"
+check "EA and Ubisoft are held back until their windows draw" "ea ubisoft" \
+  "$(bash -c 'source "$1"; for id in battlenet ea epic gog rockstar steam ubisoft; do ! client_not_working "$id" || printf "%s " "$id"; done' _ "$FIXTURE_REPO/bin/gamebeyond" | sed "s/ $//")"
 check_true "install-client passes them to the installer" \
   "$(awk '/^install_client\(\)/,/^}/' "$FIXTURE_REPO/lib/steam.sh" | grep -c 'client_installer_args')"

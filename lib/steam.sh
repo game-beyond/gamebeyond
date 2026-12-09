@@ -99,6 +99,13 @@ resolve_wine_links() {
   printf '%s\n' "$resolved"
 }
 
+# Launchers that install but cannot show their window yet (their embedded
+# browser draws nothing on this engine). Not offered; one already made stays.
+client_not_working() {
+  case "$1" in ea|ubisoft) return 0 ;; esac
+  return 1
+}
+
 # id|name|state, where state is one of:
 #   available   no environment
 #   incomplete  an environment exists but the client is not in it, which is
@@ -110,6 +117,7 @@ list_clients() {
   local id name url file dir state
   while IFS='|' read -r id name url file dir; do
     [[ -n "$id" ]] || continue
+    ! client_not_working "$id" || [[ -d "$ENVIRONMENTS/$id.app" ]] || continue
     if environment_offline "$ENVIRONMENTS/$id.app"; then
       state=offline
     elif [[ ! -d "$ENVIRONMENTS/$id.app" ]]; then
@@ -320,6 +328,8 @@ run_windows_installer() {
 install_client() {
   local id="$1" location="${2:-}" name url file target
   name=$(client_name "$id") || die "unknown client: $id (see: gamebeyond clients)"
+  ! client_not_working "$id" || [[ -d "$ENVIRONMENTS/$id.app" ]] ||
+    die "$name does not work in GameBeyond yet"
 
   # Each client gets its own prefix, so one client's settings, redistributables
   # and DLL overrides cannot affect another's.
