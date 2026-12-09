@@ -74,6 +74,13 @@ fi
 if [ "${1:-}" = reg ] && [ "${2:-}" = add ]; then
   exit 0
 fi
+# Wine Mono's installer puts its runtime where Wine looks for it.
+if [ "${1:-}" = msiexec ]; then
+  [ "${GAMEBEYOND_TEST_MSIEXEC_STATUS:-0}" = 0 ] || exit "$GAMEBEYOND_TEST_MSIEXEC_STATUS"
+  mkdir -p "$WINEPREFIX/drive_c/windows/mono/mono-2.0/bin"
+  : > "$WINEPREFIX/drive_c/windows/mono/mono-2.0/bin/libmono-2.0-x86.dll"
+  exit 0
+fi
 # What an installer exits with, as `start /wait` passes it on.
 if [ "${1:-}" = start ]; then
   exit "${GAMEBEYOND_TEST_START_STATUS:-0}"

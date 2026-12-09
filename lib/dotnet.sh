@@ -23,7 +23,7 @@ ensure_wine_mono_installer() {
   [[ "$actual" != "$WINE_MONO_SHA256" ]] || return 0
   mkdir -p "$(dirname "$WINE_MONO_INSTALLER")"
   printf 'Downloading Wine Mono %s...\n' "$WINE_MONO_VERSION"
-  curl --fail --location --progress-bar --proto '=https' --tlsv1.2 \
+  curl --fail --location --progress-bar --proto '=https,file' --proto-redir '=https' --tlsv1.2 \
     "${GAMEBEYOND_WINE_MONO_URL:-$WINE_MONO_URL}" --output "$temporary" ||
     die 'could not download Wine Mono'
   actual=$(shasum -a 256 "$temporary" | awk '{print $1}')
@@ -50,4 +50,12 @@ install_dotnet() {
   run_gamebeyond_command "$GAMEBEYOND_ENGINE/bin/wineserver" -w || true
   dotnet_installed || die 'Wine Mono did not install'
   printf '.NET programs can now run here.\n'
+}
+
+# Every new environment starts with .NET. Offline, or should it fail, the
+# environment is made all the same and Windows Extras adds it later.
+add_dotnet_to_new_environment() {
+  printf 'Adding .NET...\n'
+  ( die() { printf '.NET was not added (%s); add it later from Windows Extras.\n' "$*"; exit 1; }
+    install_dotnet ) || true
 }
