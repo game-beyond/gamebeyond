@@ -1,0 +1,72 @@
+#!/bin/bash
+# Graphics choices offered only where they can run the game, by its Direct3D.
+
+source "${BASH_SOURCE[0]%/*}/../case.sh"
+
+printf 'graphics that fit the game\n'
+new_fixture
+STEAM_DIR="$ROOT/Environments/steam.app/Contents/drive_c/Program Files (x86)/Steam"
+ENGINE="$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine"
+add_shared_renderers "$ENGINE"
+mkdir -p "$STEAM_DIR/bin/cef"
+steam_game() {
+  mkdir -p "$STEAM_DIR/steamapps/common/$2"
+  printf '"AppState"\n{\n\t"appid"\t\t"%s"\n\t"name"\t\t"%s"\n\t"installdir"\t\t"%s"\n}\n' "$1" "$2" "$2" \
+    > "$STEAM_DIR/steamapps/appmanifest_$1.acf"
+  make_importing_exe "$STEAM_DIR/steamapps/common/$2/game.exe" "${@:3}"
+}
+steam_game 35140 Batman d3d9.dll
+steam_game 203160 'Tomb Raider' d3d11.dll
+steam_game 1174180 RDR2 d3d12.dll
+steam_game 620 Unknown kernel32.dll
+game() {
+  run graphics --json | jq -c --arg id "$1" ".games[\$id] | $2"
+}
+check "Direct3D 9 offers no DXMT" '["auto","dxvk"]' "$(game 35140 .available)"
+check "Direct3D 11 offers every choice" '["auto","dxvk","dxmt"]' "$(game 203160 .available)"
+check "Direct3D 12 offers Automatic alone" '["auto"]' "$(game 1174180 .available)"
+check "unknown offers every choice, as before" '["auto","dxvk","dxmt"]' "$(game 620 .available)"
+check "Automatic draws Direct3D 9 with Wine's own in a launcher" '"builtin"' "$(game 35140 .layer)"
+check "and Direct3D 12 with nothing that can run it without D3DMetal" '["builtin",false]' \
+  "$(game 1174180 '[.layer, .works]')"
+check_true "the runtime refuses DXMT for a Direct3D 9 game, saying why" \
+  "$(run graphics dxmt --game 35140 | grep -c 'DXMT cannot run this game: it uses DirectX 9')"
+check_true "and DXVK for a Direct3D 12 one" \
+  "$(run graphics dxvk --game 1174180 | grep -c 'DXVK cannot run this game: it uses DirectX 12')"
+check "placing nothing" "0" "$(find "$STEAM_DIR/steamapps/common" -name '*.dll' | grep -c .)"
+check "a choice that fits is still set" "Graphics for game 203160 set to dxmt." \
+  "$(run graphics dxmt --game 203160)"
+run graphics auto --game 203160 >/dev/null
+
+# Saved before the game was known: kept and applied, and said plainly.
+plutil -replace 'GameBeyond Graphics 35140' -string dxmt "$ROOT/Environments/steam.app/Contents/Info.plist"
+check "a saved choice that cannot run the game is kept" '"dxmt"' "$(game 35140 .choice)"
+check "not offered" 'false' "$(game 35140 '.available | index("dxmt") != null')"
+check "and what draws it instead is said" '["builtin",true]' "$(game 35140 '[.layer, .works]')"
+
+mkdir -p "$ROOT/D3DMetal/4.0-test/external" "$ROOT/D3DMetal/4.0-test/wine"
+: > "$ROOT/D3DMetal/4.0-test/external/libd3dshared.dylib"
+run graphics auto >/dev/null
+check "with D3DMetal, Automatic draws Direct3D 11 and 12 with it" '["d3dmetal","d3dmetal"]' \
+  "$(run graphics --json | jq -c '[.games["203160", "1174180"] | .layer]')"
+check "and Direct3D 12 then works" 'true' "$(game 1174180 .works)"
+check "Direct3D 9 still with Wine's own" '"builtin"' "$(game 35140 .layer)"
+
+printf 'a game of your own\n'
+run_env mygame new-env 'My Game' >/dev/null
+add_shared_renderers "$ROOT/Environments/my-game.app/Contents/SharedSupport/gamebeyond-engine"
+OWN="$ROOT/Environments/my-game.app/Contents/drive_c/Games"
+mkdir -p "$OWN"
+make_importing_exe "$OWN/Game.exe" d3d9.dll
+run_env my-game program "$OWN/Game.exe" >/dev/null
+own() {
+  run_env my-game graphics --json | jq -c "$1"
+}
+check "its choices are what can run it" '["auto","dxvk","builtin"]' "$(own .environment.available)"
+check "and its layer is under the empty key" '"dxvk"' "$(own '.games[""].layer')"
+check_true "the runtime refuses DXMT for it" \
+  "$(run_env my-game graphics dxmt | grep -c 'DXMT cannot run this game: it uses DirectX 9')"
+make_importing_exe "$OWN/Game.exe" d3d12.dll
+touch -t 203001010000 "$OWN/Game.exe"
+check "a Direct3D 12 game of your own offers Automatic alone" '["auto"]' "$(own .environment.available)"
+check "and draws with D3DMetal" '"d3dmetal"' "$(own '.games[""].layer')"

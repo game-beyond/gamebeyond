@@ -62,7 +62,7 @@ every_dll() {
 run graphics dxvk --game 620 >/dev/null
 check "places the renderer beside a 64-bit program" "64 d3d11" "$(cat "$GAME_DIR/bin/d3d11.dll")"
 check "and the 32-bit one beside a 32-bit program" "32 d3d9" "$(cat "$GAME_DIR/tools/d3d9.dll")"
-check "records the game's choice" '{"620":{"choice":"dxvk"}}' "$(graphics_field '["games"]')"
+check "records the game's choice" '"dxvk"' "$(graphics_field '["games"]["620"]["choice"]')"
 check "puts each of the game's programs native first for the renderer's DLLs" \
   "$(every_dll 'old.exe:=native,builtin' 'portal2.exe:=native,builtin')" "$(imported_overrides)"
 check "in the program's own key, which Wine reads as it starts" "1" \
@@ -80,7 +80,7 @@ check "and takes the programs' native-first order away" \
   "$(every_dll 'old.exe:=-' 'portal2.exe:=-')" "$(imported_overrides)"
 run graphics dxvk --game 620 >/dev/null
 run graphics auto --game 620 >/dev/null
-check "Automatic forgets the game's choice" '{}' "$(graphics_field '["games"]')"
+check "Automatic forgets the game's choice" '"auto"' "$(graphics_field '["games"]["620"]["choice"]')"
 check "and its programs' native-first order" \
   "$(every_dll 'old.exe:=-' 'portal2.exe:=-')" "$(imported_overrides)"
 check "and excludes nothing" "0" "$(launch_env | grep -c '^GAMEBEYOND_DLLPATH_FIRST_EXCLUDE=')"
@@ -100,8 +100,8 @@ check "with the overlay it needs for that fully transparent" "0" \
 rm -f "$GAME_DIR/bin/dxgi.dll"
 run graphics dxvk --game 620 >/dev/null
 plutil -insert 'Some Date' -date 2026-01-01T00:00:00Z "$ROOT/Environments/steam.app/Contents/Info.plist"
-check "a game's choice survives a date in the property list" '{"620":{"choice":"dxvk"}}' \
-  "$(graphics_field '["games"]')"
+check "a game's choice survives a date in the property list" '"dxvk"' \
+  "$(graphics_field '["games"]["620"]["choice"]')"
 run graphics dxvk --game 620 >/dev/null
 check "and still reaches the registry" \
   "$(every_dll 'old.exe:=native,builtin' 'portal2.exe:=native,builtin')" "$(imported_overrides)"
@@ -198,7 +198,7 @@ run stop >/dev/null
 run graphics auto --game 620 >/dev/null
 REG_OUT=$(GAMEBEYOND_TEST_REG_STATUS=1 run graphics dxvk --game 620)
 check_true "a registry write that fails is refused" "$(grep -c "registry tool failed (exit 1)" <<<"$REG_OUT")"
-check "keeping the game's choice" '{}' "$(graphics_field '["games"]')"
+check "keeping the game's choice" '"auto"' "$(graphics_field '["games"]["620"]["choice"]')"
 check "and placing nothing" "0" "$(find "$GAME_DIR" -name '*.dll' | grep -c .)"
 
 # Games sharing a program name share its order; a name is never a pattern.
