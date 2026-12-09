@@ -48,6 +48,7 @@ client_installer_args() {
     steam) printf '%s\n' /S ;;
     epic) printf '%s\n' /qn ;;
     ea) printf "%s\n" "EAX_LAUNCH_CLIENT=0" ;;
+    battlenet) printf "%s\n" --lang=enUS ;;
   esac
 }
 
