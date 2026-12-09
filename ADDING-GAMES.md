@@ -9,8 +9,9 @@ Click **Add a Game** and choose a launcher such as Steam or the Rockstar Games
 Launcher. GameBeyond downloads it from its maker and runs its installer. Sign
 in with your own account and install games as you would on Windows.
 
-Steam and the Rockstar Games Launcher work. Battle.net, Epic Games Store, GOG
-Galaxy, EA app and Ubisoft Connect install but are barely tested.
+Steam and the Rockstar Games Launcher work. Battle.net, Epic Games Store and GOG
+Galaxy install and sign in, but few games have been tried in them. EA app and
+Ubisoft Connect do not work yet.
 
 ## Add your own installer or disc image
 

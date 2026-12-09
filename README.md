@@ -40,7 +40,8 @@ them.
 | Steam | Works. Used daily. |
 | Rockstar Games Launcher | Works. Red Dead Redemption 2 plays with Apple's D3DMetal. |
 | Your own installers and discs | Works. Need for Speed: Underground 2 plays from its disc with the **Older game (Windows XP)** switch. |
-| Battle.net, Epic, GOG, EA, Ubisoft | Install, but barely tested. |
+| Battle.net, Epic, GOG | Install and sign in. Few games tried in them. |
+| EA app, Ubisoft Connect | Not yet: their windows stay blank. |
 | Online games with strict anti-cheat | Will not work. Valorant, Call of Duty and the like need real Windows. |
 
 GameBeyond uses Apple's D3DMetal by default for the most demanding games, and
