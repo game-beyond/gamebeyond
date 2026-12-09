@@ -56,10 +56,22 @@ client_installer_args() {
 # EA's CEF crashes its GPU process (skia output surface), falls back to
 # SwiftShader, then fails every shared image and paints a blank window.
 # EALauncher.exe passes no arguments on, so EA starts as EADesktop.exe.
+# Battle.net draws with SwiftShader inside its browser process: a separate GPU
+# process dies and leaves the window transparent. Battle.net Launcher.exe
+# would drop these, so the catalogue starts Battle.net.exe.
 client_launch_flags() {
   case "$1" in
     steam) printf '%s\n' "$STEAM_ARGS" ;;
-    battlenet|ea) printf '%s\n' '--disable-gpu' ;;
+    battlenet) printf '%s\n' '--disable-gpu-compositing --from-launcher --in-process-gpu --use-gl=swiftshader' ;;
+    ea) printf '%s\n' '--disable-gpu' ;;
+  esac
+}
+
+# Battle.net's CEF renderer writes to pages Windows maps copy-on-write and
+# crash-loops without it (WineHQ 29384); the engine simulates them on request.
+client_environment() {
+  case "$ENV_ID" in
+    battlenet) export WINE_SIMULATE_WRITECOPY=1 ;;
   esac
 }
 

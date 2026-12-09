@@ -72,6 +72,9 @@ if [ "${1:-}" = wineboot ] && [ "${2:-}" = --update ]; then
   exit "${GAMEBEYOND_TEST_WINEBOOT_STATUS:-0}"
 fi
 if [ "${1:-}" = reg ] && [ "${2:-}" = add ]; then
+  case "$*" in
+    *WineDbg*ShowCrashDialog*) printf '\n[Software\\\\Wine\\\\WineDbg] 1\n"ShowCrashDialog"=dword:00000000\n' >> "$WINEPREFIX/user.reg" ;;
+  esac
   exit 0
 fi
 # The last file imported, as text, for a test to read; C: is the prefix's drive_c.
