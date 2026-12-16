@@ -8,13 +8,20 @@
 # ahead of the engine's own modules without touching the engine or the prefix.
 D3DMETAL_ROOT="$DATA_ROOT/D3DMetal"
 
+# Sorts version folder names, oldest first. Betas come before their release,
+# and "4.0-beta-3" and "4.0b4" are two ways of writing the same kind of thing.
+sort_d3dmetal_versions() {
+  sed -E 's/^([0-9.]+)-?b(eta)?-?([0-9]+)$/\1 0 \3 &/; t
+    s/^.*$/& 1 0 &/' | sort -k1,1V -k2,2n -k3,3n | awk '{ print $4 }'
+}
+
 # The newest version the user supplied.
 d3dmetal_latest() {
   [[ -d "$D3DMETAL_ROOT" ]] || return 0
   find "$D3DMETAL_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null |
     while IFS= read -r dir; do
       if [[ -f "$dir/external/libd3dshared.dylib" && -d "$dir/wine" ]]; then basename "$dir"; fi
-    done | sort -V | tail -1
+    done | sort_d3dmetal_versions | tail -1
 }
 
 d3dmetal_version() {

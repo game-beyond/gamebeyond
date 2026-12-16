@@ -34,8 +34,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 if [[ -z "$d3dmetal" ]]; then
-  d3dmetal=$(ls -d "$HOME/Library/Application Support/GameBeyond/D3DMetal/"*/ 2>/dev/null | sort -V | tail -1)
-  d3dmetal="${d3dmetal%/}"
+  d3dmetal=$(DATA_ROOT="$HOME/Library/Application Support/GameBeyond"
+    source "$repo/lib/d3dmetal.sh"
+    version=$(d3dmetal_latest)
+    [[ -z "$version" ]] || printf '%s\n' "$D3DMETAL_ROOT/$version")
 fi
 
 started=$(date +%s)
@@ -126,9 +128,10 @@ environment=$(gamebeyond new-env 'Graphics Probes' | tail -1)
 drive=$(cd "$fixture/Environments/$environment.app/Contents/drive_c" && pwd -P)
 mkdir -p "$drive/probes"
 cp "$fixture/build/"*.exe "$drive/probes/"
-# D3DMetal offers frame generation only beside the DLL a DLSS-G game ships; an
-# empty marker, never NVIDIA's file
+# D3DMetal offers frame generation, and from 4.0 beta 4 DLSS too, only beside
+# the DLLs a game with them ships; empty markers, never NVIDIA's files
 : >"$drive/probes/nvngx_dlssg.dll"
+: >"$drive/probes/nvngx_dlss.dll"
 plist="$fixture/Environments/$environment.app/Contents/Info.plist"
 [[ -z "$winedebug" ]] || plutil -replace WINEDEBUG -string "$winedebug" "$plist"
 

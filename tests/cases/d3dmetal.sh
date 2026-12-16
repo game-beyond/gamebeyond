@@ -117,6 +117,18 @@ check "and leaves nothing half-copied" "0" \
 check_true "installing Rosetta where it already is says so" \
   "$(run rosetta-install | grep -c 'already installed')"
 
+printf 'd3dmetal versions\n'
+new_fixture
+for version in 3.0 4.0-beta-3 4.0b4 4.0b10 4.0; do
+  mkdir -p "$ROOT/D3DMetal/$version/external" "$ROOT/D3DMetal/$version/wine"
+  : > "$ROOT/D3DMetal/$version/external/libd3dshared.dylib"
+done
+check "a release is newer than its betas" "4.0" "$(run doctor --json | jq -r .d3dmetal)"
+rm -rf "$ROOT/D3DMetal/4.0"
+check "beta 10 is newer than beta 4" "4.0b10" "$(run doctor --json | jq -r .d3dmetal)"
+rm -rf "$ROOT/D3DMetal/4.0b10"
+check "however a beta's folder is spelled" "4.0b4" "$(run doctor --json | jq -r .d3dmetal)"
+
 printf 'd3dmetal defaults\n'
 new_fixture
 mkdir -p "$ROOT/D3DMetal/4.0-test/external" "$ROOT/D3DMetal/4.0-test/wine"

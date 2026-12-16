@@ -13,7 +13,7 @@ extension GameBeyondModel {
     /// Apple gives it only to a signed-in account, so the app cannot fetch it.
     static let d3dmetalDownload = URL(string: "https://download.developer.apple.com/Developer_Tools/"
         + "Evaluation_environment_for_Windows_games_4.0_beta_1/"
-        + "Evaluation_environment_for_Windows_games_4.0_beta_3.dmg")!
+        + "Evaluation_environment_for_Windows_games_4.0_beta_4.dmg")!
     /// Every version, for when that one has been replaced.
     static let d3dmetalDownloads = URL(string: "https://developer.apple.com/download/all/?q=game%20porting%20toolkit")!
 

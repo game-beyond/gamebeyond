@@ -55,7 +55,7 @@ static void ngx_open(void) {
   WCHAR folder[MAX_PATH], path[MAX_PATH + 16];
   DWORD size = sizeof(folder);
   HMODULE module;
-  NgxResult (*initialize)(const char *, unsigned int, const char *, const WCHAR *, ID3D12Device *, const void *, unsigned int);
+  NgxResult (*initialize)(const char *, unsigned int, const char *, const WCHAR *, ID3D12Device *, unsigned int, const void *);
   NgxResult (*capabilities)(NgxParameters **);
   NgxResult result;
 
@@ -78,8 +78,9 @@ static void ngx_open(void) {
   ngx_create = (void *)GetProcAddress(module, "NVSDK_NGX_D3D12_CreateFeature");
   ngx_evaluate = (void *)GetProcAddress(module, "NVSDK_NGX_D3D12_EvaluateFeature");
   if (!initialize || !capabilities || !ngx_create || !ngx_evaluate) unsupported("nvngx.dll is a placeholder without NGX");
-  // engine type 0 is "custom"
-  result = initialize("a7d1c5f4-5d0f-4f5e-9d39-3c1d6f1a2b70", 0, "1.0", L"C:\\windows\\temp", device, NULL, NGX_API_VERSION);
+  // engine type 0 is "custom"; the DLL takes the version before the feature
+  // info, the other way round from the SDK's own wrapper
+  result = initialize("a7d1c5f4-5d0f-4f5e-9d39-3c1d6f1a2b70", 0, "1.0", L"C:\\windows\\temp", device, NGX_API_VERSION, NULL);
   json_hex("ngx_init", result);
   if (result != NGX_SUCCESS) failed("NVSDK_NGX_D3D12_Init_ProjectID");
   ngx_check(capabilities(&ngx), "NVSDK_NGX_D3D12_GetCapabilityParameters");

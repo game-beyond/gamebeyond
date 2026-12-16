@@ -78,6 +78,8 @@ A full run takes a bit over two minutes. A 64x64 borderless black square shows i
 - The output's correlation with the full-resolution scene must exceed 0.33, and 0.25 above a bilinear stretch of one frame (about 0.1). Only accumulation across frames can do that.
 - With the jitter read the wrong way, the result must differ.
 
+From 4.0 beta 4, D3DMetal offers DLSS only to a program with `nvngx_dlss.dll` in its folder, as games with DLSS ship. The runner puts an empty marker of that name beside the probes.
+
 Controls:
 - With `dlss off` the program must not find NGX.
 - What `nvapi64.dll` says is reported.

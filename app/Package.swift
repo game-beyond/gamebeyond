@@ -9,7 +9,7 @@ let package = Package(
     platforms: [.macOS(.v26)],
     dependencies: [
         // self-updates; a prebuilt binary framework, so no Xcode is needed
-        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1")
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.0")
     ],
     targets: [
         // Foundation, Darwin and CryptoKit only; no domain knowledge.

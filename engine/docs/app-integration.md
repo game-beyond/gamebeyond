@@ -137,7 +137,7 @@ device creation and shading, not that any particular game plays.
 
 Apple's D3DMetal cannot ship in the engine, but the engine can load a copy the
 user supplies: the `redist/lib` folder of Apple's "Evaluation environment for
-Windows games" (4.0 beta 3 tested). Nothing is installed into the prefix or
+Windows games" (4.0 beta 3 and 4 tested). Nothing is installed into the prefix or
 the engine; the launcher exports, for every process:
 
 | variable | value |
