@@ -23,7 +23,7 @@ D3DMetal copy the user supplies; see
 
 ## Releases
 
-Each release is the git tag `engine-v<VERSION>` (currently `1.0.0-beta.1`) on
+Each release is the git tag `engine-v<VERSION>` (currently `1.0.0-beta.2`) on
 GameBeyond's [releases page](https://github.com/game-beyond/gamebeyond/releases),
 with four assets:
 
