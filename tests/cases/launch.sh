@@ -75,6 +75,8 @@ check_true "installs the dedicated Rockstar shim" \
 LAUNCH_OUT=$(run_env rockstar launch)
 check "leaves an already installed Rockstar shim untouched" "0" \
   "$(grep -c 'Rockstar sign-in compatibility fix' <<<"$LAUNCH_OUT")"
+# macOS refuses writes into a bundle for a moment after a program in it starts
+wait_until 10 touch "$ROCKSTAR_SOCIAL/SocialClubHelper.exe" 2>/dev/null
 dd if=/dev/zero bs=1024 count=600 of="$ROCKSTAR_SOCIAL/SocialClubHelper.exe" 2>/dev/null
 printf 'MZvendor-v2' | dd of="$ROCKSTAR_SOCIAL/SocialClubHelper.exe" conv=notrunc 2>/dev/null
 printf 'MZ updated Chromium switch: use-gl\n' > "$ROCKSTAR_SOCIAL/libcef.dll"

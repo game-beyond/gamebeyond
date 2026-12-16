@@ -433,7 +433,12 @@ run_gamebeyond_wine() (
   require_not_busy
   point_dlss_at_metalfx
   # launch waits for this before it says Starting (see launch_gamebeyond)
-  [[ -z "${WINE_STARTED_MARKER:-}" ]] || : > "$WINE_STARTED_MARKER"
+  if [[ -n "${WINE_STARTED_MARKER:-}" ]]; then
+    # So Home can say when you last played, for games Steam keeps no record
+    # of. Before the start: macOS refuses writes here for a moment after it.
+    plutil -replace 'GameBeyond Last Played' -integer "$(date +%s)" "$PLIST" 2>/dev/null || true
+    : > "$WINE_STARTED_MARKER"
+  fi
   exec "$GAMEBEYOND_ENGINE/bin/wine" "$@"
 )
 
@@ -502,8 +507,6 @@ launch_gamebeyond() {
     sleep 0.05
   done
   /bin/rm -f "$started"
-  # So Home can say when you last played, for games Steam keeps no record of.
-  plutil -replace 'GameBeyond Last Played' -integer "$(date +%s)" "$PLIST" 2>/dev/null || true
   printf 'Starting %s with GameBeyond Engine (Beta).\n' "$ENV_ID"
 }
 
