@@ -1,0 +1,59 @@
+SPIRV-Cross (MoltenVK 1.2.10): alias the sampler of an overlapping combined
+image sampler.
+
+DXVK declares each Direct3D 9 sampler twice on one binding, a colour and a
+depth-compare (_shadow) combined image sampler. In argument-buffer mode the
+second one's texture becomes a local alias of the first, but its sampler got
+no alias, so Metal rejects the shader ("use of undeclared identifier
+'s0_2d_shadowSmplr'") and DXVK fails the pipeline; Batman: Arkham Asylum hit
+this. Backport of upstream KhronosGroup/SPIRV-Cross d8f6641e and ee54ddd8
+(PR #2716).
+
+--- a/spirv_msl.cpp
++++ b/spirv_msl.cpp
+@@ -19184,6 +19184,17 @@
+ 		// This will get wrapped in a separate temporary when a spvDescriptorArray wrapper is emitted.
+ 		set_qualified_name(aliased_var.self, name);
+ 	}
++}
++
++void CompilerMSL::emit_argument_buffer_aliased_sampler(const SPIRVariable &aliased_var, const SPIRVariable &base_var)
++{
++	// A combined image sampler has no sampler variable of its own. Its sampler expression is derived from
++	// the texture name, and the aliased texture is a local variable, so the sampler must be one too.
++	auto &base_type = get_variable_data_type(base_var);
++	string base_sampler =
++	    base_type.basetype == SPIRType::SampledImage ? to_sampler_expression(base_var.self) : to_name(base_var.self);
++	string descriptor_storage = descriptor_address_space(aliased_var.self, aliased_var.storage, "");
++	statement(descriptor_storage, " auto &", to_sampler_expression(aliased_var.self), " = ", base_sampler, ";");
+ }
+ 
+ void CompilerMSL::analyze_argument_buffers()
+@@ -19529,6 +19540,17 @@
+ 				}
+ 				else
+ 					buffer_type.member_types.push_back(sampler_type_id);
++
++				if (resource.overlapping_var_id)
++				{
++					auto &entry_func = get<SPIRFunction>(ir.default_entry_point);
++					entry_func.fixup_hooks_in.push_back(
++					    [this, resource]()
++					    {
++						    emit_argument_buffer_aliased_sampler(*resource.var,
++							                                     this->get<SPIRVariable>(resource.overlapping_var_id));
++					    });
++				}
+ 			}
+ 			else
+ 			{
+--- a/spirv_msl.hpp
++++ b/spirv_msl.hpp
+@@ -1318,6 +1318,7 @@
+ 
+ 	void emit_argument_buffer_aliased_descriptor(const SPIRVariable &aliased_var,
+ 	                                             const SPIRVariable &base_var);
++	void emit_argument_buffer_aliased_sampler(const SPIRVariable &aliased_var, const SPIRVariable &base_var);
+ 
+ 	void analyze_argument_buffers();
+ 	bool descriptor_set_is_argument_buffer(uint32_t desc_set) const;

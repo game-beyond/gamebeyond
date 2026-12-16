@@ -48,6 +48,13 @@ case "$OUT" in "$BUILD"/*) rm -rf -- "$OUT" ;; *) die "unsafe output path: $OUT"
 mkdir -p "$OUT/include" "$OUT/obj" "$OUT/logs" "$OUT/deps"
 ln -s "$GLSLANG" "$OUT/deps/glslang"
 
+# patched in a copy, so the drop under sources/ stays as published
+cp -Rc "$SPIRV_CROSS" "$OUT/spirv-cross-src"
+SPIRV_CROSS="$OUT/spirv-cross-src"
+patch -d "$SPIRV_CROSS" -p1 --forward --silent \
+  <"$ROOT/patches/spirv-cross-d52dc12-alias-overlapping-sampler.patch" \
+  || die "the SPIRV-Cross patch does not apply"
+
 echo "GameBeyond Engine — source MoltenVK build"
 echo "  source   sources/crossover-26.3.0/MoltenVK"
 echo "  target   x86_64-apple-darwin"

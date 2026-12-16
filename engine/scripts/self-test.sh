@@ -104,6 +104,7 @@ for f in config/meson-cross-x86_64-macos.txt config/meson-cross-dxvk-win32.txt \
          scripts/lib/fetch-dep.sh scripts/lib/contamination-scan.sh scripts/package.sh \
          scripts/scrub-build-paths.sh scripts/lib/build-paths.py scripts/lib/build-path-map.sh \
          patches/dxmt-0.81-explicit-functional-include.patch \
+         patches/spirv-cross-d52dc12-alias-overlapping-sampler.patch \
          patches/wine-11.0-drop-hardcoded-username.patch \
          scripts/lib/apply-wine-patches.sh VERSION; do
   [ -f "$ROOT/$f" ] && ok "$f present" || bad "$f missing"
@@ -126,6 +127,15 @@ then
 else
   bad "checksums/deps.json lacks the standalone vkd3d build record"
 fi
+echo
+echo "MoltenVK shader conversion"
+"$ROOT/tests/msl/run.sh" >"$work/msl" 2>&1
+case $? in
+  0) ok "tests/msl shaders convert to MSL that Metal compiles ($(grep -c '^ok' "$work/msl"))" ;;
+  3) skip "tests/msl not run: $(tail -1 "$work/msl")" ;;
+  *) bad "tests/msl: $(grep -m1 FAIL "$work/msl")" ;;
+esac
+
 echo
 echo "product identity"
 #

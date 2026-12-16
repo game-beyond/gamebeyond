@@ -61,7 +61,8 @@ The Wine patches make the prefix user `gamebeyond` instead of the drop's
 hardcoded `crossover`, drop the CrossOver label from Wine's HTML engine, let
 the engine load a user-supplied D3DMetal, let the app add command-line
 switches to named programs, and fix a few runtime bugs. The
-DXVK, DXMT and GLib patches are build fixes. Most patch files open with what
+DXVK, DXMT and GLib patches are build fixes; the SPIRV-Cross one (inside
+MoltenVK) is an upstream fix backported. Most patch files open with what
 they change and why.
 
 ## Building
@@ -123,7 +124,7 @@ source bundle, in `THIRD-PARTY-LICENSES`.
 This folder's own files (scripts, tests, documentation and the Wine
 patches) are Copyright (c) 2026 Vaidas Bagdonas and licensed
 LGPL-2.1-or-later; see `LICENSE`. A patch to another project
-(DXVK, DXMT, GLib) is under that project's licence.
+(DXVK, DXMT, GLib, SPIRV-Cross) is under that project's licence.
 
 ## Documentation
 
