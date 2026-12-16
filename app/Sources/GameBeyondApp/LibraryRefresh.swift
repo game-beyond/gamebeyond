@@ -101,7 +101,6 @@ extension GameBeyondModel {
             profile = "modern"
             desktop = ""
             windows = "win10"
-            msync = true
             homeAccess = false
             retina = false
             dlss = false
@@ -119,7 +118,6 @@ extension GameBeyondModel {
         profile = status.profile ?? "modern"
         desktop = status.desktop
         windows = status.windows
-        msync = status.msync
         homeAccess = status.sharesHomeFolders
         retina = status.drawsAtRetina
         dlss = status.usesDLSS

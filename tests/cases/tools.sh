@@ -47,6 +47,16 @@ perl -e 'my ($name, $content) = @ARGV;
 { printf 'MZ'; head -c 200000 /dev/zero | tr '\0' 'x'; cat "$CARVE_WORK/plain.cab"; printf 'trailer'; } > "$CARVE_WORK/installer.exe"
 check "extracts a cabinet buried inside an installer" "0:from the cabinet" \
   "$(TMPDIR="$CARVE_WORK" "$CABEXTRACT" -q -d "$CARVE_WORK/out" "$CARVE_WORK/installer.exe"; echo "$?:$(cat "$CARVE_WORK/out/inner.txt" 2>/dev/null)")"
+# a clean Mac has no cabextract: winetricks gets ours, and it needs only what macOS ships
+check_true "winetricks finds the stand-in when no cabextract is installed" \
+  "$(awk '/^run_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
+     grep -c 'command -v cabextract .*PATH="\$GAMEBEYOND_LIB/tools:\$PATH"')"
+# a head bsdtar reads as no archive at all, so the cabinet has to be cut out
+{ printf 'not an archive'; cat "$CARVE_WORK/plain.cab"; } > "$CARVE_WORK/wrapped.exe"
+check "runs as winetricks calls it, with only system folders on PATH" "0:from the cabinet" \
+  "$(env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$CARVE_WORK" /bin/bash "$CABEXTRACT" \
+       -q -d "$CARVE_WORK/system" -L -F '*.TXT' "$CARVE_WORK/wrapped.exe"
+     echo "$?:$(cat "$CARVE_WORK/system/inner.txt" 2>/dev/null)")"
 check "a filter that matches nothing in it is no failure" "0" \
   "$(TMPDIR="$CARVE_WORK" "$CABEXTRACT" -q -d "$CARVE_WORK/none" "$CARVE_WORK/installer.exe" -F 'absent.dll'; echo $?)"
 printf 'MZ not a cabinet at all' > "$CARVE_WORK/junk.exe"

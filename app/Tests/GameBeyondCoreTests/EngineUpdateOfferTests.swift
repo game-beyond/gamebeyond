@@ -8,7 +8,7 @@ func testEngineUpdateOffer(_ t: inout Harness) {
     func offer(_ fields: String) -> EngineUpdateOffer? {
         let json = """
             {"wrapper": "/w", "dataRoot": "/d", "environments": "/e", "engine": "x", "desktop": "off",
-             "msync": true, "windows": "win10", "steamInstalled": false, "steamUIFix": false,
+             "windows": "win10", "steamInstalled": false, "steamUIFix": false,
              "running": false, "steamRunning": false\(fields)}
             """
         return EnvironmentStatus.parse(json).map(EngineUpdateOffer.init)
