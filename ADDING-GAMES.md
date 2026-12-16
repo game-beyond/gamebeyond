@@ -44,8 +44,7 @@ With Apple's D3DMetal
 NVIDIA DLSS can use it: Apple's MetalFX does the upscaling. Turn DLSS on in the
 game's own video options. Frame generation is handed over too, but how it looks
 is not checked yet. Some games offer DLSS only on NVIDIA cards and may still
-grey it out. If a game misbehaves, turn **DLSS upscaling** off in its Advanced
-settings.
+grey it out.
 
 ## Windows extras
 

@@ -118,13 +118,6 @@ struct GameSettingsView: View {
                     SettingSwitch(isOn: model.msync, set: model.setMSync)
                 }
                 .disabled(model.busy || model.running)
-                if model.dlssAvailable {
-                    SettingRow("DLSS upscaling", symbol: "wand.and.stars",
-                               help: Self.dlssHelp, model: model) {
-                        SettingSwitch(isOn: model.dlss, set: model.setDLSS)
-                    }
-                    .disabled(model.busy || model.running)
-                }
                 SettingRow("Share Mac folders", symbol: "folder.badge.person.crop",
                            help: Self.homeAccessHelp, model: model) {
                     SettingSwitch(isOn: model.homeAccess, set: model.setHomeAccess)
@@ -190,10 +183,6 @@ struct GameSettingsView: View {
         + "instead of enlarging a half-resolution picture. Windows then counts "
         + "real pixels, so the desktop looks half as big — pick a larger size "
         + "in Settings — and games have up to four times the pixels to draw."
-    static let dlssHelp = "In games that offer NVIDIA DLSS, the game draws fewer "
-        + "pixels and Apple's MetalFX sharpens the picture back up, for more frames "
-        + "per second. Where a game has frame generation, it also adds frames for "
-        + "smoother motion. Turn it off if a game misbehaves."
     static let msyncHelp = "Usually makes games with many threads run smoother. "
         + "Turn it off only if a game is unstable."
     static let homeAccessHelp = "Lets the game open your Desktop, Documents, "

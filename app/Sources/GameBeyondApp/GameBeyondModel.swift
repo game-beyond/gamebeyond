@@ -34,7 +34,7 @@ final class GameBeyondModel: ObservableObject {
     @Published var homeAccess = false
     @Published var retina = false
     @Published var dlss = false
-    /// The user's D3DMetal can do DLSS, so the switch is worth showing.
+    /// The user's D3DMetal can do DLSS.
     @Published var dlssAvailable = false
     @Published var installedComponents: Set<String> = []
     @Published var games: [SteamGame] = []

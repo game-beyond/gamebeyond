@@ -159,12 +159,6 @@ extension GameBeyondModel {
         run(["retina", enabled ? "on" : "off"], label: "Changing sharpness")
     }
 
-    func setDLSS(_ enabled: Bool) {
-        guard !busy, !running else { return }
-        dlss = enabled
-        run(["dlss", enabled ? "on" : "off"], label: "Changing DLSS")
-    }
-
     func openPrefix() {
         NSWorkspace.shared.open(URL(fileURLWithPath: prefix))
     }
