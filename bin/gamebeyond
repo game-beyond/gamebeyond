@@ -164,10 +164,8 @@ environment_running() {
 # under the environment reported Steam running the moment the app opened.
 environment_wine_pids() {
   local root
-  # lsof reports resolved paths (/private/var, not /var).
+  # programs are reported by their resolved paths (/private/var, not /var).
   root=$(cd "$WRAPPER" 2>/dev/null && pwd -P) || return 0
-  # awk, not a shell loop: lsof prints tens of thousands of lines, and reading
-  # them in bash cost the app's every poll over a second of processor time
   ROOT="$root" SELF="$$" LC_ALL=C awk '
     /^p/ { pid = substr($0, 2); next }
     /^n/ {
@@ -175,7 +173,16 @@ environment_wine_pids() {
       if ((index(path, ENVIRON["ROOT"] "/Contents/SharedSupport/gamebeyond-engine/") == 1 ||
            index(path, ENVIRON["ROOT"] "/Contents/SharedSupport/wine/") == 1) && pid != ENVIRON["SELF"])
         print pid
-    }' < <(LC_ALL=en_US.UTF-8 lsof -w -d txt -Fpn 2>/dev/null) | sort -u
+    }' < <(process_programs) | sort -u
+}
+
+# Each process's program file as `lsof -Fpn` lines, asked of the kernel by the
+# Swift half: lsof reads every mapping of every process, about 0.3 s of
+# processor time a poll. lsof stays as the fallback for a helper that cannot
+# run, as missing a running environment would let it be deleted under a game.
+process_programs() {
+  "$GAMEBEYOND_SWIFT" programs 2>/dev/null ||
+    LC_ALL=en_US.UTF-8 lsof -w -d txt -Fpn 2>/dev/null
 }
 
 # Closing an environment closes all of it, including whatever outlived its Wine
@@ -880,15 +887,15 @@ default_desktop() {
 # included, so the sidebar's "Running" means the same as stop's.
 running_environment_ids() {
   local path root roots=""
-  # lsof reports resolved paths, which for a moved environment are on its disk.
+  # programs are reported resolved, which for a moved environment is on its disk.
   for path in "$ENVIRONMENTS"/*.app; do
     root=$(cd "$path" 2>/dev/null && pwd -P) || continue
     roots+="$(basename "$path" .app)|$root"$'\n'
   done
   [[ -n "$roots" ]] || return 0
-  # awk, not a shell loop: lsof prints thousands of lines, and matching each
-  # against every environment in bash took seconds.
-  LC_ALL=en_US.UTF-8 lsof -w -d txt -Fn 2>/dev/null | ROOTS="$roots" awk '
+  # awk, not a shell loop: matching each line against every environment in
+  # bash took seconds.
+  process_programs | ROOTS="$roots" awk '
     BEGIN {
       count = split(ENVIRON["ROOTS"], entries, "\n")
       for (i = 1; i <= count; i++) {
@@ -917,7 +924,8 @@ program_icon() {
   local program="$1" icon="$2" status=0
   [[ -f "$program" ]] || return 0
   if [[ ! -e "$icon" || "$program" -nt "$icon" ]]; then
-    mkdir -p "$(dirname "$icon")"
+    # macOS refuses writes into a bundle for a moment after a program in it starts
+    mkdir -p "$(dirname "$icon")" 2>/dev/null || return 75
     /usr/bin/perl "$GAMEBEYOND_LIB/pe-icon.pl" "$program" "$icon.$$" 2>/dev/null || status=$?
     case "$status" in
       0) mv -f "$icon.$$" "$icon" ;;

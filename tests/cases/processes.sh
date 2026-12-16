@@ -36,6 +36,14 @@ ORPHAN_PID=$!
 wait_until 2 runs_program "$ORPHAN_PID" "$STANDIN"
 check "an orphan without its Wine server still counts as running" "true" \
   "$(status_field running)"
+# found by asking the kernel through the Swift half, with lsof only behind it
+mkdir -p "$ROOT/no-lsof"
+printf '#!/bin/sh\nexit 1\n' > "$ROOT/no-lsof/lsof"
+chmod +x "$ROOT/no-lsof/lsof"
+check "and is found without lsof" "true|true" \
+  "$(PATH="$ROOT/no-lsof:$PATH" status_field running)|$(PATH="$ROOT/no-lsof:$PATH" run environments | grep -c '^steam|Steam|running|' | sed 's/^1$/true/')"
+check "and by lsof when the Swift half cannot run" "true" \
+  "$(GAMEBEYOND_SWIFT=/usr/bin/false status_field running)"
 run stop >/dev/null
 check_true "stop kills an orphan that ignores TERM" \
   "$(! kill -0 "$ORPHAN_PID" 2>/dev/null && echo 1 || echo 0)"
