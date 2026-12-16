@@ -423,6 +423,7 @@ run_gamebeyond_command() (
 run_gamebeyond_wine() (
   prepare_gamebeyond_environment
   require_not_busy
+  point_dlss_at_metalfx
   # launch waits for this before it says Starting (see launch_gamebeyond)
   [[ -z "${WINE_STARTED_MARKER:-}" ]] || : > "$WINE_STARTED_MARKER"
   exec "$GAMEBEYOND_ENGINE/bin/wine" "$@"
@@ -1574,7 +1575,7 @@ Commands:
   d3dmetal on|off     use Apple's D3DMetal (your own copy) for Direct3D 10-12
   d3dmetal-import PATH  add your copy: Apple's downloaded disk image, or a folder with it
   rosetta-install     install Apple's Rosetta when it is missing
-  dlss on|off         let a game's DLSS run as Apple's MetalFX (needs D3DMetal)
+  dlss on|off         let a game's DLSS run as Apple's MetalFX (on by default; needs D3DMetal)
   graphics [--json | CHOICE [--game APPID]]
                       how games are drawn: auto, dxvk, dxmt or builtin, for the
                       environment or for one Steam game in it

@@ -43,26 +43,34 @@ check "and used once it has" "d3dmetal" \
   "$(launch_env | sed -n 's/^CX_ACTIVE_GRAPHICS_BACKEND=//p')"
 # DLSS: Apple ships the piece as nvngx-on-metalfx; games load nvngx.
 SYSTEM_REG="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/system.reg"
-check "DLSS is off for a new environment" "off" "$(status_field dlss)"
+check "DLSS is on for a new environment" "on" "$(status_field dlss)"
 check "and not on offer from a copy without the piece" "false" "$(status_field dlssAvailable)"
 check_true "which refuses to turn it on" "$(run dlss on | grep -c 'error:')"
 mkdir -p "$D3DM_SOURCE/wine/x86_64-unix"
 : > "$D3DM_SOURCE/wine/x86_64-windows/nvngx-on-metalfx.dll"
 : > "$D3DM_SOURCE/wine/x86_64-unix/nvngx-on-metalfx.so"
 check "is on offer once the copy has it" "true" "$(status_field dlssAvailable)"
-check "launch leaves MetalFX alone while off" "0" "$(launch_env | grep -c '^D3DM_ENABLE_METALFX=')"
 printf '\n[Software\\\\Nvidia Corporation\\\\Global\\\\NGXCore] 1\n#time=1\n' >> "$SYSTEM_REG"
-run dlss on >/dev/null
-check "turns on" "on" "$(status_field dlss)"
+check "launch turns MetalFX on" "1" "$(launch_env | sed -n 's/^D3DM_ENABLE_METALFX=//p')"
+# what every Wine start does just before it
+point_dlss() {
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV=steam bash -c \
+    'source "$1"; prepare_gamebeyond_environment; point_dlss_at_metalfx' _ "$FIXTURE_REPO/bin/gamebeyond"
+}
+point_dlss
 check "tells games where nvngx is, in the key already there" "1" \
   "$(grep -ic 'NGXCore\]' "$SYSTEM_REG")"
 check_true "as a registry path" "$(grep -c '^"FullPath"="C:\\\\windows\\\\system32"$' "$SYSTEM_REG")"
-check "launch turns MetalFX on" "1" "$(launch_env | sed -n 's/^D3DM_ENABLE_METALFX=//p')"
+REGISTRY_WRITTEN=$(stat -f '%i %Fm' "$SYSTEM_REG")
+point_dlss
+check "and writes it only once" "$REGISTRY_WRITTEN" "$(stat -f '%i %Fm' "$SYSTEM_REG")"
 check_true "under the name games load" \
   "$([[ -e "$D3DM_SOURCE/wine/x86_64-windows/nvngx.dll" && -e "$D3DM_SOURCE/wine/x86_64-unix/nvngx.so" ]] && echo 1)"
 run dlss off >/dev/null
 check "turns off" "off" "$(status_field dlss)"
 check "launch no longer turns MetalFX on" "0" "$(launch_env | grep -c '^D3DM_ENABLE_METALFX=')"
+run dlss on >/dev/null
+check "and back on" "on" "$(status_field dlss)"
 check_true "rejects anything but on or off" "$(run dlss maybe | grep -c 'error:')"
 mv "$D3DM_SOURCE" "$D3DM_SOURCE.gone"
 check_true "launch refuses a copy that has gone missing" \

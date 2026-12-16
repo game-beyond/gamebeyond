@@ -44,13 +44,6 @@ struct GameSettingsView: View {
                     GraphicsRow(model: model, options: graphics)
                         .disabled(model.busy || model.running)
                 }
-                if model.dlssAvailable {
-                    SettingRow("DLSS upscaling", symbol: "wand.and.stars",
-                               help: Self.dlssHelp, model: model) {
-                        SettingSwitch(isOn: model.dlss, set: model.setDLSS)
-                    }
-                    .disabled(model.busy || model.running)
-                }
             }
             .padding(Layout.groupPadding)
         } label: {
@@ -125,6 +118,13 @@ struct GameSettingsView: View {
                     SettingSwitch(isOn: model.msync, set: model.setMSync)
                 }
                 .disabled(model.busy || model.running)
+                if model.dlssAvailable {
+                    SettingRow("DLSS upscaling", symbol: "wand.and.stars",
+                               help: Self.dlssHelp, model: model) {
+                        SettingSwitch(isOn: model.dlss, set: model.setDLSS)
+                    }
+                    .disabled(model.busy || model.running)
+                }
                 SettingRow("Share Mac folders", symbol: "folder.badge.person.crop",
                            help: Self.homeAccessHelp, model: model) {
                     SettingSwitch(isOn: model.homeAccess, set: model.setHomeAccess)

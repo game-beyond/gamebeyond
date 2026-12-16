@@ -36,9 +36,26 @@ d3dmetal_has_dlss() {
   [[ -n "$1" && -f "$D3DMETAL_ROOT/$1/wine/x86_64-windows/nvngx-on-metalfx.dll" ]]
 }
 
+# On unless switched off: a game without DLSS never asks for it.
 dlss() {
-  [[ "$(plutil -extract 'GameBeyond DLSS' raw "$PLIST" 2>/dev/null)" == on ]] &&
-    printf 'on\n' || printf 'off\n'
+  [[ "$(plutil -extract 'GameBeyond DLSS' raw "$PLIST" 2>/dev/null)" == off ]] &&
+    printf 'off\n' || printf 'on\n'
+}
+
+# Where a game's DLSS looks for nvngx.dll. Written before Wine starts, since a
+# running Wine keeps its registry in memory; never a reason not to start.
+point_dlss_at_metalfx() {
+  local registry
+  [[ "${D3DM_ENABLE_METALFX:-}" == 1 ]] || return 0
+  registry="$(environment_prefix)/system.reg"
+  [[ -f "$registry" ]] || return 0
+  ! awk 'tolower($0) ~ /^\[software\\\\nvidia corporation\\\\global\\\\ngxcore\]/ { inside = 1; next }
+    /^\[/ { inside = 0 }
+    inside && /^"FullPath"=/ { found = 1; exit }
+    END { exit !found }' "$registry" || return 0
+  ! server_running || return 0
+  (set_reg_value system.reg 'Software\NVIDIA Corporation\Global\NGXCore' \
+    FullPath 'C:\\windows\\system32') || true
 }
 
 # Whether turning it on would do anything: this environment's copy when it has
@@ -57,12 +74,9 @@ set_dlss() {
     on)
       [[ "$(dlss_available)" == true ]] ||
         die "DLSS needs Apple's D3DMetal 3 or newer in $D3DMETAL_ROOT"
-      # where a game's DLSS looks for nvngx.dll; Wine has a placeholder there
-      set_reg_value system.reg 'Software\NVIDIA Corporation\Global\NGXCore' \
-        FullPath 'C:\\windows\\system32'
-      plutil -replace 'GameBeyond DLSS' -string on "$PLIST"
+      plutil -remove 'GameBeyond DLSS' "$PLIST" 2>/dev/null || true
       ;;
-    off) plutil -remove 'GameBeyond DLSS' "$PLIST" 2>/dev/null || true ;;
+    off) plutil -replace 'GameBeyond DLSS' -string off "$PLIST" ;;
     *) die 'dlss must be on or off' ;;
   esac
   printf 'DLSS %s; restart the environment to apply it.\n' "$1"

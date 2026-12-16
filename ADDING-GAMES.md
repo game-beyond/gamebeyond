@@ -40,11 +40,12 @@ Select the game and press **Play**. If it runs badly, try another
 ## Apple's D3DMetal
 
 With Apple's D3DMetal
-([INSTALL.md, step 3](INSTALL.md#3-add-apples-d3dmetal)), a game's settings
-also show **DLSS upscaling**. Turn it on for a game that offers
-NVIDIA DLSS, and Apple's MetalFX does the upscaling. Frame generation is
-handed over too, but how it looks is not checked yet. Some games offer DLSS
-only on NVIDIA cards and may still grey it out.
+([INSTALL.md, step 3](INSTALL.md#3-add-apples-d3dmetal)), games that offer
+NVIDIA DLSS can use it: Apple's MetalFX does the upscaling. Turn DLSS on in the
+game's own video options. Frame generation is handed over too, but how it looks
+is not checked yet. Some games offer DLSS only on NVIDIA cards and may still
+grey it out. If a game misbehaves, turn **DLSS upscaling** off in its Advanced
+settings.
 
 ## Windows extras
 
