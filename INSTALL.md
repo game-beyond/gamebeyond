@@ -48,7 +48,7 @@ licence, so you download your own copy once:
    downloaded.
 
 Games you add from then on use D3DMetal. For a game added earlier, choose
-**Apple D3DMetal** in its **Graphics** setting.
+**Automatic** in its **Graphics** setting.
 
 Next: [add a game](ADDING-GAMES.md).
 

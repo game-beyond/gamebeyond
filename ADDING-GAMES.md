@@ -49,7 +49,8 @@ grey it out.
 ## Windows extras
 
 If a game asks for Visual C++, older DirectX parts or Microsoft fonts, open
-its settings and click **Add…** next to **Windows extras**.
+its settings and click **Add…** next to **Windows extras**. .NET comes with
+every game you add; one added with the first beta can get it there too.
 
 ## The Windows engine
 

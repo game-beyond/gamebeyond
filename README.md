@@ -52,7 +52,7 @@ which come with GameBeyond. You add D3DMetal yourself
 
 | | With D3DMetal | Without |
 | --- | --- | --- |
-| DirectX 12 | Works | Works |
+| DirectX 12 | Works | Our test runs; most games need D3DMetal |
 | Ray tracing | Works | No |
 | Games' DLSS option, done by Apple's MetalFX | Works | No |
 | Frame generation | Accepted; the picture is not checked | No |

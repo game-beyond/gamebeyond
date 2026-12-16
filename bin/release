@@ -140,7 +140,8 @@ MOUNTED="$MOUNT/GameBeyond.app"
   die 'the mounted app has the wrong version'
 [[ "$(plutil -extract SUFeedURL raw "$MOUNTED/Contents/Info.plist")" == "$FEED_URL" ]] ||
   die 'the mounted app has no update feed, so it could never update itself'
-for file in bin/gamebeyond lib/engine-release.sh LICENSE compat/LICENSE.notpop \
+for file in bin/gamebeyond lib/engine-release.sh libexec/gamebeyond \
+            LICENSE compat/LICENSE.notpop compat/game-profiles.json \
             compat/steamwebhelper-wrapper.exe compat/socialclubhelper-wrapper.exe; do
   [[ -s "$MOUNTED/Contents/Resources/runtime/$file" ]] || die "the mounted app is missing runtime/$file"
 done
