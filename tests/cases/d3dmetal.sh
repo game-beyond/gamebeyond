@@ -136,6 +136,8 @@ rm -rf "$ROOT/D3DMetal/4.0"
 check "beta 10 is newer than beta 4" "4.0b10" "$(run doctor --json | jq -r .d3dmetal)"
 rm -rf "$ROOT/D3DMetal/4.0b10"
 check "however a beta's folder is spelled" "4.0b4" "$(run doctor --json | jq -r .d3dmetal)"
+mv "$ROOT/D3DMetal/4.0b4" "$ROOT/D3DMetal/4.0 beta 4"
+check "with spaces too" "4.0 beta 4" "$(run doctor --json | jq -r .d3dmetal)"
 
 printf 'd3dmetal defaults\n'
 new_fixture

@@ -11,8 +11,9 @@ D3DMETAL_ROOT="$DATA_ROOT/D3DMetal"
 # Sorts version folder names, oldest first. Betas come before their release,
 # and "4.0-beta-3" and "4.0b4" are two ways of writing the same kind of thing.
 sort_d3dmetal_versions() {
-  sed -E 's/^([0-9.]+)-?b(eta)?-?([0-9]+)$/\1 0 \3 &/; t
-    s/^.*$/& 1 0 &/' | sort -k1,1V -k2,2n -k3,3n | awk '{ print $4 }'
+  local tab=$'\t'
+  sed -E "s/^([0-9.]+)[- ]?b(eta)?[- ]?([0-9]+)\$/\\1${tab}0${tab}\\3${tab}&/; t
+    s/^.*\$/&${tab}1${tab}0${tab}&/" | sort -t "$tab" -k1,1V -k2,2n -k3,3n | cut -f4-
 }
 
 # The newest version the user supplied.
