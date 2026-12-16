@@ -4,6 +4,19 @@
     <title>GameBeyond</title>
     <link>https://game-beyond.github.io/</link>
     <item>
+      <title>GameBeyond 0.1.0-beta.2</title>
+      <link>https://github.com/game-beyond/gamebeyond/releases/tag/v0.1.0-beta.2</link>
+      <sparkle:version>10032</sparkle:version>
+      <sparkle:shortVersionString>0.1.0-beta.2</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <sparkle:channel>beta</sparkle:channel>
+      <pubDate>Wed, 16 Dec 2026 13:45:04 +0000</pubDate>
+      <enclosure url="https://github.com/game-beyond/gamebeyond/releases/download/v0.1.0-beta.2/GameBeyond-0.1.0-beta.2.dmg"
+                 sparkle:edSignature="3DcTo18hpWjX/VFHWlUvnfTtK94ddRPJ9mPz8LNePcIyD3ae0m4bpsPjgXpEYgo4e6e5GV9DgpXkuzqLbjfSDA=="
+                 length="6164501"
+                 type="application/octet-stream" />
+    </item>
+    <item>
       <title>GameBeyond 0.1.0-beta.1</title>
       <link>https://github.com/game-beyond/gamebeyond/releases/tag/v0.1.0-beta.1</link>
       <sparkle:version>10031</sparkle:version>
