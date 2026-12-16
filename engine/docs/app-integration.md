@@ -154,6 +154,20 @@ renderers still find MoltenVK. D3DMetal then serves Direct3D 10, 11 and 12 for
 the whole prefix; remove payload renderers selected with
 `engine-renderer.sh` first, or they override it.
 
+## Command-line switches for named programs
+
+Some launchers start an embedded Chromium themselves, so nothing can pass it
+switches. `GAMEBEYOND_APPEND_SWITCHES` appends them whenever a Windows
+process starts a program of that file name (any case):
+
+```sh
+export GAMEBEYOND_APPEND_SWITCHES='UplayWebCore.exe=--use-gl=swiftshader;EADesktop.exe=--in-process-gpu'
+```
+
+Entries are separated by `;`, the name from its switches by the first `=`.
+It applies to every start of the program, the one `bin/wine` starts included
+(`patches/wine-11.0-append-switches.patch`).
+
 ## What the app owns
 
 - Persisting the renderer choice per prefix and re-applying it after an engine

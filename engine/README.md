@@ -59,7 +59,8 @@ drop omits.
 
 The Wine patches make the prefix user `gamebeyond` instead of the drop's
 hardcoded `crossover`, drop the CrossOver label from Wine's HTML engine, let
-the engine load a user-supplied D3DMetal, and fix a few runtime bugs. The
+the engine load a user-supplied D3DMetal, let the app add command-line
+switches to named programs, and fix a few runtime bugs. The
 DXVK, DXMT and GLib patches are build fixes. Most patch files open with what
 they change and why.
 

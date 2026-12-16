@@ -1,0 +1,71 @@
+GameBeyond: append command-line switches to named programs
+
+Some launchers draw their window with an embedded Chromium (CEF) whose
+process they start themselves, so there is no way to pass it the switches
+it needs under Wine, such as --use-gl=swiftshader. Proton hardcodes such a
+list in CreateProcessInternalW (hack_append_command_line); this reads it
+from GAMEBEYOND_APPEND_SWITCHES instead, so the app can tune it without a
+new engine: "name.exe=--switch --switch;other.exe=--switch". Names are
+matched against the started program's file name, in any case.
+
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -499,7 +499,35 @@
+     RtlFreeUnicodeString( &titleW );
+     return ret;
+ }
++
++/* GameBeyond: GAMEBEYOND_APPEND_SWITCHES="a.exe=--x --y;b.exe=--z" appends
++ * switches to the command line of each named program (file name, any case) */
++static WCHAR *append_switches( const WCHAR *app_name, const WCHAR *cmd_line )
++{
++    WCHAR *list, *entry, *next, *switches, *ret = NULL;
++    const WCHAR *base = app_name, *p;
++    DWORD len;
++
++    if (!(len = GetEnvironmentVariableW( L"GAMEBEYOND_APPEND_SWITCHES", NULL, 0 ))) return NULL;
++    if (!(list = RtlAllocateHeap( GetProcessHeap(), 0, len * sizeof(WCHAR) ))) return NULL;
++    GetEnvironmentVariableW( L"GAMEBEYOND_APPEND_SWITCHES", list, len );
++    for (p = app_name; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
+ 
++    for (entry = list; entry; entry = next)
++    {
++        if ((next = wcschr( entry, ';' ))) *next++ = 0;
++        if (!(switches = wcschr( entry, '=' ))) continue;
++        *switches++ = 0;
++        if (wcsicmp( entry, base )) continue;
++        len = lstrlenW( cmd_line ) + lstrlenW( switches ) + 2;
++        if ((ret = RtlAllocateHeap( GetProcessHeap(), 0, len * sizeof(WCHAR) )))
++            swprintf( ret, len, L"%s %s", cmd_line, switches );
++        break;
++    }
++    RtlFreeHeap( GetProcessHeap(), 0, list );
++    return ret;
++}
++
+ /**********************************************************************
+  *           CreateProcessInternalW   (kernelbase.@)
+  */
+@@ -512,7 +540,7 @@
+ {
+     const struct proc_thread_attr *handle_list = NULL, *job_list = NULL;
+     WCHAR name[MAX_PATH];
+-    WCHAR *p, *tidy_cmdline = cmd_line;
++    WCHAR *p, *appended, *tidy_cmdline = cmd_line;
+     RTL_USER_PROCESS_PARAMETERS *params = NULL;
+     RTL_USER_PROCESS_INFORMATION rtl_info = { 0 };
+     HANDLE parent = 0, debug = 0;
+@@ -567,6 +595,13 @@
+         }
+     }
+ 
++    if ((appended = append_switches( app_name, tidy_cmdline )))
++    {
++        TRACE( "appended switches: %s\n", debugstr_w(appended) );
++        if (tidy_cmdline != cmd_line) HeapFree( GetProcessHeap(), 0, tidy_cmdline );
++        tidy_cmdline = appended;
++    }
++
+     /* Warn if unsupported features are used */
+ 
+     if (flags & (IDLE_PRIORITY_CLASS | HIGH_PRIORITY_CLASS | REALTIME_PRIORITY_CLASS |
