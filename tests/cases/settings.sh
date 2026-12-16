@@ -151,6 +151,9 @@ check_true "rejects an unknown profile" \
 printf 'msync\n'
 new_fixture
 check "is on for a new environment" "true" "$(status_field msync)"
+# the app's old switch wrote WINEMSYNC; an off left there no longer counts
+plutil -replace WINEMSYNC -integer 0 "$ROOT/Environments/steam.app/Contents/Info.plist"
+check "an off left by the app's old switch is on" "true" "$(status_field msync)"
 run msync off >/dev/null
 check "turns off" "false" "$(status_field msync)"
 run msync on >/dev/null

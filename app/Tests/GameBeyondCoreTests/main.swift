@@ -420,7 +420,6 @@ let statusJSON = """
   "engine": "gamebeyond-engine-11.0",
   "profile": "modern",
   "desktop": "1920x1200",
-  "msync": true,
   "windows": "win7",
   "homeAccess": "on",
   "retina": "on",
@@ -441,7 +440,6 @@ if let status = EnvironmentStatus.parse(statusJSON) {
     t.expectEqual(status.profile, "modern", "reads the compatibility profile")
     t.expect(!status.isLegacyProfile, "modern is not the legacy profile")
     t.expectEqual(status.desktop, "1920x1200", "reads the desktop size")
-    t.expect(status.msync, "reads msync")
     t.expectEqual(status.windows, "win7", "reads the Windows version")
     t.expect(status.sharesHomeFolders, "reads home folder access as on")
     t.expect(status.drawsAtRetina, "reads Retina as on")

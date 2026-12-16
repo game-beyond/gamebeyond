@@ -113,11 +113,6 @@ struct GameSettingsView: View {
                     SettingSwitch(isOn: model.retina, set: model.setRetina)
                 }
                 .disabled(model.busy || model.running)
-                SettingRow("Multithreading", symbol: "cpu",
-                           help: Self.msyncHelp, model: model) {
-                    SettingSwitch(isOn: model.msync, set: model.setMSync)
-                }
-                .disabled(model.busy || model.running)
                 SettingRow("Share Mac folders", symbol: "folder.badge.person.crop",
                            help: Self.homeAccessHelp, model: model) {
                     SettingSwitch(isOn: model.homeAccess, set: model.setHomeAccess)
@@ -137,14 +132,6 @@ struct GameSettingsView: View {
                 .disabled(model.busy)
                 ActionRow(title: "Controllers", symbol: "gamecontroller", model: model) {
                     model.run(["tool", "controllers"], label: "Opening controllers")
-                }
-                .disabled(model.busy)
-                ActionRow(title: "Task Manager", symbol: "list.bullet.rectangle", model: model) {
-                    model.run(["tool", "taskmgr"], label: "Opening Task Manager")
-                }
-                .disabled(model.busy)
-                ActionRow(title: "Restart Windows", symbol: "arrow.triangle.2.circlepath", model: model) {
-                    model.run(["tool", "reboot"], label: "Restarting Windows")
                 }
                 .disabled(model.busy)
                 if repairable {
@@ -183,8 +170,6 @@ struct GameSettingsView: View {
         + "instead of enlarging a half-resolution picture. Windows then counts "
         + "real pixels, so the desktop looks half as big — pick a larger size "
         + "in Settings — and games have up to four times the pixels to draw."
-    static let msyncHelp = "Usually makes games with many threads run smoother. "
-        + "Turn it off only if a game is unstable."
     static let homeAccessHelp = "Lets the game open your Desktop, Documents, "
         + "Downloads, Music, Pictures and Movies, for one that imports saves or "
         + "mods from them. macOS may then ask for access. Off keeps the game in "

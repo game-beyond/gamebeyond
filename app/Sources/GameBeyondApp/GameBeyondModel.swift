@@ -30,7 +30,6 @@ final class GameBeyondModel: ObservableObject {
     @Published var engineUpdate = EngineUpdateOffer.none
     /// The selected game's engine, as its status names it; nil when unread.
     @Published var engine: String?
-    @Published var msync = true
     @Published var homeAccess = false
     @Published var retina = false
     @Published var dlss = false

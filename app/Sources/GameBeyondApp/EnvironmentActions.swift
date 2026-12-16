@@ -138,12 +138,6 @@ extension GameBeyondModel {
         run(["windows", value], label: "Changing the Windows version")
     }
 
-    func setMSync(_ enabled: Bool) {
-        guard !busy else { return }
-        msync = enabled
-        run(["msync", enabled ? "on" : "off"], label: "Updating multithreading")
-    }
-
     /// Changes the prefix itself, so like every other setting it needs the
     /// environment stopped; the next status read reports what actually applied.
     func setHomeAccess(_ enabled: Bool) {

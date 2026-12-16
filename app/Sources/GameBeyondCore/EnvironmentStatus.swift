@@ -27,7 +27,6 @@ public struct EnvironmentStatus: Equatable, Sendable, Decodable {
     public var isLegacyProfile: Bool { profile == "winxp32" }
     /// `WIDTHxHEIGHT`, or `off` for native windows.
     public let desktop: String
-    public let msync: Bool
     /// Which Windows the prefix reports: win10, win81, win7 or winxp.
     public let windows: String
     /// "on" when Windows programs can reach the Mac's own Desktop, Documents

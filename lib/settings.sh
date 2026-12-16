@@ -44,18 +44,19 @@ set_desktop() {
     "/desktop=GameBeyond,$size$windows_path${extras:+ $extras}" "$PLIST"
   printf 'Virtual desktop set to %s; restart the environment to apply it.\n' "$size"
 }
+
+# MSync is always on; `msync off` is for troubleshooting from the command line
+# only. Its own key, so an off left by the app's old switch (WINEMSYNC) is not.
+msync_enabled() {
+  [[ "$(plutil -extract 'GameBeyond MSync' raw "$PLIST" 2>/dev/null)" != off ]]
+}
+
 set_msync() {
   require_wrapper
   require_stopped
   case "$1" in
-    on)
-      plutil -replace WINEMSYNC -integer 1 "$PLIST"
-      plutil -replace WINEESYNC -integer 0 "$PLIST"
-      ;;
-    off)
-      plutil -replace WINEMSYNC -integer 0 "$PLIST"
-      plutil -replace WINEESYNC -integer 0 "$PLIST"
-      ;;
+    on) plutil -remove 'GameBeyond MSync' "$PLIST" 2>/dev/null || true ;;
+    off) plutil -replace 'GameBeyond MSync' -string off "$PLIST" ;;
     *) die 'msync must be on or off' ;;
   esac
   printf 'MSync set to %s; restart the environment to apply it.\n' "$1"

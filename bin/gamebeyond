@@ -392,7 +392,8 @@ prepare_gamebeyond_environment() {
   require_gamebeyond_engine
   . "$GAMEBEYOND_ENGINE/bin/engine-env.sh"
   export WINEPREFIX="$WRAPPER/Contents/SharedSupport/prefix"
-  export WINEMSYNC="$(plutil -extract WINEMSYNC raw "$PLIST" 2>/dev/null || printf 0)"
+  export WINEMSYNC=1
+  msync_enabled || WINEMSYNC=0
   export WINEESYNC="$(plutil -extract WINEESYNC raw "$PLIST" 2>/dev/null || printf 0)"
   export WINEDEBUG="$(plutil -extract WINEDEBUG raw "$PLIST" 2>/dev/null || printf '%s' -all)"
   # Every selected renderer's own fragment, from the prefix's receipt.
@@ -711,7 +712,6 @@ build_base_env() {
   plutil -insert 'Program Name and Path' -string '/windows/explorer.exe' "$PLIST"
   plutil -insert 'Program Flags' -string "/desktop=GameBeyond,$DEFAULT_DESKTOP \"$STEAM_EXE\" $STEAM_ARGS" "$PLIST"
   plutil -insert WINEESYNC -integer 0 "$PLIST"
-  plutil -insert WINEMSYNC -integer 1 "$PLIST"
   plutil -insert WINEDEBUG -string '-all' "$PLIST"
   [[ "$profile" != winxp32 ]] || plutil -insert 'GameBeyond Profile' -string winxp32 "$PLIST"
   install_gamebeyond_engine
@@ -1417,7 +1417,7 @@ status_json() {
   else
     engine='Unsupported (created by an older version)'
   fi
-  [[ "$(plutil -extract WINEMSYNC raw "$PLIST" 2>/dev/null)" == 1 ]] && msync='true'
+  ! msync_enabled || msync='true'
   [[ -f "$STEAM_ROOT/steam.exe" ]] && steam='true'
   [[ -n "$(find "$CEF_ROOT" -maxdepth 2 -name steamwebhelper_real.exe -print -quit 2>/dev/null)" ]] && fix='true'
   update=$(engine_update_status)
@@ -1569,7 +1569,7 @@ Commands:
                       Default profile is modern (64-bit); winxp32 is a
                       legacy 32-bit Windows XP prefix for older D3D9 titles
   windows VERSION     report win10, win81, win7 or winxp to Windows programs
-  msync on|off        toggle Mach semaphore synchronization
+  msync on|off        Mach semaphore synchronization, on unless turned off here
   home-access on|off  let Windows programs see your Desktop, Documents, etc.
   retina on|off       draw at full Retina resolution instead of scaled up
   d3dmetal on|off     use Apple's D3DMetal (your own copy) for Direct3D 10-12
