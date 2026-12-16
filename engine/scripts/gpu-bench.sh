@@ -1056,10 +1056,17 @@ install_layer() {
   # the x86_64 unix library, which Wine binds to the builtin winemetal.dll.
   # 32-bit has no unix half of its own and thunks into the 64-bit one, so both
   # bitnesses need the same single winemetal.so.
+  # Our packaged artifact keeps winemetal in its own lib/wine, not in the payload.
   if [ "$layer" = dxmt ]; then
-    [ -f "$dir/winemetal.dll" ] || { echo "$layer payload at $dir has no winemetal.dll"; return; }
-    [ -f "$(dirname "$dir")/x86_64-unix/winemetal.so" ] \
-      || { echo "$layer payload has no x86_64-unix/winemetal.so"; return; }
+    case "$stack" in
+      ours*)
+        [ -f "$OURS_ART/lib/wine/x86_64-unix/winemetal.so" ] \
+          || { echo "the artifact has no lib/wine/x86_64-unix/winemetal.so"; return; } ;;
+      *)
+        [ -f "$dir/winemetal.dll" ] || { echo "$layer payload at $dir has no winemetal.dll"; return; }
+        [ -f "$(dirname "$dir")/x86_64-unix/winemetal.so" ] \
+          || { echo "$layer payload has no x86_64-unix/winemetal.so"; return; } ;;
+    esac
   fi
   sysdir="$(prefix_for "$stack" "$api" "$bits" "$layer")/drive_c/windows/system32"
   [ "$bits" = 32 ] && sysdir="$(prefix_for "$stack" "$api" "$bits" "$layer")/drive_c/windows/syswow64"
