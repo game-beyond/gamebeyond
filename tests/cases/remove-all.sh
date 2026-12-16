@@ -122,14 +122,15 @@ run new-env 'B Game' >/dev/null
 KILL_STUBS="$ROOT/kill-stubs"
 mkdir -p "$KILL_STUBS" "$ROOT/Environments/.discs/zz-kill"
 # the first game gone, the next process scan cancels remove-all
-printf '#!/bin/sh\n[ -e "%s" ] || kill -TERM "$(cat "%s")" 2>/dev/null\nexec /usr/sbin/lsof "$@"\n' \
-  "$ROOT/Environments/a-game.app" "$ROOT/remove-all.pid" > "$KILL_STUBS/lsof"
+printf '#!/bin/sh\n[ -e "%s" ] || kill -TERM "$(cat "%s")" 2>/dev/null\nexec "%s" "$@"\n' \
+  "$ROOT/Environments/a-game.app" "$ROOT/remove-all.pid" "$FIXTURE_REPO/libexec/gamebeyond" \
+  > "$KILL_STUBS/swift"
 # among the rest: as it starts on the data folder's own files
 printf '#!/bin/sh\ncase "$2" in */zz-kill) kill -TERM "$(cat "%s")" ;; esac\nexit 0\n' \
   "$ROOT/remove-all.pid" > "$KILL_STUBS/hdiutil"
-chmod +x "$KILL_STUBS/lsof" "$KILL_STUBS/hdiutil"
+chmod +x "$KILL_STUBS/swift" "$KILL_STUBS/hdiutil"
 cancelled_remove_all() {
-  PATH="$KILL_STUBS:$PATH" GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
+  PATH="$KILL_STUBS:$PATH" GAMEBEYOND_SWIFT="$KILL_STUBS/swift" GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
     "$FIXTURE_REPO/bin/gamebeyond" remove-all --yes >/dev/null 2>&1 &
   printf '%s\n' "$!" > "$ROOT/remove-all.pid"
   wait "$!" 2>/dev/null
@@ -141,7 +142,7 @@ cancelled_remove_all() {
 }
 cancelled_remove_all
 check_true "a cancel between games stops it" "$([[ ! -d "$ROOT/Environments/a-game.app" && -d "$ROOT/Environments/steam.app" ]] && echo 1)"
-/bin/rm "$KILL_STUBS/lsof"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$FIXTURE_REPO/libexec/gamebeyond" > "$KILL_STUBS/swift"
 cancelled_remove_all
 check_true "a cancel among the data folder's files stops it" "$([[ ! -d "$ROOT/Environments/steam.app" && -d "$ROOT/Engines" ]] && echo 1)"
 /bin/rm -r "$KILL_STUBS" "$ROOT/Environments/.discs/zz-kill" "$ROOT/remove-all.pid"
