@@ -33,7 +33,7 @@ mkdir -p .cache && curl -fL -o .cache/crossover-sources-26.3.0.tar.gz \
 make deps               # x86_64 host libraries into .build/stage (about 30 min first time)
 make build-dxvk         # DXVK 1.10.3, i386 and x86_64 PE
 make build-llvm15       # LLVM 15.0.7, needed once, for DXMT
-make build-dxmt         # DXMT v0.74
+make build-dxmt         # DXMT v0.81
 make configure-wine
 make build-wine         # compiles Wine (about 12 min), packages artifacts/gamebeyond-engine-<VERSION>/
 
@@ -96,7 +96,7 @@ taken from the source drop). `make deps` refuses to build from a mismatch.
 | libffi, pcre2, proxy-libintl, gvdb | 3.4.8, 10.42, 0.4, `0854af0f` | GLib dependencies the drop references but does not carry |
 | nettle | 3.10 | the drop's copy has no top-level `Makefile.in`; upstream 3.10 is the same sources |
 | glslang, cereal for MoltenVK | `fa9c3deb`, `51cbda5f` | the exact revisions the drop's MoltenVK names |
-| DXMT, DirectX-Headers | v0.74, `9df86f23` | not in the drop |
+| DXMT, DirectX-Headers | v0.81, `9df86f23` | not in the drop |
 
 ## Build rules worth knowing
 

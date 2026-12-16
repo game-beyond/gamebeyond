@@ -103,9 +103,7 @@ for f in config/meson-cross-x86_64-macos.txt config/meson-cross-dxvk-win32.txt \
          scripts/build-vkd3d-pe.sh \
          scripts/lib/fetch-dep.sh scripts/lib/contamination-scan.sh scripts/package.sh \
          scripts/scrub-build-paths.sh scripts/lib/build-paths.py scripts/lib/build-path-map.sh \
-         patches/dxmt-0.74-explicit-functional-include.patch \
-         patches/dxmt-0.74-metal-toolchain-27-atomic-flags.patch \
-         patches/dxmt-0.74-explicit-iterator-include.patch \
+         patches/dxmt-0.81-explicit-functional-include.patch \
          patches/wine-11.0-drop-hardcoded-username.patch \
          scripts/lib/apply-wine-patches.sh VERSION; do
   [ -f "$ROOT/$f" ] && ok "$f present" || bad "$f missing"
@@ -706,17 +704,16 @@ else
   sed 's/^/       /' "$work/shaders"
 fi
 
-# DXMT is pinned at the same version the audited CrossOver payload reports, so
-# a measurement against it compares the same code. Drift between the pin and
-# the audit is a silent invalidation of that claim, so it is asserted here.
+# the DXMT pin and the version the docs name must agree
 dxmt_pin=$(python3 -c 'import json,sys
 m=json.load(open(sys.argv[1]))
 print(next(d["version"] for d in m["downloads"] if d["id"]=="dxmt-source"))' \
   "$ROOT/checksums/deps.json" 2>/dev/null)
-if [ "$dxmt_pin" = v0.74 ] && grep -q '| dxmt | `v0.74`' "$ROOT/docs/source-audit.md"; then
-  ok "DXMT pinned at $dxmt_pin, the version the audited payload reports"
+if [ -n "$dxmt_pin" ] && grep -q "pins DXMT at \`$dxmt_pin\`" "$ROOT/docs/source-audit.md" \
+   && grep -q "| DXMT (D3D10/11 over Metal) | $dxmt_pin |" "$ROOT/README.md"; then
+  ok "DXMT pinned at $dxmt_pin, as docs/source-audit.md and README.md say"
 else
-  bad "DXMT pin '$dxmt_pin' does not match the audited payload version in docs/source-audit.md"
+  bad "DXMT pin '$dxmt_pin' does not match docs/source-audit.md or README.md"
 fi
 llvm_pin=$(python3 -c 'import json,sys
 m=json.load(open(sys.argv[1]))

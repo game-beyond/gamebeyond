@@ -273,9 +273,11 @@ stage_dxmt() {
      "$dest/lib/wine/x86_64-unix/winemetal.so" || return 1
   rmdir "$dest/share/gamebeyond/renderers/dxmt/x86_64-unix" || return 1
   ( cd "$dest/share/gamebeyond/renderers/dxmt" &&
-      shasum -a 256 */*.dll LICENSE LICENSE.mingw-directx-headers LICENSE.llvm >SHA256SUMS ) \
+      shasum -a 256 */*.dll LICENSE COPYING.LIB LICENSE.OLD LICENSE.mingw-directx-headers LICENSE.llvm >SHA256SUMS ) \
     || return 1
   cp -p "$src/LICENSE" "$dest/licenses/dxmt-LICENSE" || return 1
+  cp -p "$src/COPYING.LIB" "$dest/licenses/dxmt-COPYING.LIB" || return 1
+  cp -p "$src/LICENSE.OLD" "$dest/licenses/dxmt-mit-LICENSE" || return 1
   cp -p "$src/LICENSE.mingw-directx-headers" "$dest/licenses/dxmt-directx-headers-LICENSE" || return 1
   cp -p "$src/LICENSE.llvm" "$dest/licenses/dxmt-llvm-LICENSE" || return 1
 }

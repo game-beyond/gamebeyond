@@ -1,4 +1,4 @@
-# meson native file: the unix half of DXMT v0.74 (winemetal.so, airconv).
+# meson native file: the unix half of DXMT v0.81 (winemetal.so, airconv).
 #
 # Upstream's build-osx.txt names a bare `clang`, which on this arm64 host would
 # produce an arm64 winemetal.so that the engine's x86_64 unix side cannot load.

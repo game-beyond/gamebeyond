@@ -54,7 +54,7 @@ Some supported cells carry `known_issues`, a caveat rather than a block.
 | WineD3D (builtin, default for D3D9-11) | D3D9, D3D10, D3D11 | yes | yes |
 | DXVK 1.10.3 (payload) | D3D9, D3D10, D3D11 | yes | yes |
 | vkd3d 1.18 (builtin, default for D3D12) | D3D12 | no, none exists | yes |
-| DXMT v0.74 (payload) | D3D10, D3D11 | yes | yes |
+| DXMT v0.81 (payload) | D3D10, D3D11 | yes | yes |
 
 Select with the tool, which writes only inside the prefix:
 

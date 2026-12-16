@@ -530,7 +530,7 @@ check_moltenvk() {
 # pins the major version exactly. It links the static libLLVM*.a into the
 # x86_64 unix half of the renderer, which is why the arm64 Homebrew LLVM on this
 # host is wrong twice over — wrong version and wrong architecture. Built here
-# with no code-generation backend, matching dxmt v0.74's own configure.sh:
+# with no code-generation backend, matching dxmt's docs/DEVELOPMENT.md:
 # airconv constructs IR and writes bitcode, and never emits machine code.
 build_llvm15_darwin() {
   local a; a=$(fetch llvm15-source) || exit 1

@@ -82,7 +82,8 @@ its renderer payloads (versions as reported by the installed payloads):
 | dxmt | `v0.74` | D3D10/11, both bitnesses; MIT, not in the drop |
 | dxvk | 1.10.x | D3D9-11, both bitnesses; in the drop |
 
-This repository pins DXMT at the same `v0.74` and fetches it from upstream.
+This repository pins DXMT at `v0.81` and fetches it from upstream. From v0.81
+DXMT is LGPL-2.1-or-later; releases up to v0.80 were MIT.
 
 Not redistributable, and never shipped or copied by this project:
 
@@ -91,8 +92,8 @@ Not redistributable, and never shipped or copied by this project:
 - CodeWeavers' product code: the `cx*` tools, bottle templates and management,
   the application-compatibility data, `CrossOver.conf`, the GUI.
 
-Free software the product ships but the drop omits (all permissively
-licensed): DXMT, SDL2, FAudio, libffi, PCRE2, libxml2/libxslt, Little CMS,
+Free software the product ships but the drop omits (DXMT, LGPL-2.1-or-later
+from v0.81 and MIT before; the rest permissively licensed): DXMT, SDL2, FAudio, libffi, PCRE2, libxml2/libxslt, Little CMS,
 LLVM, and the prebuilt wine-gecko and wine-mono runtimes. Where the engine
 needs one, it is pinned and fetched from upstream (`checksums/deps.json`).
 

@@ -47,7 +47,7 @@ notarised; see [`docs/releasing.md`](docs/releasing.md#signing).
 | DXVK (D3D9-11 over Vulkan) | 1.10.3 | source drop |
 | vkd3d (D3D12, Wine's builtin) | 1.18 | source drop |
 | MoltenVK (Vulkan over Metal) | 1.2.10 | source drop |
-| DXMT (D3D10/11 over Metal) | v0.74 | upstream release, with LLVM 15.0.7 |
+| DXMT (D3D10/11 over Metal) | v0.81 | upstream release, with LLVM 15.0.7 |
 | GStreamer, GLib, GnuTLS, FreeType | 1.24.4, 2.78.0, 3.8.3, 2.13.x | source drop |
 | Vulkan loader and headers | SDK 1.4.357.0 | Khronos release |
 | SDL2, libusb, nettle | 2.32.10, 1.0.28, 3.10 | upstream releases |

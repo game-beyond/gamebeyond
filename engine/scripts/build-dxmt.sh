@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproducibly build upstream DXMT v0.74 for i386 and x86_64 PE plus its
+# Reproducibly build upstream DXMT v0.81 for i386 and x86_64 PE plus its
 # x86_64 unix half.
 #
 #   scripts/build-dxmt.sh [options]
@@ -12,9 +12,8 @@
 # Output: .build/renderer/dxmt/{i386,x86_64}-windows/*.dll
 #         .build/renderer/dxmt/x86_64-unix/winemetal.so
 #
-# The version is pinned at upstream tag v0.74 because that is the version the
-# audited CrossOver 26.3 payload reports (docs/source-audit.md §4), so anything
-# measured against it is the same code. The GitHub tag archive omits submodule
+# The version is pinned at upstream tag v0.81 (LGPL-2.1-or-later; up to v0.80
+# it was MIT). The GitHub tag archive omits submodule
 # contents, so include/native/directx is fetched separately at the exact commit
 # dxmt pins; both are SHA-256 pinned in checksums/deps.json.
 #
@@ -49,8 +48,7 @@ LOGS="$BUILD/logs"
 PE_BIN="$BUILD/pe-bin"
 WINE_BUILD="$BUILD/wine-build"
 LLVM15_DIR="$ROOT/toolchains/llvm15-x86_64-darwin"
-PATCHES="dxmt-0.74-explicit-functional-include.patch dxmt-0.74-explicit-iterator-include.patch
-         dxmt-0.74-metal-toolchain-27-atomic-flags.patch"
+PATCHES="dxmt-0.81-explicit-functional-include.patch"
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
 ARCHS="64 32"
 PREFLIGHT_ONLY=0
@@ -76,7 +74,7 @@ while [ $# -gt 0 ]; do
             esac ;;
     --jobs) shift; JOBS=${1:-4} ;;
     --preflight) PREFLIGHT_ONLY=1 ;;
-    -h|--help) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
   shift
@@ -187,7 +185,7 @@ assemble_source() {
   remove_generated_dir "$WORK"
   mkdir -p "$WORK/src"
   tar xzf "$dxmt" -C "$WORK/src" --strip-components=1 || die "cannot unpack the DXMT archive"
-  grep -q "3Shain/dxmt" "$WORK/src/configure.sh" || die "the unpacked tree is not DXMT"
+  grep -q "^project('dxmt'" "$WORK/src/meson.build" || die "the unpacked tree is not DXMT"
   mkdir -p "$WORK/src/include/native/directx"
   tar xzf "$hdrs" -C "$WORK/src/include/native/directx" --strip-components=1 \
     || die "cannot unpack the DirectX headers submodule"
@@ -197,7 +195,7 @@ assemble_source() {
     patch -d "$WORK/src" -p1 --forward <"$ROOT/patches/$t" \
       || die "the DXMT patch $t failed"
   done
-  ok "DXMT v0.74 source assembled with its pinned submodule and patches"
+  ok "DXMT v0.81 source assembled with its pinned submodule and patches"
 }
 
 # -------------------------------------------------------------------- build --
@@ -312,8 +310,8 @@ verify_unix() {
 
 # --------------------------------------------------------------------- main --
 
-say "GameBeyond Engine — DXMT v0.74 renderer"
-say "  source  upstream 3Shain/dxmt v0.74 (pinned in checksums/deps.json)"
+say "GameBeyond Engine — DXMT v0.81 renderer"
+say "  source  upstream 3Shain/dxmt v0.81 (pinned in checksums/deps.json)"
 say "  scope   D3D10 and D3D11 only; no D3D9, no D3D12"
 say "  output  .build/renderer/dxmt"
 
@@ -339,9 +337,11 @@ step "verify"
 for bits in $ARCHS; do verify_pe "$bits"; done
 case " $ARCHS " in *" 64 "*) verify_unix ;; *) note "winemetal.so not verified: 64-bit was not built" ;; esac
 
-cp "$WORK/src/LICENSE" "$OUT/LICENSE" || die "cannot stage the DXMT LICENSE"
+for t in LICENSE COPYING.LIB LICENSE.OLD; do
+  cp "$WORK/src/$t" "$OUT/$t" || die "cannot stage DXMT's $t"
+done
 cp "$WORK/src/include/native/directx/COPYING.MinGW-w64.txt" "$OUT/LICENSE.mingw-directx-headers" \
   || die "cannot stage the DirectX headers licence"
 cp "$LLVM15_DIR/LICENSE.TXT" "$OUT/LICENSE.llvm" || die "cannot stage the statically linked LLVM licence"
-( cd "$OUT" && shasum -a 256 */*.dll */*.so LICENSE LICENSE.mingw-directx-headers LICENSE.llvm ) >"$OUT/SHA256SUMS"
+( cd "$OUT" && shasum -a 256 */*.dll */*.so LICENSE COPYING.LIB LICENSE.OLD LICENSE.mingw-directx-headers LICENSE.llvm ) >"$OUT/SHA256SUMS"
 ok "renderer staged at .build/renderer/dxmt"

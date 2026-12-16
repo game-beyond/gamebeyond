@@ -162,21 +162,21 @@
       "sha256": "8b5fcb24b4128cf04df1b0b9410ce8b1a729cb3c544e6da885d234280dedeac6",
       "size_bytes": 110936452,
       "extract_to": ".build/work/llvm15",
-      "why_from_source": "DXMT emits AIR, which is LLVM 15 bitcode, so upstream pins LLVM major 15 exactly (dxmt v0.74 configure.sh clones llvmorg-15.0.7). This host's only LLVM is Homebrew's arm64 22.1.8, which is wrong on both counts. The engine's unix side is x86_64 Mach-O, so the library DXMT links must be x86_64 too; a Homebrew arm64 LLVM cannot stand in.",
+      "why_from_source": "DXMT emits AIR, which is LLVM 15 bitcode, so upstream pins LLVM major 15 exactly (dxmt v0.81 docs/DEVELOPMENT.md and CI build llvmorg-15.0.7). This host's only LLVM is Homebrew's arm64 22.1.8, which is wrong on both counts. The engine's unix side is x86_64 Mach-O, so the library DXMT links must be x86_64 too; a Homebrew arm64 LLVM cannot stand in.",
       "build_note": "Built by scripts/setup-deps.sh llvm15-darwin with LLVM_TARGETS_TO_BUILD=\"\" and LLVM_BUILD_TOOLS=Off, matching upstream: airconv only constructs IR and writes bitcode, so no code-generation backend is wanted. Build-time only; libLLVM*.a is statically linked into winemetal.so and no LLVM binary is installed system-wide.",
       "licence": "Apache-2.0 WITH LLVM-exception (llvm/LICENSE.TXT in the archive)"
     },
     {
       "id": "dxmt-source",
-      "version": "v0.74",
+      "version": "v0.81",
       "role": "L3 source for the D3D10/11-over-Metal renderer payload",
-      "url": "https://github.com/3Shain/dxmt/archive/refs/tags/v0.74.tar.gz",
-      "file": "dxmt-v0.74.tar.gz",
-      "sha256": "c4f700c9659d32738ac334668a19c461981eb8437c47f9ea7b13aaf49a448bc7",
-      "size_bytes": 637028,
-      "provenance": "Official upstream 3Shain/dxmt tag v0.74 (annotated tag 62bb68fdac00671701f1ba479258811d460fe21e -> commit cc59982abcf49b6e595b2e7c82fac46c2f3d2dc6). Pinned because the audited CrossOver 26.3 payload reports version v0.74, so this is the apples-to-apples comparison; see docs/source-audit.md §4.",
-      "licence": "MIT, \"Copyright (c) 2023 Feifan He\" (LICENSE in the archive)",
-      "patched": "patches/dxmt-0.74-explicit-functional-include.patch \u2014 src/util/sha1/sha1_util.hpp specialises std::hash and std::equal_to and uses std::string_view without including <functional> or <string_view>. Upstream gets them transitively from the llvm-mingw 20231017 libc++ its configure.sh downloads; the llvm-mingw pinned here (20260826) does not. No behavioural change.",
+      "url": "https://github.com/3Shain/dxmt/archive/refs/tags/v0.81.tar.gz",
+      "file": "dxmt-v0.81.tar.gz",
+      "sha256": "47ca0408c2811fa2a8d61b7102ec32be75ea65393559ee73d4d54e6cfee620bc",
+      "size_bytes": 814070,
+      "provenance": "Official upstream 3Shain/dxmt tag v0.81 (annotated tag 70e9c188ab5f8b671ce3e3e73a45d3735ba90270 -> commit ca4f7fb1865e8b5bf4e09026ed1763898b2e6709). Newer than the v0.74 the audited CrossOver 26.3 payload reports (docs/source-audit.md \u00a74): v0.81 fixes games v0.74 draws wrongly and adds keyed mutexes.",
+      "licence": "LGPL-2.1-or-later, \"Copyright (c) 2023-2026 Feifan He for CodeWeavers\" (LICENSE and COPYING.LIB in the archive). Releases up to v0.80 were MIT; LICENSE.OLD in the archive keeps that notice and ships too.",
+      "patched": "patches/dxmt-0.81-explicit-functional-include.patch \u2014 src/util/sha1/sha1_util.hpp specialises std::hash and std::equal_to and uses std::string_view without including <functional> or <string_view>. Upstream's CI libc++ pulls them in transitively; the llvm-mingw pinned here (20260826) does not. No behavioural change.",
       "caveat": "GitHub generates tag archives on demand. The SHA-256 is a property of this snapshot, not a publisher-signed value; if it ever changes, setup-deps.sh stops rather than building from an unverified source."
     },
     {
@@ -187,7 +187,7 @@
       "file": "mingw-directx-headers-9df86f23.tar.gz",
       "sha256": "9c1b8bbfd2d6c758fac4d93c2808a46bc1eee429fe656b4f21b29e02615aa8aa",
       "size_bytes": 473287,
-      "not_in_source_drop": "A GitHub tag archive omits submodule contents, and dxmt's root meson.build refuses to configure without include/native/directx/d3d11.h. This is the exact gitlink commit dxmt v0.74 pins, fetched as a pinnable tarball instead of a git submodule clone.",
+      "not_in_source_drop": "A GitHub tag archive omits submodule contents, and dxmt's root meson.build refuses to configure without include/native/directx/d3d11.h. This is the exact gitlink commit dxmt v0.74 and v0.81 pin, fetched as a pinnable tarball instead of a git submodule clone.",
       "licence": "MinGW-w64 headers licence (COPYING.MinGW-w64.txt in the archive)",
       "note": "dxmt's other submodule, external/nvapi, is only entered when -Denable_nvapi=true. scripts/build-dxmt.sh leaves that option off, so NVIDIA's nvapi headers are neither downloaded nor pinned here."
     }

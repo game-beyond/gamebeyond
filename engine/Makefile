@@ -82,7 +82,7 @@ build-moltenvk: ## build and stage the source-drop MoltenVK using Command Line T
 build-dxvk: ## build audited DXVK 1.10.3 for i386 and x86_64 PE
 	@./scripts/build-dxvk.sh
 
-build-dxmt: ## build upstream DXMT v0.74 (D3D10/11 on Metal) for both PE archs
+build-dxmt: ## build upstream DXMT v0.81 (D3D10/11 on Metal) for both PE archs
 	@./scripts/build-dxmt.sh
 
 build-llvm15: ## build the x86_64 LLVM 15 that DXMT's airconv links (slow)

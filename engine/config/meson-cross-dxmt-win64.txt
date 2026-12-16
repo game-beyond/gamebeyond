@@ -1,4 +1,4 @@
-# meson cross file: the PE half of DXMT v0.74 (x86_64).
+# meson cross file: the PE half of DXMT v0.81 (x86_64).
 #
 # Upstream's build-win64.txt names the same llvm-mingw drivers; this file
 # exists so the build reads a tracked, path-free cross file from this repo

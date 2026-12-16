@@ -212,7 +212,9 @@ if [ -d "$dxmt_root" ]; then
   done
   [ -f "$ART/lib/wine/x86_64-unix/winemetal.so" ] \
     || dxmt_missing="$dxmt_missing lib/wine/x86_64-unix/winemetal.so"
-  [ -f "$ART/licenses/dxmt-LICENSE" ] || dxmt_missing="$dxmt_missing licenses/dxmt-LICENSE"
+  for t in dxmt-LICENSE dxmt-COPYING.LIB dxmt-mit-LICENSE; do
+    [ -f "$ART/licenses/$t" ] || dxmt_missing="$dxmt_missing licenses/$t"
+  done
   [ -f "$ART/licenses/dxmt-directx-headers-LICENSE" ] \
     || dxmt_missing="$dxmt_missing licenses/dxmt-directx-headers-LICENSE"
   [ -f "$ART/licenses/dxmt-llvm-LICENSE" ] || dxmt_missing="$dxmt_missing licenses/dxmt-llvm-LICENSE"
