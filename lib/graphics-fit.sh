@@ -27,11 +27,15 @@ def layer($choice; $direct3d; $avoid):
   elif $choice == "dxmt" and ($modern | not) then
     (if $launcher then "builtin" else "dxvk" end)
   else $choice end;
-# The player'"'"'s choice wins over the profile, the profile over the files.
+# The player'"'"'s choice wins over the profile, the profile over the files:
+# Automatic takes a layer the profile names and the engine carries, placed
+# beside the game at play (lib/profiles.sh).
 def game($choice; $detection; $offered; $profile):
   ($detection.direct3d // []) as $direct3d | ($direct3d | fits) as $fits |
   ($profile.avoid // []) as $avoid |
-  layer($choice; $direct3d; $avoid) as $drawn | layer("auto"; $direct3d; $avoid) as $automatic |
+  ($profile.graphics | if IN("dxvk", "dxmt") and IN($offered[]) then . else "auto" end) as $auto |
+  layer(if $choice == "auto" then $auto else $choice end; $direct3d; $avoid) as $drawn |
+  layer($auto; $direct3d; $avoid) as $automatic |
   {choice: $choice, direct3d: $direct3d,
    available: [$offered[] | select(. == "auto" or . == "builtin" or . == $choice or IN($fits[]))],
    choiceFits: ($choice == "auto" or ($choice | IN($fits[]))),

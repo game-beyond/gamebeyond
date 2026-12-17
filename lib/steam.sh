@@ -401,6 +401,10 @@ play_game() {
     (( waited < 180 )) || die 'Steam did not start'
     # Steam needs a moment past process start before it accepts -applaunch.
     sleep 5
+  else
+    # its start placed these for every game; one since installed or updated
+    place_profile_graphics "$appid"
+    sync_native_first
   fi
 
   # Split on whitespace only: arguments reach Steam as words, never through a

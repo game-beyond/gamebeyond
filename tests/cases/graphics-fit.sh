@@ -108,17 +108,53 @@ check "Automatic again then draws with it" '"d3dmetal"' "$(own '.games[""].layer
 
 printf 'profiles\n'
 rm -rf "$ROOT/Environments/my-game.app"
+TOMB="$STEAM_DIR/steamapps/common/Tomb Raider"
+IMPORTED="$ROOT/Environments/steam.app/Contents/SharedSupport/prefix/last-import.reg"
+DESCRIPTOR="$ENGINE/share/gamebeyond/renderers/renderers.json"
+excluded() {
+  launch_env | sed -n 's/^GAMEBEYOND_DLLPATH_FIRST_EXCLUDE=//p'
+}
 steam_game 203160 'Tomb Raider' d3d11.dll
-check "a profile avoiding D3DMetal keeps Automatic off it" '["builtin","builtin"]' \
-  "$(game 203160 '[.layer, .automatic]')"
-check "and its note travels with the game" '"Tomb Raider shows a black screen on D3DMetal."' "$(game 203160 .note)"
-check "the launcher keeps its programs off D3DMetal" "game.exe" \
-  "$(launch_env | sed -n 's/^GAMEBEYOND_DLLPATH_FIRST_EXCLUDE=//p')"
-run graphics dxmt --game 203160 >/dev/null
-check "the player's own choice wins over it" '"dxmt"' "$(game 203160 .layer)"
-check "and the launcher no longer keeps it off" "" \
-  "$(launch_env | sed -n 's/^GAMEBEYOND_DLLPATH_FIRST_EXCLUDE=//p')"
+check "Automatic draws a game with the layer its profile names" '["auto","dxmt","dxmt"]' \
+  "$(game 203160 '[.choice, .layer, .automatic]')"
+check "and its note travels with the game" \
+  '"Tomb Raider runs on DXMT; it shows a black screen on D3DMetal and stops on DXVK."' "$(game 203160 .note)"
+check "until it is placed, the launcher keeps it off D3DMetal" "game.exe" "$(excluded)"
+make_steam_cef "$ROOT"
+run launch >/dev/null
+check "the launcher's start places it beside the game" "1" "$(find "$TOMB" -iname d3d11.dll | grep -c .)"
+check "never beside the launcher" "0" "$(find "$STEAM_DIR" -maxdepth 1 -iname '*.dll' | grep -c .)"
+check "without recording a choice" "" "$(plutil -extract 'GameBeyond Graphics 203160' raw \
+  "$ROOT/Environments/steam.app/Contents/Info.plist" 2>/dev/null)"
+check "with its programs native first" "1" \
+  "$(grep -c '^"d3d11"="native,builtin"' "$IMPORTED")"
+check "and no longer kept off D3DMetal" "" "$(excluded)"
+check "the status says its profile placed it" "game 203160   auto (its profile placed dxmt)" \
+  "$(run graphics | grep '^game 203160')"
+rm -f "$TOMB"/*.dll "$TOMB/.gamebeyond-graphics.json"
+PLAY_OUT=$(play_beside_steam 203160)
+check "a game installed while Steam runs gets it at play" "1" "$(find "$TOMB" -iname d3d11.dll | grep -c .)"
+check "and plays" "1" "$(grep -c 'Asked Steam to start app 203160' <<<"$PLAY_OUT")"
+run graphics dxvk --game 203160 >/dev/null
+check "the player's own choice wins over it" '["dxvk","dxvk","dxmt"]' \
+  "$(game 203160 '[.choice, .layer, .automatic]')"
+check "placing that instead" "1" "$(find "$TOMB" -iname d3d9.dll | grep -c .)"
+run graphics builtin --game 203160 >/dev/null
+check "Built-in takes the layer away" "0" "$(find "$TOMB" -iname '*.dll' | grep -c .)"
+check "and keeps the game off D3DMetal" "game.exe" "$(excluded)"
 run graphics auto --game 203160 >/dev/null
+check "Automatic again places the profile's layer" "1" "$(find "$TOMB" -iname d3d11.dll | grep -c .)"
+check "and draws with it" '["auto","dxmt"]' "$(game 203160 '[.choice, .layer]')"
+cp "$DESCRIPTOR" "$DESCRIPTOR.kept"
+jq '.renderers |= map(select(.id != "dxmt"))' "$DESCRIPTOR.kept" > "$DESCRIPTOR"
+check "an engine without the layer falls back as before" '["builtin","builtin"]' "$(game 203160 '[.layer, .automatic]')"
+check "keeping the game off D3DMetal" "game.exe" "$(excluded)"
+mv "$DESCRIPTOR.kept" "$DESCRIPTOR"
+make_importing_exe "$TOMB/game.exe" d3d9.dll
+touch -t 203001010000 "$TOMB/game.exe"
+check "nor does DXMT draw a Direct3D 9 game" '["builtin","builtin"]' "$(game 203160 '[.layer, .automatic]')"
+play_beside_steam 203160 >/dev/null
+check "nor is it placed beside one" "0" "$(find "$TOMB" -iname '*.dll' | grep -c .)"
 check "a game without a profile has no note" 'null' "$(game 35140 .note)"
 check "the shipped profiles are keyed by Steam app id" 'true' \
   "$(jq '.steam | keys | all(test("^[0-9]+$"))' "$FIXTURE_REPO/compat/game-profiles.json")"

@@ -4,7 +4,9 @@
 #
 # What wins: the player's own choice, then the profile, then what the game's
 # files say (lib/detection.sh), then the defaults. A profile acts only through
-# Automatic: a game avoiding D3DMetal is kept off it, so Wine's own draws it.
+# Automatic: a game naming DXVK or DXMT has it placed beside it, as if chosen,
+# but never recorded; a game avoiding D3DMetal is otherwise kept off it, so
+# Wine's own draws it.
 GAME_PROFILES="$GAMEBEYOND_LIB/../compat/game-profiles.json"
 
 # {APPID: profile} in a Steam launcher; {} anywhere else.
@@ -16,12 +18,59 @@ game_profiles() {
   fi
 }
 
-# The launcher games on Automatic whose profile avoids D3DMetal, by app id.
+# appid|layer for each launcher game whose profile names a layer placed
+# beside it (dxvk, dxmt) that the engine carries, but for those with a choice
+# in SAVED (appid|choice lines).
+profile_layers() {
+  local carried='' id
+  for id in dxvk dxmt; do
+    ! engine_carries "$id" || carried="$carried$id"$'\n'
+  done
+  game_profiles | /usr/bin/jq -r --arg saved "$(cut -d'|' -f1 <<<"${1:-}")" \
+    --arg carried "$carried" '
+    ($saved | split("\n")) as $saved | ($carried | split("\n")) as $carried |
+    to_entries[] | select(.value.graphics | IN($carried[])) |
+    select(.key | IN($saved[]) | not) | "\(.key)|\(.value.graphics)"'
+}
+
+# The layer a launcher game gets on Automatic from its profile, when it has
+# one the engine carries and that can draw the game: DXMT has no Direct3D 9.
+profile_layer() {
+  local layer
+  layer=$(profile_layers | sed -n "s/^$1|//p")
+  [[ -n "$layer" ]] || return 0
+  if [[ "$layer" == dxmt ]]; then
+    game_detection | /usr/bin/jq -e --arg id "$1" \
+      '.[$id].direct3d // [] | length == 0 or any(. >= 10)' >/dev/null || return 0
+  fi
+  printf '%s\n' "$layer"
+}
+
+# Places each launcher game's profile layer beside it (or only APPID's): at
+# the launcher's start, and at play while it runs, so a game installed or
+# updated since gets it too. Never one running, nor a layer that would not
+# reach it before the launcher restarts; one that cannot be placed plays as
+# before.
+place_profile_graphics() {
+  local appid layer folder
+  while IFS='|' read -r appid _; do
+    [[ -z "${1:-}" || "$appid" == "$1" ]] || continue
+    folder=$(game_folder "$appid" 2>/dev/null) || continue
+    ! game_running "$folder" || continue
+    layer=$(profile_layer "$appid")
+    if [[ -n "$layer" ]] && environment_running && ! offered "$layer" "$(game_graphics_live)"; then
+      continue
+    fi
+    ( place_game_renderer "$folder" "${layer:-auto}" ) 2>/dev/null ||
+      printf 'warning: could not place %s beside game %s; it plays as before\n' "$layer" "$appid" >&2
+  done < <(profile_layers "$(game_graphics_choices)")
+}
+
+# The launcher games on Automatic whose profile avoids D3DMetal, by app id,
+# but for those with a layer in effect (IN_EFFECT, appid|choice lines).
 launcher_games_avoiding_d3dmetal() {
-  local saved
-  saved=$(game_graphics_choices | cut -d'|' -f1)
-  game_profiles | /usr/bin/jq -r --arg saved "$saved" '
-    ($saved | split("\n")) as $saved |
+  game_profiles | /usr/bin/jq -r --arg in_effect "$(cut -d'|' -f1 <<<"$1")" '
+    ($in_effect | split("\n")) as $in_effect |
     to_entries[] | select((.value.avoid // []) | index("d3dmetal")) |
-    select(.key | IN($saved[]) | not) | .key'
+    select(.key | IN($in_effect[]) | not) | .key'
 }

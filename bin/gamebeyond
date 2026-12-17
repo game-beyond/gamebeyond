@@ -484,7 +484,10 @@ launch_gamebeyond() {
   mkdir -p "$log_dir"
   local started="$log_dir/.wine-started.$$" job reason record_vulkan=''
   # a launcher started now hands its environment to every game it starts
-  environment_steam_running || record_vulkan=1
+  if ! environment_steam_running; then
+    record_vulkan=1
+    place_profile_graphics
+  fi
   sync_native_first
   /bin/rm -f "$started"
   (

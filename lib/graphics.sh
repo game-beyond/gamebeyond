@@ -127,6 +127,14 @@ game_graphics_choice() {
   plutil -extract "GameBeyond Graphics $1" raw "$PLIST" 2>/dev/null || printf 'auto\n'
 }
 
+# What a game's CHOICE (its saved one by default) is acted on as: Automatic
+# takes its profile's layer, when it has one (lib/profiles.sh).
+game_graphics_effective() {
+  local choice="${2:-$(game_graphics_choice "$1")}" layer=''
+  [[ "$choice" != auto ]] || layer=$(profile_layer "$1")
+  printf '%s\n' "${layer:-$choice}"
+}
+
 game_folder() {
   local manifest="$STEAM_ROOT/steamapps/appmanifest_$1.acf" directory
   [[ -f "$manifest" ]] || die "Steam game $1 is not installed"
@@ -147,29 +155,42 @@ game_graphics_choices() {
   done < <(sed -n 's|^[[:space:]]<key>\(GameBeyond Graphics [0-9][0-9]*\)</key>$|\1|p' <<<"$listing" | LC_ALL=C sort)
 }
 
+# appid|choice for every game with a choice of its own or a profile's layer
+# placed beside it: what is in effect, not only what was chosen.
+game_graphics_in_effect() {
+  local appid layer folder saved
+  saved=$(game_graphics_choices)
+  [[ -z "$saved" ]] || printf '%s\n' "$saved"
+  while IFS='|' read -r appid layer; do
+    folder=$(game_folder "$appid" 2>/dev/null) || continue
+    [[ ! -f "$folder/.gamebeyond-graphics.json" ]] || printf '%s|%s\n' "$appid" "$layer"
+  done < <(profile_layers "$saved")
+}
+
 # Applies at the game's next start, the launcher running or not: the files sit
 # beside the game and the registry is read as each program starts. Built-in
 # is the exception, an exclusion the launcher hands its games when it starts.
 set_game_graphics() {
-  local appid="$1" choice="$2" folder previous waits=DXVK
+  local appid="$1" choice="$2" folder previous effective waits=DXVK
   require_wrapper
   [[ "$appid" =~ ^[0-9]+$ ]] || die 'graphics --game requires a numeric Steam app id'
   offered "$choice" "$(game_graphics_available)" ||
     die "graphics for a game must be one of: $(game_graphics_available | paste -sd' ' -)"
   folder=$(game_folder "$appid")
   previous=$(game_graphics_choice "$appid")
-  if [[ "$previous" == builtin ]] || ! offered "$choice" "$(game_graphics_live)"; then
+  effective=$(game_graphics_effective "$appid" "$choice")
+  if [[ "$previous" == builtin ]] || ! offered "$effective" "$(game_graphics_live)"; then
     [[ "$choice" != builtin && "$previous" != builtin ]] || waits=Built-in
     ! environment_running ||
       die "stop the environment first: $waits for a game takes effect when the launcher starts"
   elif game_running "$folder"; then
     die "quit the game first: its programs are running"
   fi
-  place_game_renderer "$folder" "$choice"
+  place_game_renderer "$folder" "$effective"
   record_game_graphics "$appid" "$choice"
   if ! write_native_first "$(game_programs "$folder")"; then
     # as it was: the registry is what makes the placed DLLs count
-    ( place_game_renderer "$folder" "$previous" ) 2>/dev/null || true
+    ( place_game_renderer "$folder" "$(game_graphics_effective "$appid" "$previous")" ) 2>/dev/null || true
     record_game_graphics "$appid" "$previous"
     die "could not set $choice for this game: $NATIVE_FIRST_ERROR"
   fi
@@ -245,7 +266,7 @@ placed_game_programs() {
     case "$choice" in
       dxvk|dxmt) game_programs "$(game_folder "$appid" 2>/dev/null)" || true ;;
     esac
-  done < <(game_graphics_choices) | sort -u
+  done < <(game_graphics_in_effect) | sort -u
 }
 
 # Native first for the renderer DLLs in each of PROGRAMS' own DllOverrides
@@ -391,7 +412,8 @@ game_programs() {
 # win over each program's own native-first order (write_native_first).
 graphics_environment() {
   is_launcher || return 0
-  local appid choice names folder placed=0 excluded="${GAMEBEYOND_DLLPATH_FIRST_EXCLUDE:-}"
+  local appid choice names folder in_effect placed=0 excluded="${GAMEBEYOND_DLLPATH_FIRST_EXCLUDE:-}"
+  in_effect=$(game_graphics_in_effect)
   while IFS='|' read -r appid choice; do
     case "$choice" in
       dxvk|dxmt) placed=1 ;;
@@ -400,13 +422,13 @@ graphics_environment() {
         [[ -z "$names" ]] || excluded="${excluded:+$excluded:}$names"
         ;;
     esac
-  done < <(game_graphics_choices)
+  done <<<"$in_effect"
   # on Automatic, kept off D3DMetal by their profile
   while IFS= read -r appid; do
     folder=$(game_folder "$appid" 2>/dev/null) || continue
     names=$(game_programs "$folder" | paste -sd: -)
     [[ -z "$names" ]] || excluded="${excluded:+$excluded:}$names"
-  done < <(launcher_games_avoiding_d3dmetal)
+  done < <(launcher_games_avoiding_d3dmetal "$in_effect")
   if [[ "$placed" == 0 && "${CX_ACTIVE_GRAPHICS_BACKEND:-}" == d3dmetal ]]; then
     # MoltenVK chosen directly nearly halves D3DMetal's frame rate; the Khronos
     # loader hides it, and no library at all stops a game Steam starts. It
@@ -459,10 +481,16 @@ graphics_json() {
 }
 
 print_graphics() {
-  local appid choice
+  local appid choice saved
   printf 'environment  %s (automatic means %s)\n' \
     "$(environment_graphics_choice)" "$(environment_graphics_effective)"
+  saved=$(game_graphics_choices)
   while IFS='|' read -r appid choice; do
-    printf 'game %-8s %s\n' "$appid" "$choice"
-  done < <(game_graphics_choices)
+    [[ -n "$appid" ]] || continue
+    if offered "$appid|$choice" "$saved"; then
+      printf 'game %-8s %s\n' "$appid" "$choice"
+    else
+      printf 'game %-8s auto (its profile placed %s)\n' "$appid" "$choice"
+    fi
+  done < <(game_graphics_in_effect)
 }
