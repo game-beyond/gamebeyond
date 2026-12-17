@@ -53,8 +53,6 @@ client_installer_args() {
   esac
 }
 
-# EA's CEF crashes its GPU process (skia output surface), falls back to
-# SwiftShader, then fails every shared image and paints a blank window.
 # EALauncher.exe passes no arguments on, so EA starts as EADesktop.exe.
 # Battle.net draws with SwiftShader inside its browser process: a separate GPU
 # process dies and leaves the window transparent. Battle.net Launcher.exe
@@ -72,7 +70,29 @@ client_launch_flags() {
 client_environment() {
   case "$ENV_ID" in
     battlenet) export WINE_SIMULATE_WRITECOPY=1 ;;
+    ea) ea_app_environment ;;
+    steam) ! steam_uses_ea_app || ea_app_environment ;;
   esac
+}
+
+# The EA app draws its window with Qt over ANGLE, which loses the web page in
+# it on Direct3D 11; ANGLE's own software drawing shows it. Its browser then
+# must not start a GPU process, which crashes. Chromium names its platform
+# itself, so the variable reaches only programs that leave it to ANGLE.
+ea_app_environment() {
+  export ANGLE_DEFAULT_PLATFORM=swiftshader
+  export GAMEBEYOND_APPEND_SWITCHES='EADesktop.exe=--in-process-gpu --disable-gpu --disable-gpu-compositing'
+}
+
+# Whether the EA app is here, or a game that brings it along: known before that
+# game's first start installs it, as Steam hands its games what it started with.
+steam_uses_ea_app() {
+  local script
+  [[ ! -d "$(environment_prefix)/drive_c/Program Files/Electronic Arts/EA Desktop" ]] || return 0
+  for script in "$STEAM_ROOT"/steamapps/common/*/EAappInstaller_installScript.vdf; do
+    [[ ! -f "$script" ]] || return 0
+  done
+  return 1
 }
 
 # Wine keeps a Windows symbolic link as a folder named NAME? holding the link
@@ -102,7 +122,7 @@ resolve_wine_links() {
 # Launchers that install but cannot show their window yet (their embedded
 # browser draws nothing on this engine). Not offered; one already made stays.
 client_not_working() {
-  case "$1" in ea|ubisoft) return 0 ;; esac
+  case "$1" in ubisoft) return 0 ;; esac
   return 1
 }
 

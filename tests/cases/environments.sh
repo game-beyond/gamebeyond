@@ -164,6 +164,19 @@ check "Battle.net's Wine simulates copy-on-write pages" "1" \
   "$(bash -c 'source "$0"; ENV_ID=battlenet; client_environment; printf %s "$WINE_SIMULATE_WRITECOPY"' "$FIXTURE_REPO/bin/gamebeyond")"
 check "no other client's does" "" \
   "$(bash -c 'source "$0"; ENV_ID=steam; client_environment; printf %s "${WINE_SIMULATE_WRITECOPY:-}"' "$FIXTURE_REPO/bin/gamebeyond")"
+ea_drawing() {
+  bash -c 'source "$0"; ENV_ID="$1"; STEAM_ROOT="$2"; WRAPPER="$2/wrapper"; client_environment
+    printf %s "${ANGLE_DEFAULT_PLATFORM:-} ${GAMEBEYOND_APPEND_SWITCHES:-}"' "$FIXTURE_REPO/bin/gamebeyond" "$1" "$ROOT/ea steam"
+}
+EA_DRAWING='swiftshader EADesktop.exe=--in-process-gpu --disable-gpu --disable-gpu-compositing'
+check "the EA app draws its window in software" "$EA_DRAWING" "$(ea_drawing ea)"
+check "a Steam without EA games is left alone" " " "$(ea_drawing steam)"
+mkdir -p "$ROOT/ea steam/steamapps/common/Mass Effect"
+: > "$ROOT/ea steam/steamapps/common/Mass Effect/EAappInstaller_installScript.vdf"
+check "one with a game that brings the EA app draws it so too" "$EA_DRAWING" "$(ea_drawing steam)"
+rm -r "$ROOT/ea steam/steamapps"
+mkdir -p "$ROOT/ea steam/wrapper/Contents/SharedSupport/prefix/drive_c/Program Files/Electronic Arts/EA Desktop"
+check "and one with the EA app already installed" "$EA_DRAWING" "$(ea_drawing steam)"
 # Exercise the real command path too: catalog lookup must replace a stale or
 # default target, persist the flag through desktop settings, and pass it to
 # Wine without inheriting Steam's unrelated Chromium workarounds.

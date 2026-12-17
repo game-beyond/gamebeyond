@@ -33,7 +33,12 @@ them.
 2. Install it: [INSTALL.md](INSTALL.md).
 3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
-## What's new in beta 3
+## What's new in beta 4
+
+- The EA app can be added, and shows its sign-in window. EA games on Steam,
+  which start through it, get the same fix.
+
+In beta 3:
 
 - A fix for older 32-bit games that crawled because of one outdated file.
   Batman: Arkham Asylum went from about 1 to 42 frames per second in its menu.
@@ -53,7 +58,8 @@ Full notes are on [Releases](https://github.com/game-beyond/gamebeyond/releases)
 | Rockstar Games Launcher | Works. Red Dead Redemption 2 plays with Apple's D3DMetal. |
 | Your own installers and discs | Works. Need for Speed: Underground 2 plays from its disc with the **Older game (Windows XP)** switch. |
 | Battle.net, Epic, GOG | Install and sign in. Few games tried in them. |
-| EA app, Ubisoft Connect | Not yet: their windows stay blank. |
+| EA app | New: installs and shows its sign-in. Games not tried yet. |
+| Ubisoft Connect | Not yet: its window stays blank. |
 | Online games with strict anti-cheat | Will not work. Valorant, Call of Duty and the like need real Windows. |
 
 GameBeyond uses Apple's D3DMetal by default for the most demanding games, and

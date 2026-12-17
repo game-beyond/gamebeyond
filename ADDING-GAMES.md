@@ -10,8 +10,12 @@ Launcher. GameBeyond downloads it from its maker and runs its installer. Sign
 in with your own account and install games as you would on Windows.
 
 Steam and the Rockstar Games Launcher work. Battle.net, Epic Games Store and GOG
-Galaxy install and sign in, but few games have been tried in them. EA app and
-Ubisoft Connect do not work yet.
+Galaxy install and sign in, but few games have been tried in them. The EA app
+installs and shows its sign-in; games in it have not been tried yet. Ubisoft
+Connect does not work yet.
+
+Some Steam games, such as Mass Effect Legendary Edition, start through the EA
+app and install it the first time you press Play. Leave about 3 GB free for it.
 
 ## Add your own installer or disc image
 
