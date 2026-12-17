@@ -164,8 +164,8 @@ struct HeroCard: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
-            VStack {
-
+            HStack(spacing: 10) {
+                GameMenuButton(game: game, model: model)
                 Button(role: isRunning ? .destructive : nil) {
                     if isRunning {
                         if let client = model.clients.first(where: { $0.id == game.environment }) {

@@ -2,23 +2,58 @@ import AppKit
 import GameBeyondCore
 import SwiftUI
 
-extension View {
-    /// What a game offers on right-click, wherever it is listed.
-    func gameMenu(_ game: SteamGame, model: GameBeyondModel) -> some View {
-        contextMenu {
-            let environment = game.environment.isEmpty ? model.selected : game.environment
-            // A game of your own has no Steam id to keep options against.
-            if !game.appID.isEmpty {
-                Button("Launch Options…", systemImage: "terminal") {
-                    model.editLaunchOptions(game)
-                }
-                .disabled(model.isBusy(environment))
-                if let options = model.graphicsByEnvironment[environment],
-                   !options.gameChoices.isEmpty {
-                    GameGraphicsMenu(game: game, environment: environment,
-                                     options: options, model: model)
-                }
+/// What can be changed about a game, behind its card's "…" and on
+/// right-click wherever it is listed.
+private struct GameMenuItems: View {
+    let game: SteamGame
+    @ObservedObject var model: GameBeyondModel
+
+    var body: some View {
+        let environment = game.environment.isEmpty ? model.selected : game.environment
+        // A game of your own has no Steam id to keep options against.
+        if !game.appID.isEmpty {
+            Button("Launch Options…", systemImage: "terminal") {
+                model.editLaunchOptions(game)
             }
+            .disabled(model.isBusy(environment))
+            if let options = model.graphicsByEnvironment[environment],
+               !options.gameChoices.isEmpty {
+                GameGraphicsMenu(game: game, environment: environment,
+                                 options: options, model: model)
+            }
+        }
+    }
+}
+
+extension View {
+    func gameMenu(_ game: SteamGame, model: GameBeyondModel) -> some View {
+        contextMenu { GameMenuItems(game: game, model: model) }
+    }
+}
+
+/// The same menu as a button, so nobody has to think of right-clicking.
+struct GameMenuButton: View {
+    let game: SteamGame
+    @ObservedObject var model: GameBeyondModel
+
+    var body: some View {
+        if !game.appID.isEmpty {
+            Menu {
+                GameMenuItems(game: game, model: model)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(.black.opacity(0.5), in: .circle)
+                    .contentShape(.circle)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Options for \(game.name)")
+            .accessibilityLabel("Options for \(game.name)")
         }
     }
 }

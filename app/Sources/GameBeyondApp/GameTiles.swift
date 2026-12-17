@@ -218,9 +218,13 @@ struct GameTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { model.hoveredRow = $0 ? "game:" + game.id : nil }
         .help(game.name)
         .disabled(model.isBusy(game.environment))
+        // over the card, not in it: a button inside a button gets no clicks
+        .overlay(alignment: .topTrailing) {
+            GameMenuButton(game: game, model: model).padding(6)
+        }
+        .onHover { model.hoveredRow = $0 ? "game:" + game.id : nil }
         .gameMenu(game, model: model)
     }
 }
