@@ -33,14 +33,15 @@ them.
 2. Install it: [INSTALL.md](INSTALL.md).
 3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
-## What's new in beta 2
+## What's new in beta 3
 
-- Epic Games, GOG Galaxy and Battle.net install and sign in.
-- Change a Steam game's graphics while Steam is running.
-- The app offers only the graphics choices a game can run, and says when a
-  game needs D3DMetal.
-- DLSS is always on offer with D3DMetal, and D3DMetal 4.0 beta 4 is supported.
-- The app uses less of your Mac while you play.
+- A fix for older 32-bit games that crawled because of one outdated file.
+  Batman: Arkham Asylum went from about 1 to 42 frames per second in its menu.
+- Tomb Raider (2013) runs at a steady 60 frames per second without
+  changing any setting.
+- A game's card has a … button for its graphics and launch options.
+- A new Windows engine. The app offers it for the games you already have, and
+  you can go back.
 
 Full notes are on [Releases](https://github.com/game-beyond/gamebeyond/releases).
 
