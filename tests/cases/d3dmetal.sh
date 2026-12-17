@@ -104,6 +104,12 @@ rm -rf "$ROOT/D3DMetal"
 check_true "adds a copy from Apple's disk image" \
   "$(run d3dmetal-import "$ROOT/apple.dmg" | grep -c 'D3DMetal 3.0 added')"
 check "and leaves the image unmounted" "0" "$(mount | grep -c gamebeyond-d3dmetal)"
+rm -rf "$ROOT/D3DMetal"
+hdiutil attach "$ROOT/apple.dmg" -readonly -nobrowse -quiet -mountpoint "$ROOT/opened"
+check_true "adds a copy from an image the user has open already" \
+  "$(run d3dmetal-import "$ROOT/apple.dmg" | grep -c 'D3DMetal 3.0 added')"
+check_true "and leaves it open" "$([[ -d "$ROOT/opened/redist/lib" ]] && echo 1)"
+hdiutil detach "$ROOT/opened" -force -quiet
 # Apple's larger download holds that image inside another.
 mkdir -p "$ROOT/outer"
 cp "$ROOT/apple.dmg" "$ROOT/outer/Evaluation environment for Windows games 3.0.dmg"

@@ -585,7 +585,8 @@ stop_environment() {
     wait_until_stopped || true
   fi
   reap_environment_processes
-  server_running && die 'GameBeyondEngine did not stop'
+  # a server whose last programs were only now reaped is a moment behind them
+  wait_until_stopped || die 'GameBeyondEngine did not stop'
   # what the launcher handed its games ends with it
   plutil -remove 'GameBeyond Launcher Vulkan' "$PLIST" 2>/dev/null || true
   unmap_installer_drive
