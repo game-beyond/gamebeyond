@@ -33,7 +33,12 @@ them.
 2. Install it: [INSTALL.md](INSTALL.md).
 3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
-## What's new in beta 4
+## What's new in beta 5
+
+- A Steam game you uninstalled while it was set to DXVK or DXMT no longer
+  affects your other Steam games. Restart Steam after updating.
+
+In beta 4:
 
 - The EA app can be added, and shows its sign-in window. EA games on Steam,
   which start through it, get the same fix.
