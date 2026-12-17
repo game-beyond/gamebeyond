@@ -54,8 +54,8 @@ enum GraphicsChoice {
         var text = "How the game's DirectX graphics are drawn on your Mac. Automatic "
             + "suits most games. If a game stutters or shows glitches, try another option."
         if let launcher {
-            text += " This is the default for \(launcher) and its games; right-click "
-                + "a game to choose for that game alone."
+            text += " This is the default for \(launcher) and its games; use the "
+                + "… on a game's card to choose for that game alone."
         }
         return text + "\n\n" + choices.map { "\(name($0)): \(explanation($0))" }
             .joined(separator: "\n")
