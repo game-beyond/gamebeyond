@@ -58,7 +58,7 @@ Full notes are on [Releases](https://github.com/game-beyond/gamebeyond/releases)
 | Rockstar Games Launcher | Works. Red Dead Redemption 2 plays with Apple's D3DMetal. |
 | Your own installers and discs | Works. Need for Speed: Underground 2 plays from its disc with the **Older game (Windows XP)** switch. |
 | Battle.net, Epic, GOG | Install and sign in. Few games tried in them. |
-| EA app | New: installs and shows its sign-in. Games not tried yet. |
+| EA app | New. Mass Effect Legendary Edition starts through it from Steam. Other games not tried yet. |
 | Ubisoft Connect | Not yet: its window stays blank. |
 | Online games with strict anti-cheat | Will not work. Valorant, Call of Duty and the like need real Windows. |
 
