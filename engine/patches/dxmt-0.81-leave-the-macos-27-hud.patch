@@ -1,0 +1,21 @@
+DXMT v0.81: do not add a label to Metal's HUD on macOS 27.
+
+There the label goes through MTLHUDService, and asking for that service
+starts the HUD a second time, after which it no longer writes its frame log
+(MTL_HUD_LOG_ENABLED). GameBeyond reads how a session ran from that log. The
+label is only DXMT's version, shown while the HUD is; older macOS keeps it.
+
+--- a/src/winemetal/unix/winemetal_unix.c
++++ b/src/winemetal/unix/winemetal_unix.c
+@@ -1538,6 +1538,11 @@
+ static NTSTATUS
+ _DeveloperHUDProperties_instance(void *obj) {
+   struct unixcall_generic_obj_ret *params = obj;
++  if (developer_hud_uses_metric_service()) {
++    /* every call on a null handle is then a message to nil */
++    params->ret = 0;
++    return STATUS_SUCCESS;
++  }
+   Class cls = objc_lookUpClass(
+       developer_hud_uses_metric_service()
+           ? "MTLHUDService"
