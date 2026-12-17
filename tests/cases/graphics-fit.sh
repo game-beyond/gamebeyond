@@ -145,6 +145,16 @@ check "and keeps the game off D3DMetal" "game.exe" "$(excluded)"
 run graphics auto --game 203160 >/dev/null
 check "Automatic again places the profile's layer" "1" "$(find "$TOMB" -iname d3d11.dll | grep -c .)"
 check "and draws with it" '["auto","dxmt"]' "$(game 203160 '[.choice, .layer]')"
+# an engine update, or going back, changes the DLLs the engine carries
+run graphics dxmt --game 203160 >/dev/null
+run stop >/dev/null
+for dll in "$ENGINE"/share/gamebeyond/renderers/dxmt/*/d3d11.dll; do printf 'newer engine' >> "$dll"; done
+run launch >/dev/null
+check "the player's own choice follows the engine at the launcher's next start" "1" \
+  "$(grep -c 'newer engine' "$(find "$TOMB" -iname d3d11.dll | head -1)")"
+check "and stays the player's choice" "dxmt" "$(plutil -extract 'GameBeyond Graphics 203160' raw \
+  "$ROOT/Environments/steam.app/Contents/Info.plist")"
+run graphics auto --game 203160 >/dev/null
 cp "$DESCRIPTOR" "$DESCRIPTOR.kept"
 jq '.renderers |= map(select(.id != "dxmt"))' "$DESCRIPTOR.kept" > "$DESCRIPTOR"
 check "an engine without the layer falls back as before" '["builtin","builtin"]' "$(game 203160 '[.layer, .automatic]')"

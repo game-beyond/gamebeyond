@@ -37,7 +37,8 @@ def game($choice; $detection; $offered; $profile):
   layer(if $choice == "auto" then $auto else $choice end; $direct3d; $avoid) as $drawn |
   layer($auto; $direct3d; $avoid) as $automatic |
   {choice: $choice, direct3d: $direct3d,
-   available: [$offered[] | select(. == "auto" or . == "builtin" or . == $choice or IN($fits[]))],
+   available: ([$offered[] | select(. == "auto" or . == "builtin" or . == $choice or IN($fits[]))] +
+     if $auto != "auto" and ("builtin" | IN($offered[]) | not) then ["builtin"] else [] end),
    choiceFits: ($choice == "auto" or ($choice | IN($fits[]))),
    d3dmetalMissing: ($added == "" and ($direct3d == [12] or
      ($direct3d == [] and $profile.graphics == "d3dmetal")))}

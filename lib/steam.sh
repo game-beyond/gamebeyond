@@ -403,7 +403,7 @@ play_game() {
     sleep 5
   else
     # its start placed these for every game; one since installed or updated
-    place_profile_graphics "$appid"
+    place_layers_in_effect "$appid"
     sync_native_first
   fi
 

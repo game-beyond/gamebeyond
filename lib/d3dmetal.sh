@@ -174,7 +174,7 @@ d3dmetal_image_opened_at() {
     printf '%s\n' "$mounted"
     return 0
   done < <(hdiutil info -plist 2>/dev/null | plutil -extract images json -o - - 2>/dev/null |
-    /usr/bin/jq -r '.[] | ."image-path" as $image | ."system-entities"[] |
+    /usr/bin/jq -r '.[] | ."image-path" as $image | ."system-entities"[]? |
       ."mount-point" // empty | "\($image)\t\(.)"')
   return 1
 }

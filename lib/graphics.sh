@@ -112,6 +112,7 @@ environment_graphics_renderer() {
   esac
 }
 
+# What a launcher game may be set to; APPID adds what only that one needs.
 game_graphics_available() {
   is_launcher && [[ -f "$STEAM_ROOT/steam.exe" ]] || return 0
   local id
@@ -119,8 +120,10 @@ game_graphics_available() {
   for id in dxvk dxmt; do
     ! engine_carries "$id" || printf '%s\n' "$id"
   done
-  # Only distinct from Automatic while D3DMetal is what Automatic means.
-  [[ "$(d3dmetal_version)" == off ]] || printf 'builtin\n'
+  # Only distinct from Automatic while that means D3DMetal, or its profile's layer.
+  if [[ "$(d3dmetal_version)" != off || ( -n "${1:-}" && -n "$(profile_layer "$1")" ) ]]; then
+    printf 'builtin\n'
+  fi
 }
 
 game_graphics_choice() {
@@ -174,8 +177,8 @@ set_game_graphics() {
   local appid="$1" choice="$2" folder previous effective waits=DXVK
   require_wrapper
   [[ "$appid" =~ ^[0-9]+$ ]] || die 'graphics --game requires a numeric Steam app id'
-  offered "$choice" "$(game_graphics_available)" ||
-    die "graphics for a game must be one of: $(game_graphics_available | paste -sd' ' -)"
+  offered "$choice" "$(game_graphics_available "$appid")" ||
+    die "graphics for a game must be one of: $(game_graphics_available "$appid" | paste -sd' ' -)"
   folder=$(game_folder "$appid")
   previous=$(game_graphics_choice "$appid")
   effective=$(game_graphics_effective "$appid" "$choice")

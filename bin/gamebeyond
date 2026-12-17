@@ -486,7 +486,7 @@ launch_gamebeyond() {
   # a launcher started now hands its environment to every game it starts
   if ! environment_steam_running; then
     record_vulkan=1
-    place_profile_graphics
+    place_layers_in_effect
   fi
   sync_native_first
   /bin/rm -f "$started"

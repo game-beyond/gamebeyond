@@ -46,24 +46,29 @@ profile_layer() {
   printf '%s\n' "$layer"
 }
 
-# Places each launcher game's profile layer beside it (or only APPID's): at
-# the launcher's start, and at play while it runs, so a game installed or
-# updated since gets it too. Never one running, nor a layer that would not
-# reach it before the launcher restarts; one that cannot be placed plays as
-# before.
-place_profile_graphics() {
-  local appid layer folder
-  while IFS='|' read -r appid _; do
+# Places each launcher game's layer beside it (or only APPID's), the player's
+# own choice or its profile's, from the engine here now: at the launcher's
+# start, and at play while it runs. So a game installed or updated since gets
+# it, and none keeps the files of the engine before an update or going back,
+# which would not match the rest of this one. Never one running, nor a layer
+# that would not reach it before the launcher restarts.
+place_layers_in_effect() {
+  local saved appid layer folder
+  saved=$(game_graphics_choices)
+  while IFS='|' read -r appid layer; do
+    case "$layer" in dxvk|dxmt) ;; *) continue ;; esac
     [[ -z "${1:-}" || "$appid" == "$1" ]] || continue
+    engine_carries "$layer" || continue
     folder=$(game_folder "$appid" 2>/dev/null) || continue
     ! game_running "$folder" || continue
-    layer=$(profile_layer "$appid")
-    if [[ -n "$layer" ]] && environment_running && ! offered "$layer" "$(game_graphics_live)"; then
+    # the profile's own may not fit this game; then whatever was placed goes
+    layer=$(game_graphics_effective "$appid")
+    if environment_running && ! offered "$layer" "$(game_graphics_live)"; then
       continue
     fi
-    ( place_game_renderer "$folder" "${layer:-auto}" ) 2>/dev/null ||
-      printf 'warning: could not place %s beside game %s; it plays as before\n' "$layer" "$appid" >&2
-  done < <(profile_layers "$(game_graphics_choices)")
+    ( place_game_renderer "$folder" "$layer" ) 2>/dev/null ||
+      printf 'warning: could not place %s beside game %s\n' "$layer" "$appid" >&2
+  done < <(printf '%s\n' "$saved"; profile_layers "$saved")
 }
 
 # The launcher games on Automatic whose profile avoids D3DMetal, by app id,
