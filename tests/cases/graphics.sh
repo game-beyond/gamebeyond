@@ -154,6 +154,10 @@ check "Steam started on D3DMetal alone records the loader its games inherit" "li
   "$(record_launcher_vulkan)"
 run graphics dxvk --game 620 >/dev/null
 check "and the engine's own with a game on DXVK" "" "$(record_launcher_vulkan)"
+mv "$STEAM_DIR/steamapps/appmanifest_620.acf" "$ROOT/uninstalled.acf"
+check "but not once that game is uninstalled" "libvulkan.1.dylib" "$(record_launcher_vulkan)"
+mv "$ROOT/uninstalled.acf" "$STEAM_DIR/steamapps/appmanifest_620.acf"
+check "its choice waits for it to come back" '"dxvk"' "$(graphics_field '["games"]["620"]["choice"]')"
 run graphics auto --game 620 >/dev/null
 
 # The record is what Steam itself was started with: written whenever a launch

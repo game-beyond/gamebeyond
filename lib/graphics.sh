@@ -158,12 +158,15 @@ game_graphics_choices() {
   done < <(sed -n 's|^[[:space:]]<key>\(GameBeyond Graphics [0-9][0-9]*\)</key>$|\1|p' <<<"$listing" | LC_ALL=C sort)
 }
 
-# appid|choice for every game with a choice of its own or a profile's layer
-# placed beside it: what is in effect, not only what was chosen.
+# appid|choice for every installed game with a choice of its own or a
+# profile's layer placed beside it: what is in effect, not only what was
+# chosen. A choice outlives its game, and one on DXVK slows D3DMetal's games.
 game_graphics_in_effect() {
   local appid layer folder saved
   saved=$(game_graphics_choices)
-  [[ -z "$saved" ]] || printf '%s\n' "$saved"
+  while IFS='|' read -r appid layer; do
+    ! ( game_folder "$appid" ) >/dev/null 2>&1 || printf '%s|%s\n' "$appid" "$layer"
+  done <<<"$saved"
   while IFS='|' read -r appid layer; do
     folder=$(game_folder "$appid" 2>/dev/null) || continue
     [[ ! -f "$folder/.gamebeyond-graphics.json" ]] || printf '%s|%s\n' "$appid" "$layer"
