@@ -36,10 +36,12 @@ public enum GraphicsAdvisor {
     /// - Parameters:
     ///   - used: the choice that drew the session, never "auto".
     ///   - available: the choices this game offers.
+    ///   - checked: its profile was made by trying them on a Mac, so nothing
+    ///     else is suggested: what is left over may crash it, or the Mac.
     /// - Returns: the advice, if any, and the history with this session in it.
     public static func review(
         _ report: PerformanceReport, used: String, available: [String],
-        history: GraphicsHistory
+        checked: Bool = false, history: GraphicsHistory
     ) -> (advice: GraphicsAdvice?, history: GraphicsHistory) {
         if let previous = history.switchedFrom, previous != used,
            report.seconds < earlySeconds {
@@ -61,7 +63,7 @@ public enum GraphicsAdvisor {
                 ? GraphicsAdvice.goBack(previous, fps: fps, previousFPS: previousFPS) : nil
             return (advice, updated)
         }
-        guard fps < slowFPS, report.limit == "gpu" else { return (nil, updated) }
+        guard !checked, fps < slowFPS, report.limit == "gpu" else { return (nil, updated) }
 
         let candidates = order.filter { available.contains($0) }
         if let untried = candidates.first(where: { $0 != used && updated.fps[$0] == nil }) {

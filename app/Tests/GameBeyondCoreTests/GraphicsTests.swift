@@ -155,6 +155,15 @@ func testGraphics(_ t: inout Harness) {
     t.expect(advise(slow(), available: ["auto", "d3dmetal"]).advice == nil,
              "never suggests auto")
 
+    let checked = GraphicsAdvisor.review(slow(), used: "d3dmetal", available: all, checked: true,
+                                         history: GraphicsHistory())
+    t.expect(checked.advice == nil, "a game with a checked profile is suggested nothing else")
+    t.expectEqual(checked.history.fps, ["d3dmetal": 17], "its session is still recorded")
+    t.expectEqual(GraphicsAdvisor.review(
+        slow(12), used: "dxvk", available: all, checked: true,
+        history: GraphicsHistory(fps: ["d3dmetal": 17], switchedFrom: "d3dmetal")).advice,
+        .goBack("d3dmetal", fps: 12, previousFPS: 17), "but going back still is")
+
     let bestKnown = advise(slow(), history: GraphicsHistory(
         fps: ["dxmt": 12, "dxvk": 30, "builtin": 9]))
     t.expectEqual(bestKnown.advice, .tryOther("dxvk", fps: 17, knownFPS: 30),

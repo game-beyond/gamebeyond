@@ -145,6 +145,7 @@ extension GameBeyondModel {
             let key = Self.historyKey(environment: environment, appID: session.appID)
             let review = GraphicsAdvisor.review(
                 report, used: used, available: options.choices(forGame: session.appID),
+                checked: options.games[session.appID]?.note != nil,
                 history: Self.graphicsHistory(key))
             Self.saveGraphicsHistory(review.history, key: key)
             if let advice = review.advice {
