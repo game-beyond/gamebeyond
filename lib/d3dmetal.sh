@@ -168,11 +168,15 @@ detach_d3dmetal_images() {
 # Where IMAGE is already open, as after a double click in Finder; macOS does
 # not open it a second time.
 d3dmetal_image_opened_at() {
-  local image
-  image=$(cd "$(dirname "$1")" && printf '%s/%s' "$(pwd -P)" "$(basename "$1")") || return 1
-  hdiutil info -plist 2>/dev/null | plutil -extract images json -o - - 2>/dev/null |
-    /usr/bin/jq -er --arg image "$image" 'first(.[] | select(."image-path" == $image) |
-      ."system-entities"[] | ."mount-point" // empty)'
+  local image mounted
+  while IFS=$'\t' read -r image mounted; do
+    [[ "$image" -ef "$1" ]] || continue
+    printf '%s\n' "$mounted"
+    return 0
+  done < <(hdiutil info -plist 2>/dev/null | plutil -extract images json -o - - 2>/dev/null |
+    /usr/bin/jq -r '.[] | ."image-path" as $image | ."system-entities"[] |
+      ."mount-point" // empty | "\($image)\t\(.)"')
+  return 1
 }
 
 # Opens IMAGE read-only out of sight; D3DMETAL_MOUNTED is where. One the user
