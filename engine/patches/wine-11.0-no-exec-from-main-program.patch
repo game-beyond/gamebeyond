@@ -1,0 +1,24 @@
+GameBeyond: only the main program decides about no-execute, as on Windows
+
+Wine turned no-execute off for the whole process as soon as any module without
+IMAGE_DLLCHARACTERISTICS_NX_COMPAT loaded, and then mapped all its memory
+writable and executable. Under Rosetta the first write to each such page traps,
+about 200 times the cost of a plain page fault, and DXVK clears new buffers all
+the time: Batman: Arkham Asylum, whose program has the flag but whose PhysX and
+other DLLs do not, ran at about 1 fps in its menu, and at 42 fps with this.
+Windows ignores the flag on a DLL. A program without it is treated as before.
+Reported first in https://github.com/athei/mach9/issues/3.
+
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -1613,7 +1613,9 @@
+         ERR( "rtl_rb_tree_put failed.\n" );
+     /* wait until init is called for inserting into InInitializationOrderModuleList */
+ 
+-    if (!(nt->OptionalHeader.DllCharacteristics & IMAGE_DLLCHARACTERISTICS_NX_COMPAT))
++    /* the main program alone decides, as on Windows */
++    if (hModule == NtCurrentTeb()->Peb->ImageBaseAddress &&
++        !(nt->OptionalHeader.DllCharacteristics & IMAGE_DLLCHARACTERISTICS_NX_COMPAT))
+     {
+         ULONG flags = MEM_EXECUTE_OPTION_ENABLE;
+         WARN( "disabling no-exec because of %s\n", debugstr_w(wm->ldr.BaseDllName.Buffer) );
