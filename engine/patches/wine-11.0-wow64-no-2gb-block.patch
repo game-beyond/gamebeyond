@@ -1,0 +1,32 @@
+GameBeyond: no single 2 GB block of address space for 32-bit programs
+
+Under the new WoW64 on macOS a large-address-aware 32-bit program finds the
+upper 2 GB (0x7fff0000-0xffff0000) empty, so a 2 GB MEM_RESERVE succeeds; on
+Windows it does not. FreeArc's unarc.dll, used by FitGirl and other repack
+installers, binary-searches the largest block with (a+b)/2 in 32 bits: once
+2 GB succeeds the sum wraps, the search walks down to 0 and spins on
+VirtualAlloc(0) forever, the installer stuck at 0.5% with a core at 100%.
+A 64 KB no-access reservation at 0x7fff0000 keeps the halves apart.
+
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -5117,7 +5117,18 @@
+                 free_reserved_memory( 0, (char *)0x7ffe0000 );
+ #endif
+         }
+-        else user_space_wow_limit = (large_address_space_active ? limit_4g : limit_2g) - 1;
++        else
++        {
++            user_space_wow_limit = (large_address_space_active ? limit_4g : limit_2g) - 1;
++            /* no single 2GB block for 32-bit code, as on Windows */
++            if (large_address_space_active)
++            {
++                void *guard = (void *)0x7fff0000;
++                SIZE_T guard_size = 0x10000;
++                NtAllocateVirtualMemory( NtCurrentProcess(), &guard, 0, &guard_size,
++                                         MEM_RESERVE, PAGE_NOACCESS );
++            }
++        }
+     }
+     else
+     {
