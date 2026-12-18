@@ -22,6 +22,37 @@ under that.
 
 ## Steps
 
+0. **Check every component upstream.** For each row, look up the latest
+   release where the table says, and either update its pin or record one line
+   in the release commit message: `checked <date>: <component> staying on <pin>
+   because <reason>` (for example "the newer release drops what DXVK 1.10.3
+   needs"). Pins live in `checksums/deps.json` (`downloads`,
+   `from_source_drop`) and `checksums/manifest.json` (the CrossOver drop).
+
+   | component | pinned | where to look |
+   | --- | --- | --- |
+   | CrossOver source drop | 26.3.0 | media.codeweavers.com/pub/crossover/source/ |
+   | Wine (in the drop) | 11.0 | gitlab.winehq.org/wine/wine tags |
+   | MoltenVK (in the drop) | 1.2.10 + CrossOver changes | github.com/KhronosGroup/MoltenVK releases; CrossOver adds geometry shader emulation, transform feedback and the features DXVK needs, so compare those too |
+   | SPIRV-Cross (in MoltenVK) | d52dc12 | github.com/KhronosGroup/SPIRV-Cross commits; check our patch is merged in the revision a new MoltenVK pins |
+   | DXVK (in the drop) | 1.10.3 | github.com/doitsujin/dxvk releases; 2.x needs Vulkan 1.3 features MoltenVK must report |
+   | vkd3d (in the drop) | 1.18 | gitlab.winehq.org/wine/vkd3d tags |
+   | GStreamer (in the drop) | 1.24.4 | gstreamer.freedesktop.org/releases |
+   | GLib (in the drop) | 2.78.0 | download.gnome.org/sources/glib |
+   | GnuTLS (in the drop) | 3.8.3 | gnutls.org |
+   | FreeType (in the drop) | 2.13.x | download.savannah.gnu.org/releases/freetype |
+   | GMP (in the drop) | 6.3.0 | gmplib.org |
+   | DXMT | v0.81 | github.com/3Shain/dxmt releases (with its LLVM 15.0.7 and DirectX headers pins) |
+   | Vulkan headers and loader | vulkan-sdk-1.4.357.0 | github.com/KhronosGroup/Vulkan-Loader tags |
+   | SDL2 | 2.32.10 | github.com/libsdl-org/SDL releases (2.x line) |
+   | libusb | 1.0.28 | github.com/libusb/libusb releases |
+   | nettle | 3.10 | ftp.gnu.org/gnu/nettle |
+   | libffi | 3.4.8 | github.com/libffi/libffi releases |
+   | PCRE2 | 10.42 | github.com/PCRE2Project/pcre2 releases |
+   | proxy-libintl, gvdb | 0.4, 0854af0 | github.com/frida/proxy-libintl tags, gitlab.gnome.org/GNOME/gvdb |
+   | MoltenVK's glslang and cereal | per the drop's `ExternalRevisions` | follow whatever MoltenVK version is pinned |
+   | build-only: llvm-mingw, glslangValidator | 20260826, 11.7.0 | github.com/mstorsjo/llvm-mingw releases, github.com/KhronosGroup/glslang releases |
+
 1. **Set the version.** Edit `VERSION`, commit. The artifact name, the
    manifest and the tag all follow it.
 
