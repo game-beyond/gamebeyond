@@ -33,7 +33,18 @@ them.
 2. Install it: [INSTALL.md](INSTALL.md).
 3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
-## What's new in beta 7
+## What's new in beta 8
+
+- Microsoft's DirectX setup, which many installers run at the end, no longer
+  stops with "An internal system error occurred". Needs the new engine:
+  update it when offered.
+- A game installed by a repack no longer lands among GameBeyond's links to
+  the installer's files, and a failed install says what happened and lets you
+  choose the game's program.
+- Windows programs get the same environment however GameBeyond was opened.
+- A game added by name finds its cover when the store adds a subtitle.
+
+In beta 7:
 
 - Adding a game takes a couple of seconds, on another disk too. It took
   minutes there. The first one after an engine update still prepares a base.
