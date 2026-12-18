@@ -530,7 +530,7 @@ echo "smoke test (static)"
 # checks their machine types, and deliberately creates no prefix and opens no
 # window, so `make test` stays non-destructive and headless. The runtime half
 # is `make smoke-test`.
-for f in tests/pe/console.c tests/pe/gui.c tests/pe/largeblock.c scripts/smoke-test.sh; do
+for f in tests/pe/console.c tests/pe/gui.c tests/pe/largeblock.c tests/pe/inseng.c scripts/smoke-test.sh; do
   [ -f "$ROOT/$f" ] && ok "$f present" || bad "$f missing"
 done
 if [ ! -d "$ROOT/.build/pe-bin" ]; then
