@@ -14,7 +14,7 @@ WORK="$BUILD/work/dxvk"
 OUT="$BUILD/renderer/dxvk"
 TOOLS="$BUILD/host-tools"
 PE_BIN="$BUILD/pe-bin"
-PATCH="$ROOT/patches/dxvk-1.10.3-explicit-algorithm-include.patch"
+PATCHES="dxvk-1.10.3-explicit-algorithm-include.patch dxvk-1.10.3-moltenvk-descriptor-pool-sizes.patch"
 JOBS=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
 
 die() { printf 'build-dxvk: %s\n' "$1" >&2; exit 1; }
@@ -31,7 +31,9 @@ done
 
 [ -f "$SRC/meson.build" ] || die "audited DXVK source is missing"
 grep -q "version : 'v1.10.3'" "$SRC/meson.build" || die "DXVK source is not v1.10.3"
-[ -f "$PATCH" ] || die "compatibility patch is missing"
+for patch_name in $PATCHES; do
+  [ -f "$ROOT/patches/$patch_name" ] || die "patches/$patch_name is missing"
+done
 [ -x "$TOOLS/glslangValidator" ] || die "run: ./scripts/setup-deps.sh glslang-validator"
 [ -x "$PE_BIN/i686-w64-mingw32-clang++" ] || die "run: ./scripts/setup-deps.sh llvm-mingw"
 [ -x "$PE_BIN/x86_64-w64-mingw32-clang++" ] || die "run: ./scripts/setup-deps.sh llvm-mingw"
@@ -51,7 +53,9 @@ remove_generated_dir "$WORK"
 remove_generated_dir "$OUT"
 mkdir -p "$WORK" "$OUT/i386-windows" "$OUT/x86_64-windows"
 cp -a "$SRC" "$WORK/src"
-patch -d "$WORK/src" -p1 --forward <"$PATCH" || die "DXVK compatibility patch failed"
+for patch_name in $PATCHES; do
+  patch -d "$WORK/src" -p1 --forward <"$ROOT/patches/$patch_name" || die "patches/$patch_name does not apply"
+done
 
 build_arch() {
   local bits=$1 cross=$2 arch=$3 builddir="$WORK/build$1" install="$WORK/install$1"

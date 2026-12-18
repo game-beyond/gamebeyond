@@ -61,8 +61,10 @@ The Wine patches make the prefix user `gamebeyond` instead of the drop's
 hardcoded `crossover`, drop the CrossOver label from Wine's HTML engine, let
 the engine load a user-supplied D3DMetal, let the app add command-line
 switches to named programs, and fix a few runtime bugs. The
-DXVK, DXMT and GLib patches are build fixes; the SPIRV-Cross one (inside
-MoltenVK) is an upstream fix backported. Most patch files open with what
+DXMT and GLib patches and one DXVK patch are build fixes; the other DXVK
+patch sizes its descriptor pools around a MoltenVK bug that made Direct3D 9
+objects flicker, and the SPIRV-Cross one (inside MoltenVK) is an upstream fix
+backported. Most patch files open with what
 they change and why.
 
 ## Building

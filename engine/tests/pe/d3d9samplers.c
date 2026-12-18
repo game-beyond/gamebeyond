@@ -67,6 +67,15 @@ static const DWORD ps20_2d[] = PS20_ONE(SAMPLER_2D);
 static const DWORD ps20_cube[] = PS20_ONE(SAMPLER_CUBE);
 static const DWORD ps20_volume[] = PS20_ONE(SAMPLER_VOLUME);
 /* s0 colour times s1, which the shadow cells feed a depth texture */
+/* sixteen samplers declared, one sampled: a descriptor set as large as Direct3D 9 makes them */
+static const DWORD ps20_sixteen[] = {
+  0xffff0200u, DCL_TEXCOORD(0),
+  DCL_SAMPLER(SAMPLER_2D, 0), DCL_SAMPLER(SAMPLER_2D, 1), DCL_SAMPLER(SAMPLER_2D, 2), DCL_SAMPLER(SAMPLER_2D, 3),
+  DCL_SAMPLER(SAMPLER_2D, 4), DCL_SAMPLER(SAMPLER_2D, 5), DCL_SAMPLER(SAMPLER_2D, 6), DCL_SAMPLER(SAMPLER_2D, 7),
+  DCL_SAMPLER(SAMPLER_2D, 8), DCL_SAMPLER(SAMPLER_2D, 9), DCL_SAMPLER(SAMPLER_2D, 10), DCL_SAMPLER(SAMPLER_2D, 11),
+  DCL_SAMPLER(SAMPLER_2D, 12), DCL_SAMPLER(SAMPLER_2D, 13), DCL_SAMPLER(SAMPLER_2D, 14), DCL_SAMPLER(SAMPLER_2D, 15),
+  SM2(OP_TEX, 3), DST(TEMP, 0), SRC(TEXCOORD, 0), SRC(SAMPLER, 0),
+  SM2(OP_MOV, 2), DST(COLOR_OUT, 0), SRC(TEMP, 0), 0x0000ffffu };
 static const DWORD ps20_two[] = {
   0xffff0200u, DCL_TEXCOORD(0), DCL_TEXCOORD(1), DCL_SAMPLER(SAMPLER_2D, 0), DCL_SAMPLER(SAMPLER_2D, 1),
   SM2(OP_TEX, 3), DST(TEMP, 0), SRC(TEXCOORD, 0), SRC(SAMPLER, 0),
@@ -266,6 +275,70 @@ static IDirect3DTexture9 *make_format_texture(IDirect3DDevice9 *device, const te
   return texture;
 }
 
+/* Thousands of draws a frame, each with its own texture; frames alternate a
+ * 16-sampler and a 1-sampler shader. DXVK's descriptor pools then run out of
+ * samplers part way through a set in one frame and are reused for small sets
+ * in the next, where MoltenVK 1.2.10 gives two live sets the same Metal
+ * argument buffer memory and a draw samples another draw's texture. Returns
+ * the number of wrong pixels. */
+#define STRESS_TEXTURES 64
+#define STRESS_FRAMES 8
+static DWORD stress_color(int index) {
+  return ((DWORD)((index * 4) & 0xff) << 16) | ((DWORD)((255 - index * 4) & 0xff) << 8) | (DWORD)((index * 37) & 0xff);
+}
+
+static int descriptor_stress(IDirect3DDevice9 *device, IDirect3DSurface9 *target, IDirect3DSurface9 *readback,
+                             IDirect3DPixelShader9 *small, IDirect3DPixelShader9 *large,
+                             IDirect3DBaseTexture9 *filler) {
+  IDirect3DTexture9 *textures[STRESS_TEXTURES];
+  D3DLOCKED_RECT locked;
+  HRESULT result;
+  int index, frame, x, y, wrong = 0;
+  DWORD stage;
+  for (index = 0; index < STRESS_TEXTURES; index++) {
+    if (FAILED(result = IDirect3DDevice9_CreateTexture(device, 1, 1, 1, 0, D3DFMT_X8R8G8B8, D3DPOOL_MANAGED,
+                                                       &textures[index], NULL)))
+      give_up("CreateTexture stress", result);
+    IDirect3DTexture9_LockRect(textures[index], 0, &locked, NULL, 0);
+    *(DWORD *)locked.pBits = 0xff000000u | stress_color(index);
+    IDirect3DTexture9_UnlockRect(textures[index], 0);
+  }
+  IDirect3DDevice9_SetRenderTarget(device, 0, target);
+  IDirect3DDevice9_SetVertexShader(device, NULL);
+  IDirect3DDevice9_SetFVF(device, FVF);
+  for (stage = 1; stage < 16; stage++) IDirect3DDevice9_SetTexture(device, stage, filler);
+  for (frame = 0; frame < STRESS_FRAMES; frame++) {
+    IDirect3DDevice9_Clear(device, 0, NULL, D3DCLEAR_TARGET, 0xff000000u | CLEAR, 1.0f, 0);
+    IDirect3DDevice9_BeginScene(device);
+    for (index = 0; index < SIZE * SIZE; index++) {
+      vertex quad[4];
+      int corner;
+      x = index % SIZE;
+      y = index / SIZE;
+      for (corner = 0; corner < 4; corner++) {
+        quad[corner].x = (float)x + ((corner & 1) ? 0.5f : -0.5f);
+        quad[corner].y = (float)y + ((corner & 2) ? 0.5f : -0.5f);
+        quad[corner].z = 0.5f;
+        quad[corner].rhw = 1.0f;
+        quad[corner].u0 = quad[corner].v0 = quad[corner].u1 = quad[corner].v1 = 0.5f;
+        quad[corner].w0 = quad[corner].w1 = 0.0f;
+      }
+      IDirect3DDevice9_SetTexture(device, 0, (IDirect3DBaseTexture9 *)textures[(index * 13 + frame) % STRESS_TEXTURES]);
+      IDirect3DDevice9_SetPixelShader(device, frame % 2 ? small : large);
+      IDirect3DDevice9_DrawPrimitiveUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(vertex));
+    }
+    IDirect3DDevice9_EndScene(device);
+    if (FAILED(result = IDirect3DDevice9_GetRenderTargetData(device, target, readback))) give_up("GetRenderTargetData stress", result);
+    if (FAILED(result = IDirect3DSurface9_LockRect(readback, &locked, NULL, D3DLOCK_READONLY))) give_up("LockRect stress", result);
+    for (index = 0; index < SIZE * SIZE; index++) {
+      DWORD got = ((DWORD *)((BYTE *)locked.pBits + (index / SIZE) * locked.Pitch))[index % SIZE] & 0xffffffu;
+      if (got != stress_color((index * 13 + frame) % STRESS_TEXTURES)) wrong++;
+    }
+    IDirect3DSurface9_UnlockRect(readback);
+  }
+  return wrong;
+}
+
 static int near_color(DWORD got, DWORD want) {
   int shift;
   for (shift = 0; shift <= 16; shift += 8) {
@@ -290,6 +363,8 @@ int main(void) {
   IDirect3DVertexShader9 *vertex_pass, *vertex_fetch;
   IDirect3DVertexDeclaration9 *declaration;
   IDirect3DTexture9 *format_textures[FORMAT_COUNT];
+  IDirect3DPixelShader9 *large_shader;
+  int stress_wrong;
   D3DPRESENT_PARAMETERS present;
   D3DADAPTER_IDENTIFIER9 identifier;
   D3DLOCKED_RECT locked;
@@ -495,10 +570,18 @@ int main(void) {
   }
   IDirect3DSurface9_UnlockRect(readback);
 
-  if (passed == CELL_COUNT) printf("d3d9samplers: pass %d/%d\n", passed, CELL_COUNT);
-  else printf("d3d9samplers: FAIL %d of %d cells wrong\n", CELL_COUNT - passed, CELL_COUNT);
+  if (FAILED(result = IDirect3DDevice9_CreatePixelShader(device, ps20_sixteen, &large_shader)))
+    give_up("CreatePixelShader ps20 sixteen", result);
+  stress_wrong = descriptor_stress(device, target, readback, shaders[PS20_2D], large_shader,
+                                   (IDirect3DBaseTexture9 *)color_texture);
+  passed += !stress_wrong;
+  printf("d3d9samplers: %-4s %-28s %d of %d pixels wrong\n", stress_wrong ? "FAIL" : "ok", "descriptor pool stress",
+         stress_wrong, SIZE * SIZE * STRESS_FRAMES);
+
+  if (passed == CELL_COUNT + 1) printf("d3d9samplers: pass %d/%d\n", passed, CELL_COUNT + 1);
+  else printf("d3d9samplers: FAIL %d of %d cells wrong\n", CELL_COUNT + 1 - passed, CELL_COUNT + 1);
   fflush(stdout);
   /* a crash in the layer's teardown must not change the verdict */
-  TerminateProcess(GetCurrentProcess(), passed == CELL_COUNT ? 0 : 1);
+  TerminateProcess(GetCurrentProcess(), passed == CELL_COUNT + 1 ? 0 : 1);
   return 0;
 }

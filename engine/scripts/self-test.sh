@@ -104,6 +104,8 @@ for f in config/meson-cross-x86_64-macos.txt config/meson-cross-dxvk-win32.txt \
          scripts/lib/fetch-dep.sh scripts/lib/contamination-scan.sh scripts/package.sh \
          scripts/scrub-build-paths.sh scripts/lib/build-paths.py scripts/lib/build-path-map.sh \
          patches/dxmt-0.81-explicit-functional-include.patch \
+         patches/dxvk-1.10.3-explicit-algorithm-include.patch \
+         patches/dxvk-1.10.3-moltenvk-descriptor-pool-sizes.patch \
          patches/spirv-cross-d52dc12-alias-overlapping-sampler.patch \
          patches/wine-11.0-drop-hardcoded-username.patch \
          scripts/lib/apply-wine-patches.sh VERSION; do
