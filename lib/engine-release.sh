@@ -5,9 +5,9 @@
 # ENGINE_RELEASE_SHA256 is the first field of the .tar.xz.sha256 that
 # package.sh writes; ENGINE_RELEASE_BYTES is `stat -f %z` of the tarball.
 # engine-fetch refuses to run while the checksum is empty.
-ENGINE_RELEASE_VERSION='1.0.0-beta.3'
-ENGINE_RELEASE_SHA256='6d0ce2a6e8d8a66fe977b786dc4dc7b1cfbd725147c1eae6d7f9084e1fe9fc8f'
-ENGINE_RELEASE_BYTES='228060692'
+ENGINE_RELEASE_VERSION='1.0.0-beta.4'
+ENGINE_RELEASE_SHA256='d3415c4d7ce99e9babe29bed85b73caa2bba55157909b2cebe057e957fbf0919'
+ENGINE_RELEASE_BYTES='228119276'
 
 ENGINE_RELEASE_NAME="gamebeyond-engine-$ENGINE_RELEASE_VERSION"
 ENGINE_RELEASE_ASSET="$ENGINE_RELEASE_NAME.tar.xz"
