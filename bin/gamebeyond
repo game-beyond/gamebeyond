@@ -1,6 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
+# Wine hands every variable it is started with to Windows programs, and this
+# one is a Windows setting: programs are no longer started from the current
+# folder. Developer tools set it for their own shells (Claude Code does); an
+# app opened from such a shell passed it on, and an installer could not start
+# the unpacker beside it ("archive data corrupted").
+unset NoDefaultCurrentDirectoryInExePath
+
 # GAMEBEYOND_ROOT overrides the installation root, which is how the test suite
 # points this script at a fixture wrapper instead of a real one.
 PROJECT_ROOT="${GAMEBEYOND_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"

@@ -23,6 +23,8 @@ make_engine_source() {
 printf '%s|%s|%s|%s|%s|%s\n' "$WINEPREFIX" "$DYLD_LIBRARY_PATH" \
   "$VK_DRIVER_FILES" "$GST_PLUGIN_SYSTEM_PATH" "$WINEDLLOVERRIDES" "$*" \
   >> "${GAMEBEYOND_TEST_LOG:-/dev/null}"
+[ -z "${NoDefaultCurrentDirectoryInExePath:-}" ] ||
+  printf 'host-setting-leaked\n' >> "${GAMEBEYOND_TEST_LOG:-/dev/null}"
 # The log above joins argv with spaces; this one keeps each argument's bounds.
 for argument in "$@"; do printf '[%s]' "$argument"; done >> "${GAMEBEYOND_TEST_ARGV_LOG:-/dev/null}"
 printf '\n' >> "${GAMEBEYOND_TEST_ARGV_LOG:-/dev/null}"

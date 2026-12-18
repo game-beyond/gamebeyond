@@ -13,6 +13,10 @@ check_true "routes tools through our engine with its complete environment" \
           "$GAMEBEYOND_TEST_LOG")" = 1 ] && \
       [ "$(grep -c 'gamebeyond-engine/lib' "$GAMEBEYOND_TEST_LOG")" = 1 ] && \
       [ "$(grep -c 'winecfg' "$GAMEBEYOND_TEST_LOG")" = 1 ] && echo 1 || echo 0)"
+NoDefaultCurrentDirectoryInExePath=1 run tool winecfg >/dev/null
+check_true "a shell's Windows setting does not reach Windows programs" \
+  "$([ "$(grep -c 'winecfg' "$GAMEBEYOND_TEST_LOG")" = 2 ] &&
+     ! grep -q 'host-setting-leaked' "$GAMEBEYOND_TEST_LOG" && echo 1 || echo 0)"
 check_true "rejects an unknown tool" "$(run tool nonsense | grep -c 'error:')"
 check_true "offers the Visual C++ 2005 runtime" \
   "$(awk '/^component_verbs/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'vcrun2005')"
