@@ -17,6 +17,54 @@ NoDefaultCurrentDirectoryInExePath=1 run tool winecfg >/dev/null
 check_true "a shell's Windows setting does not reach Windows programs" \
   "$([ "$(grep -c 'winecfg' "$GAMEBEYOND_TEST_LOG")" = 2 ] &&
      ! grep -q 'host-setting-leaked' "$GAMEBEYOND_TEST_LOG" && echo 1 || echo 0)"
+
+printf 'what Wine starts with\n'
+WINE_ENV_LOG="$ROOT/wine-environment.log"
+wine_environment() {
+  : > "$WINE_ENV_LOG"
+  GAMEBEYOND_TEST_ENV_LOG="$WINE_ENV_LOG" run tool winecfg >/dev/null
+  sort "$WINE_ENV_LOG"
+}
+NOISY=$(SHELL_NOISE=1 LANG=fr_FR.UTF-8 LC_ALL=fr_FR.UTF-8 TERM_PROGRAM=Terminal \
+  DXVK_HUD=full CX_LIBVULKAN=bogus.dylib WINEDLLOVERRIDES='d3d9=n' WINEPATH='C:\nowhere' \
+  GAMEBEYOND_DLLPATH_FIRST=/nowhere wine_environment)
+check "a shell's other variables do not reach Wine" "" \
+  "$(grep -E '^(SHELL_NOISE|LANG|LC_ALL|TERM_PROGRAM|DXVK_HUD|WINEPATH|GAMEBEYOND_DLLPATH_FIRST|GAMEBEYOND_DATA)=' <<<"$NOISY")"
+check "nor its settings for Wine, under the runtime's names" "" \
+  "$(grep -E 'bogus\.dylib|d3d9=n' <<<"$NOISY")"
+check "what Wine needs does" \
+  "HOME=$HOME|PATH=$ROOT/Environments/steam.app/Contents/SharedSupport/gamebeyond-engine/bin:/usr/bin:/bin:/usr/sbin:/sbin|TMPDIR=$(getconf DARWIN_USER_TEMP_DIR)|USER=$(id -un)|WINEDEBUG=-all|WINEPREFIX=$ROOT/Environments/steam.app/Contents/SharedSupport/prefix|" \
+  "$(grep -E '^(HOME|USER|PATH|TMPDIR|WINEPREFIX|WINEDEBUG)=' <<<"$NOISY" | tr '\n' '|')"
+check_true "with the engine's and the runtime's settings" \
+  "$(grep -q '^VK_DRIVER_FILES=.*gamebeyond-engine' <<<"$NOISY" &&
+     grep -q '^WINEDLLOVERRIDES=.*winemenubuilder.exe=d' <<<"$NOISY" &&
+     grep -q '^MTL_HUD_LOG_ENABLED=1' <<<"$NOISY" && echo 1 || echo 0)"
+# as the app opened from the Finder: no shell, and macOS gives it hardly anything
+: > "$WINE_ENV_LOG"
+env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" \
+  GAMEBEYOND_WINE_ENV="$GAMEBEYOND_WINE_ENV" GAMEBEYOND_TEST_ENV_LOG="$WINE_ENV_LOG" \
+  "$FIXTURE_REPO/bin/gamebeyond" tool winecfg >/dev/null 2>&1
+# but for the test's own, passed on purpose
+check "the same however GameBeyond was started" "$(grep -v '^GAMEBEYOND_TEST_' <<<"$NOISY")" \
+  "$(sort "$WINE_ENV_LOG" | grep -v '^GAMEBEYOND_TEST_')"
+PASSED=$(GAMEBEYOND_WINE_ENV='GAMEBEYOND_TEST_* DXVK_* WINEDEBUG WINEDLLOVERRIDES SHELL_NOISE' \
+  DXVK_HUD=fps WINEDEBUG=+process WINEDLLOVERRIDES='d3d9=n' SHELL_NOISE=1 LANG=fr_FR.UTF-8 wine_environment)
+check "GAMEBEYOND_WINE_ENV passes the caller's on purpose, patterns too" \
+  "DXVK_HUD=fps|SHELL_NOISE=1|WINEDEBUG=+process|" \
+  "$(grep -E '^(DXVK_HUD|SHELL_NOISE|WINEDEBUG|LANG)=' <<<"$PASSED" | tr '\n' '|')"
+check_true "overrides for Wine's DLLs added to the runtime's" \
+  "$(grep -q '^WINEDLLOVERRIDES=.*winemenubuilder.exe=d.*;d3d9=n$' <<<"$PASSED" && echo 1 || echo 0)"
+check "every variable the runtime sets for Wine reaches it" "" \
+  "$(bash -c 'source "$1/lib/wine-environment.sh"
+    perl -ne '\''next if /^\s*#/; while (/\bexport\s+([^;|&#]*)/g) { my $r = $1; $r =~ s/"[^"]*"//g;
+      $r =~ s/\x27[^\x27]*\x27//g; print "$1\n" while $r =~ /(?:^|\s)([A-Za-z_]\w*)(?==|\s|$)/g }'\'' \
+      "$1/bin/gamebeyond" "$1"/lib/*.sh | sort -u |
+    while read -r name; do
+      [[ "$name" == GAMEBEYOND_TEST_* ]] || wine_setting "$name" || printf "%s " "$name"
+    done' _ "$FIXTURE_REPO")"
+check "every Wine start, winetricks' and the engine update's too, gets only that" "" \
+  "$(grep -nE '^\s*exec\b|bin/wine(server)?" +[^]&|]' "$FIXTURE_REPO/bin/gamebeyond" "$FIXTURE_REPO"/lib/*.sh |
+     grep -v 'exec_in_wine_environment\|exec /usr/bin/env -i\|run_gamebeyond_command\|^[^:]*:[0-9]*:\s*#')"
 check_true "rejects an unknown tool" "$(run tool nonsense | grep -c 'error:')"
 check_true "offers the Visual C++ 2005 runtime" \
   "$(awk '/^component_verbs/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" | grep -c 'vcrun2005')"
@@ -28,7 +76,7 @@ check_true "runs Winetricks directly, through our engine" \
   "$([ "$(awk '/^run_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
         grep -c 'prepare_gamebeyond_environment')" = 1 ] && \
       [ "$(awk '/^run_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
-        grep -c 'exec "\$WINETRICKS"')" = 1 ] && echo 1 || echo 0)"
+        grep -c '"\$WINETRICKS" --unattended')" = 1 ] && echo 1 || echo 0)"
 check_true "verifies the Winetricks download against a pinned digest" \
   "$(awk '/^ensure_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
      grep -c 'WINETRICKS_SHA256')"
@@ -54,7 +102,7 @@ check "extracts a cabinet buried inside an installer" "0:from the cabinet" \
 # a clean Mac has no cabextract: winetricks gets ours, and it needs only what macOS ships
 check_true "winetricks finds the stand-in when no cabextract is installed" \
   "$(awk '/^run_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
-     grep -c 'command -v cabextract .*PATH="\$GAMEBEYOND_LIB/tools:\$PATH"')"
+     grep -c 'PATH="\$GAMEBEYOND_ENGINE/bin:\$GAMEBEYOND_LIB/tools:\$WINE_SYSTEM_PATH"')"
 # a head bsdtar reads as no archive at all, so the cabinet has to be cut out
 { printf 'not an archive'; cat "$CARVE_WORK/plain.cab"; } > "$CARVE_WORK/wrapped.exe"
 check "runs as winetricks calls it, with only system folders on PATH" "0:from the cabinet" \

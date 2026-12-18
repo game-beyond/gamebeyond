@@ -25,6 +25,8 @@ printf '%s|%s|%s|%s|%s|%s\n' "$WINEPREFIX" "$DYLD_LIBRARY_PATH" \
   >> "${GAMEBEYOND_TEST_LOG:-/dev/null}"
 [ -z "${NoDefaultCurrentDirectoryInExePath:-}" ] ||
   printf 'host-setting-leaked\n' >> "${GAMEBEYOND_TEST_LOG:-/dev/null}"
+# Everything Wine was started with, for a test to compare.
+[ -z "${GAMEBEYOND_TEST_ENV_LOG:-}" ] || env > "$GAMEBEYOND_TEST_ENV_LOG"
 # The log above joins argv with spaces; this one keeps each argument's bounds.
 for argument in "$@"; do printf '[%s]' "$argument"; done >> "${GAMEBEYOND_TEST_ARGV_LOG:-/dev/null}"
 printf '\n' >> "${GAMEBEYOND_TEST_ARGV_LOG:-/dev/null}"

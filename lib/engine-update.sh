@@ -57,7 +57,7 @@ run_engine_wineboot() (
   export WINEDLLOVERRIDES='mscoree,mshtml=;winemenubuilder.exe=d'
   unset WINEARCH
   mkdir -p "$WRAPPER/Contents/SharedSupport/Logs"
-  exec "$GAMEBEYOND_ENGINE/bin/wine" wineboot --update >>"$WRAPPER/Contents/SharedSupport/Logs/EngineUpdate.log" 2>&1
+  exec_in_wine_environment "$GAMEBEYOND_ENGINE/bin/wine" wineboot --update >>"$WRAPPER/Contents/SharedSupport/Logs/EngineUpdate.log" 2>&1
 )
 
 # Only the update's own Wine can be running here: every start finishes an
@@ -66,7 +66,8 @@ stop_engine_update_processes() {
   if server_running && [[ -x "$GAMEBEYOND_ENGINE/bin/wineserver" ]]; then
     (
       . "$GAMEBEYOND_ENGINE/bin/engine-env.sh"
-      WINEPREFIX="$(environment_prefix)" "$GAMEBEYOND_ENGINE/bin/wineserver" -k
+      export WINEPREFIX="$(environment_prefix)"
+      exec_in_wine_environment "$GAMEBEYOND_ENGINE/bin/wineserver" -k
     ) >/dev/null 2>&1 || true
     wait_until_stopped || true
   fi

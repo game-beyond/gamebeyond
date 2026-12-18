@@ -1,12 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
-# Wine hands every variable it is started with to Windows programs, and this
-# one is a Windows setting: programs are no longer started from the current
-# folder. Developer tools set it for their own shells (Claude Code does); an
-# app opened from such a shell passed it on, and an installer could not start
-# the unpacker beside it ("archive data corrupted").
-unset NoDefaultCurrentDirectoryInExePath
+# Split by subject: this file keeps paths, lifecycle and dispatch. The parts
+# live beside the script rather than under GAMEBEYOND_ROOT, which points at the
+# data directory under test.
+GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
+# Before anything is assigned: a caller's Wine setting is not the runtime's.
+source "$GAMEBEYOND_LIB/wine-environment.sh"
+drop_caller_wine_settings
 
 # GAMEBEYOND_ROOT overrides the installation root, which is how the test suite
 # points this script at a fixture wrapper instead of a real one.
@@ -65,10 +66,6 @@ WINETRICKS_URL="https://raw.githubusercontent.com/Winetricks/winetricks/$WINETRI
 WINETRICKS_SHA256='431f82fc74000e6c864409f1d8fb495d696c03928808e3e8acffc45179312a7b'
 WINETRICKS="$ENVIRONMENTS/artifacts/winetricks"
 
-# Split by subject: this file keeps paths, lifecycle and dispatch. The parts
-# live beside the script rather than under GAMEBEYOND_ROOT, which points at the
-# data directory under test.
-GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 # The ported operations, in Swift: in a checkout a shim running app/.build's
 # build, in the app bundle the binary itself.
 GAMEBEYOND_SWIFT="${GAMEBEYOND_SWIFT:-$GAMEBEYOND_LIB/../libexec/gamebeyond}"
@@ -409,7 +406,8 @@ prepare_gamebeyond_environment() {
   export WINEMSYNC=1
   msync_enabled || WINEMSYNC=0
   export WINEESYNC="$(plutil -extract WINEESYNC raw "$PLIST" 2>/dev/null || printf 0)"
-  export WINEDEBUG="$(plutil -extract WINEDEBUG raw "$PLIST" 2>/dev/null || printf '%s' -all)"
+  # one passed on purpose (GAMEBEYOND_WINE_ENV) wins over the one kept here
+  export WINEDEBUG="${WINEDEBUG:-$(plutil -extract WINEDEBUG raw "$PLIST" 2>/dev/null || printf '%s' -all)}"
   # Every selected renderer's own fragment, from the prefix's receipt.
   local renderer_fragment
   renderer_fragment=$(renderer_dll_overrides) || exit 1
@@ -422,13 +420,11 @@ prepare_gamebeyond_environment() {
   performance_environment
   client_environment
   unset WINEARCH
-  PATH="$GAMEBEYOND_ENGINE/bin:$PATH"
-  export PATH
 }
 
 run_gamebeyond_command() (
   prepare_gamebeyond_environment
-  exec "$@"
+  exec_in_wine_environment "$@"
 )
 
 # Every Wine start but winetricks' passes here, so none starts while another
@@ -446,7 +442,7 @@ run_gamebeyond_wine() (
     plutil -replace 'GameBeyond Last Played' -integer "$(date +%s)" "$PLIST" 2>/dev/null || true
     : > "$WINE_STARTED_MARKER"
   fi
-  exec "$GAMEBEYOND_ENGINE/bin/wine" "$@"
+  exec_in_wine_environment "$GAMEBEYOND_ENGINE/bin/wine" "$@"
 )
 
 launch_gamebeyond() {
@@ -1451,12 +1447,12 @@ run_winetricks() {
     require_not_busy
     export WINE="$GAMEBEYOND_ENGINE/bin/wine"
     export WINESERVER="$GAMEBEYOND_ENGINE/bin/wineserver"
-    # macOS has no cabextract; ours stands in on the archive tool it does have
-    command -v cabextract >/dev/null 2>&1 || PATH="$GAMEBEYOND_LIB/tools:$PATH"
     # its downloads stay with GameBeyond's files, so Remove Everything takes them
     export W_CACHE="$DATA_ROOT/Cache/winetricks"
-    # unattended: no "registered DLL" box per file, no installer wizards
-    exec "$WINETRICKS" --unattended "$1"
+    # unattended: no "registered DLL" box per file, no installer wizards; macOS
+    # has no cabextract, ours stands in on the archive tool it does have
+    exec_in_wine_environment PATH="$GAMEBEYOND_ENGINE/bin:$GAMEBEYOND_LIB/tools:$WINE_SYSTEM_PATH" \
+      "$WINETRICKS" --unattended "$1"
   ) || status=$?
   (( restored == 0 )) || apply_root_drive off
   return "$status"
