@@ -1,6 +1,7 @@
 # What engine-fetch clears once the pinned engine is staged: engines no
 # environment holds, partial downloads of other releases and bases built on
-# an engine that is no longer current. Environments hold their own clone of
+# an engine that is no longer current, with their copies on other disks
+# (lib/bases.sh). Environments hold their own clone of
 # an engine, so none of this is needed by a game, only by a command cloning
 # from it, which is why nothing goes while one may be.
 
@@ -11,12 +12,17 @@ ENGINES_LOCK="$GAMEBEYOND_ENGINES/.lock"
 ENGINES_LOCKED=""
 lock_engines() {
   [[ -z "$ENGINES_LOCKED" ]] || return 0
-  mkdir -p "$GAMEBEYOND_ENGINES"
-  if ! take_lock "$ENGINES_LOCK"; then
+  if ! try_lock_engines; then
     [[ "${1:-}" == --wait ]] || die 'the Windows engine is busy with another command'
     printf 'Waiting for another Windows engine command to finish...\n'
-    until take_lock "$ENGINES_LOCK"; do sleep 1; done
+    until try_lock_engines; do sleep 1; done
   fi
+}
+
+try_lock_engines() {
+  [[ -z "$ENGINES_LOCKED" ]] || return 0
+  mkdir -p "$GAMEBEYOND_ENGINES"
+  take_lock "$ENGINES_LOCK" || return 1
   ENGINES_LOCKED=1
   on_exit unlock_engines
 }
@@ -100,6 +106,7 @@ remove_unused_engines() {
     leftover="$ENVIRONMENTS/.removing-$(basename "$base" .app)-$$"
     /bin/mv "$base" "$leftover" && /bin/rm -rf "$leftover"
   done
+  prune_disk_bases
   for leftover in "$GAMEBEYOND_ENGINES"/.removing-*; do
     [[ ! -e "$leftover" ]] || /bin/rm -rf "$leftover"
   done

@@ -490,6 +490,8 @@ move_environment() {
   # Done, whether or not anyone still reads: a caller carries on.
   [[ -n "$OLD_COPY_KEPT" ]] || printf 'Moved to %s.\n' "$final" 2>/dev/null || true
   trap - TERM INT HUP PIPE
+  # the last game may have left a disk
+  tidy_disk_bases
 }
 
 # The original goes last and can take minutes. The move is done by then, so a
@@ -614,12 +616,13 @@ require_destination() {
   require_unix_volume "$1"
 }
 
-# A new environment is made in the default folder, where it is an instant
-# clone of the base, then moved into FOLDER. Nothing to do without one, or
-# when it is already elsewhere or FOLDER is the default.
+# An environment made before is moved into FOLDER; a new one is made there
+# (create_wrapper). Nothing to do without one, or when it is already there,
+# elsewhere or FOLDER is the default.
 place_environment() {
   [[ -n "$1" ]] || return 0
   if [[ -L "$WRAPPER" ]]; then
+    [[ "$(cd "$(dirname "$(readlink "$WRAPPER")")" 2>/dev/null && pwd -P)" != "$(cd "$1" && pwd -P)" ]] || return 0
     printf '%s is already kept in %s; it stays there.\n' "$ENV_ID" "$(dirname "$(readlink "$WRAPPER")")"
     return 0
   fi

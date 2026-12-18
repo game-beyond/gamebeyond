@@ -95,17 +95,6 @@ if attach_volume APFS GBApple 200m && attach_volume ExFAT GBEXFAT 20m; then
   # Partly deleted, it must never pass for a complete original to put back.
   check "what is left is named for removal" "0:1" \
     "$(find "$ROOT/Environments" -maxdepth 1 -name '.steam.app.original-*' | grep -c .):$(find "$ROOT/Environments" -maxdepth 1 -name '.removing-steam-*' | grep -c .)"
-  # A new game cancelled the same way carries on, and is kept.
-  ten_thousand_files "$ROOT/Environments/.base.app/Contents/Bulk"
-  cancel_late new-env 'Late Game' --in "$APPLE"
-  check "a new game cancelled while its old copy is deleted succeeds" "0" "$?"
-  check "and prints its id, last" "late-game" "$(tail -1 "$ROOT/late.out")"
-  check_true "having said the old copy goes later" "$(grep -c 'the old copy will be cleared later' "$ROOT/late.out")"
-  check_true "kept on the disk, with its link" \
-    "$([[ -L "$ROOT/Environments/late-game.app" && -f "$APPLE/late-game.app/Contents/Info.plist" ]] && echo 1)"
-  check "with no original left to put back" "0" \
-    "$(find "$ROOT/Environments" -maxdepth 1 -name '.late-game.app.original-*' | grep -c .)"
-  rm -rf "$ROOT/Environments/.base.app/Contents/Bulk"
   # Back again: the old copy is on the disk now, which nothing links to.
   cancel_late move-env "$ROOT/Environments"
   check "moving back, cancelled the same way, succeeds too" "0" "$?"
@@ -115,6 +104,47 @@ if attach_volume APFS GBApple 200m && attach_volume ExFAT GBEXFAT 20m; then
   run new-env 'Sweeper' >/dev/null
   check "which the next sweep clears, with the earlier one" "0" \
     "$(find "$ROOT/Environments" "$APPLE" -maxdepth 1 -name '.removing-*' -o -maxdepth 1 -name '.*.original-*' | grep -c .)"
+  # A new game on another disk is made there, a clone of a copy of the base
+  # kept on that disk: never made at home, copied over and shared after.
+  DISK_BASE="$APPLE/.gamebeyond-base.app"
+  base_inode() { stat -f %i "$DISK_BASE" 2>/dev/null || echo none; }
+  check_true "the first new game on a disk leaves a base there" \
+    "$([[ -f "$DISK_BASE/Contents/Info.plist" ]] && grep -cxF "$(cd "$APPLE" && pwd -P)/.gamebeyond-base.app" "$ROOT/Environments/.disk-bases")"
+  DISK_BASE_INODE=$(base_inode)
+  LATE_OUT=$(run new-env 'Late Game' --in "$APPLE")
+  check "the next is made there at once" "late-game" "$(tail -1 <<<"$LATE_OUT")"
+  check "without copying or sharing anything" "0" "$(grep -c 'Copying\|Sharing\|Preparing\|old copy' <<<"$LATE_OUT")"
+  check "from the same base" "$DISK_BASE_INODE" "$(base_inode)"
+  check_true "kept on the disk, with its link" \
+    "$([[ -L "$ROOT/Environments/late-game.app" && -f "$APPLE/late-game.app/Contents/Info.plist" ]] && run environments | grep -c '^late-game|Late Game|stopped|')"
+  check "carrying no mark of the base" "" \
+    "$(plutil -extract 'GameBeyond Base' raw "$APPLE/late-game.app/Contents/Info.plist" 2>/dev/null)"
+  check "with nothing left beside it" "0" "$(find "$APPLE" -maxdepth 1 -name '.*moving-*' -o -maxdepth 1 -name '*.incoming' | grep -c .)"
+  # A base made anew makes the copy out of date; cancelling its replacement
+  # leaves neither half of it nor the game.
+  plutil -replace 'GameBeyond Base' -string anew "$ROOT/Environments/.base.app/Contents/Info.plist"
+  rm -f "$ROOT/copier.pid"
+  GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" PATH="$STUBS:$PATH" GAMEBEYOND_TEST_FAIL_MV=/none/ \
+    GAMEBEYOND_TEST_COPIER_PID="$ROOT/copier.pid" \
+    "$FIXTURE_REPO/bin/gamebeyond" new-env 'Cut Game' --in "$APPLE" > "$ROOT/cut.out" 2>&1 &
+  MOVER=$!
+  wait_for_copier
+  kill -TERM "$MOVER"
+  { wait "$MOVER"; } 2>/dev/null
+  check "a new game cancelled while its disk's base is copied is not made" "0:0" \
+    "$([[ -e "$APPLE/cut-game.app" ]] && echo 1 || echo 0):$([[ -e "$ROOT/Environments/cut-game.app" || -L "$ROOT/Environments/cut-game.app" ]] && echo 1 || echo 0)"
+  check "and leaves no half-made copy" "0" "$(find "$APPLE" -maxdepth 1 -name '*.incoming' -o -maxdepth 1 -name '.*moving-*' | grep -c .)"
+  check_true "says it was preparing the disk" "$(grep -c '^Preparing this disk for games, once' "$ROOT/cut.out")"
+  check "the next one replaces the old copy" "cut-game:1" \
+    "$(run new-env 'Cut Game' --in "$APPLE" | tail -1):$([[ "$(base_inode)" != "$DISK_BASE_INODE" ]] && echo 1)"
+  check "with the main base's mark" "anew" "$(plutil -extract 'GameBeyond Base' raw "$DISK_BASE/Contents/Info.plist")"
+  # The copy goes with the last game on its disk.
+  run remove-env cut-game >/dev/null
+  run remove-env late-game >/dev/null
+  check_true "kept while a game is on the disk" "$([[ -d "$DISK_BASE" ]] && echo 1)"
+  run remove-env disk-game >/dev/null
+  check "removed with the last" "0:0" \
+    "$([[ -e "$DISK_BASE" ]] && echo 1 || echo 0):$([[ -e "$ROOT/Environments/.disk-bases" ]] && echo 1 || echo 0)"
   # A launcher cancelled the same way stays placed, and is not installed.
   mkdir -p "$ROOT/Environments/artifacts"
   printf 'MZ\n' > "$ROOT/Environments/artifacts/SteamSetup.exe"

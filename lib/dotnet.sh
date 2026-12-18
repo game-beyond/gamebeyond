@@ -51,11 +51,3 @@ install_dotnet() {
   dotnet_installed || die 'Wine Mono did not install'
   printf '.NET programs can now run here.\n'
 }
-
-# Every new environment starts with .NET. Offline, or should it fail, the
-# environment is made all the same and Windows Extras adds it later.
-add_dotnet_to_new_environment() {
-  printf 'Adding .NET...\n'
-  ( die() { printf '.NET was not added (%s); add it later from Windows Extras.\n' "$*"; exit 1; }
-    install_dotnet ) || true
-}

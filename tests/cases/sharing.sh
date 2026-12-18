@@ -92,21 +92,16 @@ SHARE_OUT=$(PATH="$SHARE_STUBS:$PATH" run compact; echo "status $?")
 check "a disk that cannot clone is skipped without error" "status 0" "$SHARE_OUT"
 check_true "and nothing changes" "$(shell_untouched)"
 /bin/rm "$SHARE_STUBS/mount"
-# A clone that fails leaves the original.
-printf '#!/bin/sh\n[ "$1" = -c ] && case "$2" in */shell32.dll) exit 1 ;; esac\nexec /bin/cp "$@"\n' > "$SHARE_STUBS/cp"
-chmod +x "$SHARE_STUBS/cp"
-PATH="$SHARE_STUBS:$PATH" run compact >/dev/null
+# A clone that fails leaves the original: one of a file that cannot be read.
+chmod 000 "$SHARE_ENGINE/x86_64-windows/shell32.dll"
+run compact >/dev/null
+chmod 644 "$SHARE_ENGINE/x86_64-windows/shell32.dll"
 check_true "a failed clone leaves the original" "$(shell_untouched)"
 check "and nothing beside it" "0" "$(find "$SHARE_SYSTEM32" -name '*.compacting' | grep -c .)"
-/bin/rm "$SHARE_STUBS/cp"
 # Killed between the clone and the rename: the file is still whole.
-printf '#!/bin/sh\ncase "$3" in */system32/shell32.dll) kill -9 $PPID; exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$SHARE_STUBS/mv"
-chmod +x "$SHARE_STUBS/mv"
-# In a subshell, so the shell does not report the kill.
-(PATH="$SHARE_STUBS:$PATH" run compact) >/dev/null 2>&1
+GAMEBEYOND_TEST_SHARE_KILL=/system32/shell32.dll run compact >/dev/null
 check_true "a run killed before its rename leaves the file whole" "$(shell_untouched)"
 check "with the clone beside it" "1" "$(find "$SHARE_SYSTEM32" -name '.shell32.dll.compacting' | grep -c .)"
-/bin/rm "$SHARE_STUBS/mv"
 run compact >/dev/null
 check "which the next run clears" "0" "$(find "$SHARE_SYSTEM32" -name '*.compacting' | grep -c .)"
 check_true "and shares the file then" \
@@ -126,6 +121,21 @@ check "a file with a special bit keeps it" "4755" "$(stat -f '%Mp%Lp' "$SHARE_SY
 check "a file with an ACL keeps it" "1:$ACL_INODE" \
   "$(ls -le "$SHARE_SYSTEM32/acl.dll" | grep -c 'everyone allow readattr'):$(inode "$SHARE_SYSTEM32/acl.dll")"
 chmod -N "$SHARE_SYSTEM32/acl.dll"
+# Extended attributes must match too, provenance aside.
+random_file "$SHARE_ENGINE/x86_64-windows/tagged.dll" 100000
+cp "$SHARE_ENGINE/x86_64-windows/tagged.dll" "$SHARE_SYSTEM32/tagged.dll"
+xattr -w org.test.tag mine "$SHARE_SYSTEM32/tagged.dll"
+random_file "$SHARE_ENGINE/x86_64-windows/both.dll" 100000
+cp "$SHARE_ENGINE/x86_64-windows/both.dll" "$SHARE_SYSTEM32/both.dll"
+xattr -w org.test.tag same "$SHARE_SYSTEM32/both.dll"
+xattr -w org.test.tag same "$SHARE_ENGINE/x86_64-windows/both.dll"
+TAGGED_INODE=$(inode "$SHARE_SYSTEM32/tagged.dll")
+BOTH_INODE=$(inode "$SHARE_SYSTEM32/both.dll")
+run compact >/dev/null
+check "a file with an extended attribute its twin lacks is left alone" "$TAGGED_INODE:mine" \
+  "$(inode "$SHARE_SYSTEM32/tagged.dll"):$(xattr -p org.test.tag "$SHARE_SYSTEM32/tagged.dll")"
+check_true "one with the same attributes is shared" \
+  "$([[ "$(inode "$SHARE_SYSTEM32/both.dll")" != "$BOTH_INODE" && "$(xattr -p org.test.tag "$SHARE_SYSTEM32/both.dll")" == same ]] && echo 1)"
 # Real sharing, measured on a disk image nothing else writes to: 50 MB in
 # the engine and its copy in Windows take 50 MB there, not 100, and a second
 # environment on that disk adds next to nothing.

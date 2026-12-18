@@ -181,17 +181,11 @@ check "reports .NET once Wine Mono is there" "vcrun2005,directx-legacy,corefonts
 check ".NET is on with it" "mshtml=" "$(launch_overrides)"
 check_true "adding it again changes nothing" "$(run component dotnet | grep -c 'can already run here')"
 
-# A new environment starts with .NET; one that cannot get it is made all the same.
+# A new environment starts with .NET, installed once into the base it is
+# cloned from; one that cannot get it is made all the same.
 MONO_SERVED="$ROOT/served-wine-mono.msi"
 printf 'wine mono\n' > "$MONO_SERVED"
 MONO_SUM=$(shasum -a 256 "$MONO_SERVED" | awk '{print $1}')
-NEW_ENV_OUTPUT=$(GAMEBEYOND_WINE_MONO_URL="file://$MONO_SERVED" GAMEBEYOND_WINE_MONO_SHA256="$MONO_SUM" \
-  run new-env 'Dotnet Game')
-check "a new environment says it adds .NET" "1" "$(grep -c '^Adding .NET' <<<"$NEW_ENV_OUTPUT")"
-check "and has it" "dotnet" \
-  "$(run_env dotnet-game status --json | jq -r '.installedComponents | join(",")')"
-check "with no installer left in C:" "" \
-  "$(find "$ROOT/Environments/dotnet-game.app/Contents/drive_c/" -maxdepth 1 -name '*.msi')"
 NEW_ENV_OUTPUT=$(run new-env 'Offline Game'; printf 'status %s' "$?")
 check "offline, a new environment is still made" "status 0" "$(tail -1 <<<"$NEW_ENV_OUTPUT")"
 check "saying in one plain line that .NET was not added" "1" \
@@ -204,6 +198,18 @@ NEW_ENV_OUTPUT=$(GAMEBEYOND_WINE_MONO_URL="file://$MONO_SERVED" GAMEBEYOND_WINE_
 check "a failing installer does not fail it either" "status 0" "$(tail -1 <<<"$NEW_ENV_OUTPUT")"
 check "nor a bad checksum" "status 0" "$(GAMEBEYOND_WINE_MONO_URL="file://$MONO_SERVED" \
   run new-env 'Bad Checksum' >/dev/null; printf 'status %s' "$?")"
+NEW_ENV_OUTPUT=$(GAMEBEYOND_WINE_MONO_URL="file://$MONO_SERVED" GAMEBEYOND_WINE_MONO_SHA256="$MONO_SUM" \
+  GAMEBEYOND_TEST_LOG="$ROOT/dotnet-wine.log" run new-env 'Dotnet Game')
+check "once it can, a new environment says it adds .NET" "1" "$(grep -c '^Adding .NET' <<<"$NEW_ENV_OUTPUT")"
+check "and has it" "dotnet" \
+  "$(run_env dotnet-game status --json | jq -r '.installedComponents | join(",")')"
+check "installed into the base, not into the environment" "1:0" \
+  "$(grep -c '/\.base\.app/.*msiexec' "$ROOT/dotnet-wine.log"):$(grep -c '/dotnet-game\.app/.*msiexec' "$ROOT/dotnet-wine.log")"
+check "with no installer left in C:" "" \
+  "$(find "$ROOT/Environments/dotnet-game.app/Contents/drive_c/" "$ROOT/Environments/.base.app/Contents/drive_c/" -maxdepth 1 -name '*.msi')"
+NEW_ENV_OUTPUT=$(GAMEBEYOND_TEST_LOG="$ROOT/dotnet-wine.log" run new-env 'Later Game')
+check "a later one has it from the base, offline, without starting Windows" "dotnet:0:0" \
+  "$(run_env later-game status --json | jq -r '.installedComponents | join(",")'):$(grep -c 'NET' <<<"$NEW_ENV_OUTPUT"):$(grep -c '/later-game\.app/' "$ROOT/dotnet-wine.log")"
 
 check "Steam's installer runs silently" "/S" \
   "$(bash -c 'source "$1"; client_installer_args steam' _ "$FIXTURE_REPO/bin/gamebeyond")"

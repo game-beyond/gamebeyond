@@ -73,8 +73,8 @@ printf '#!/bin/sh\ncase "$*" in *"$GAMEBEYOND_TEST_FAIL_MV"*) echo "mv: refused"
   > "$STUBS/mv"
 chmod +x "$STUBS/mv"
 FAILED_NEW=$(PATH="$STUBS:$PATH" GAMEBEYOND_TEST_FAIL_MV=lost-game.app run new-env 'Lost Game' --in "$ROOT/other")
-check "a new environment whose move fails says why, last" "error: moving failed; lost-game is unchanged" \
-  "$(tail -1 <<<"$FAILED_NEW")"
+check_true "a new environment that cannot be put in its folder says why, last" \
+  "$(tail -1 <<<"$FAILED_NEW" | grep -c '^error: could not create lost-game in .*/other$')"
 check "and is deleted, so the name can be tried again" "0" \
   "$([[ -e "$ROOT/Environments/lost-game.app" || -e "$ROOT/other/lost-game.app" ]] && echo 1 || echo 0)"
 # What a killed command left is swept by the next that changes environments;
@@ -355,9 +355,9 @@ rm -rf "$ROOT/gone-disk"
 # again; one that was there before is never touched.
 CREATE_STUBS="$ROOT/create-stubs"
 mkdir -p "$CREATE_STUBS"
-printf '#!/bin/sh\nexit 1\n' > "$CREATE_STUBS/cp"
-printf '#!/bin/sh\nmkdir -p "$2/Contents"\nexit 1\n' > "$CREATE_STUBS/ditto"
-chmod +x "$CREATE_STUBS/cp" "$CREATE_STUBS/ditto"
+# the clone is made, then recording the engine in it fails
+printf '#!/bin/sh\n[ "$1 $2" = "-replace GameBeyond Runner" ] && exit 1\nexec /usr/bin/plutil "$@"\n' > "$CREATE_STUBS/plutil"
+chmod +x "$CREATE_STUBS/plutil"
 check_true "making an environment can fail partway" \
   "$(PATH="$CREATE_STUBS:$PATH" run new-env 'Broken Game' >/dev/null || echo 1)"
 check "and leaves nothing" "0" "$([[ -e "$ROOT/Environments/broken-game.app" ]] && echo 1 || echo 0)"

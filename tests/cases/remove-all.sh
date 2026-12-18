@@ -42,6 +42,9 @@ check_true "leaving its folder and every game" \
   "$([[ -f "$OUTSIDE/documents/letter" && -d "$ROOT/Environments/steam.app" && -d "$SECOND/second-game.app" ]] && echo 1)"
 rm "$ROOT/Environments/stray.app"
 printf '%s %s\n' 1 "/nowhere/disk/lost-game.app" > "$ROOT/Environments/.leftovers"
+# a base kept on a disk for new games there, and one on a disk that is gone
+mkdir -p "$SECOND/.gamebeyond-base.app/Contents"
+printf '%s\n' "$SECOND/.gamebeyond-base.app" /nowhere/disk/.gamebeyond-base.app > "$ROOT/Environments/.disk-bases"
 SIBLING="$ROOT-sibling"
 TMPDIRS+=("$SIBLING")
 mkdir "$SIBLING" && printf 'keep\n' > "$SIBLING/file"
@@ -75,6 +78,8 @@ check "leaves only that link and name in Environments" ".far-game.name far-game.
   "$(ls -A "$ROOT/Environments" | tr '\n' ' ' | sed 's/ $//')"
 check_true "names a copy a move left on a disk that is not connected" \
   "$(grep -c '^Left as it is: /nowhere/disk/lost-game.app$' <<<"$REMOVED")"
+check_true "and a base kept on such a disk" \
+  "$(grep -c '^Left as it is: /nowhere/disk/.gamebeyond-base.app$' <<<"$REMOVED")"
 check_true "leaves a folder beside the data folder" "$([[ -f "$SIBLING/file" ]] && echo 1)"
 check_true "never follows a link out of the fixture" \
   "$([[ -f "$OUTSIDE/sibling-file" && -f "$OUTSIDE/far-game.app/Contents/Info.plist" ]] && echo 1)"

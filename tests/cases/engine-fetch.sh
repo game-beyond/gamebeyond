@@ -128,6 +128,10 @@ check "and the base it may clone" "$OLD_NAME" "$(base_engine)"
 kill "$LOCK_HOLDER" 2>/dev/null; wait "$LOCK_HOLDER" 2>/dev/null || true
 /bin/rm -f "$ROOT/Environments/.creating.app.lock"
 check "the pinned engine counts as staged" "true" "$(doctor_value pinnedEngineStaged)"
+# a copy of that base kept on another disk for new games there
+mkdir -p "$ROOT/games"
+ditto "$ROOT/Environments/.base.app" "$ROOT/games/.gamebeyond-base.app"
+printf '%s\n' "$ROOT/games/.gamebeyond-base.app" > "$ROOT/Environments/.disk-bases"
 # The next fetch finds it here and only clears up.
 FETCHED=$(fetch_with "$FIXTURE_REPO" "$RELEASE_NAME")
 check "downloads nothing the second time" "0" "$(grep -c Downloading <<<"$FETCHED")"
@@ -140,14 +144,19 @@ check "removes a link no environment uses" "0" \
 check "but not what it pointed at" "1" "$([[ -x "$RELEASES/linked/bin/wine" ]] && echo 1 || echo 0)"
 check "removes the base built on the old engine" "0" \
   "$([[ -e "$ROOT/Environments/.base.app" ]] && echo 1 || echo 0)"
+check "and its copy on another disk, with the list of them" "0:0" \
+  "$([[ -e "$ROOT/games/.gamebeyond-base.app" ]] && echo 1 || echo 0):$([[ -e "$ROOT/Environments/.disk-bases" ]] && echo 1 || echo 0)"
 check "leaves nothing being removed behind" "0" \
   "$(find "$ROOT/Engines" "$ROOT/Environments" -maxdepth 1 -name '.removing-*' | grep -c .)"
 run_env newer create >/dev/null
 check "a new environment gets the pinned engine" "$RELEASE_NAME" \
   "$(plutil -extract name raw "$ROOT/Environments/newer.app/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json")"
 check "from a base rebuilt on it" "$RELEASE_NAME" "$(base_engine)"
+ditto "$ROOT/Environments/.base.app" "$ROOT/games/.gamebeyond-base.app"
+printf '%s\n' "$ROOT/games/.gamebeyond-base.app" > "$ROOT/Environments/.disk-bases"
 fetch_with "$FIXTURE_REPO" "$RELEASE_NAME" >/dev/null
 check "keeps a base built on the current engine" "$RELEASE_NAME" "$(base_engine)"
+check_true "and its copy" "$([[ -d "$ROOT/games/.gamebeyond-base.app" ]] && grep -c gamebeyond-base "$ROOT/Environments/.disk-bases")"
 # A create waits for the engines lock rather than have its base or engine
 # removed from under it.
 sleep 30 &

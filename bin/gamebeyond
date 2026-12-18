@@ -73,7 +73,7 @@ GAMEBEYOND_LIB=$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)
 # build, in the app bundle the binary itself.
 GAMEBEYOND_SWIFT="${GAMEBEYOND_SWIFT:-$GAMEBEYOND_LIB/../libexec/gamebeyond}"
 for part in exit settings steam renderers d3dmetal graphics performance location \
-  engine-release engine-fetch engine-cleanup engine-update rosetta compact remove-all dotnet detection graphics-fit profiles; do
+  engine-release engine-fetch engine-cleanup engine-update rosetta compact bases remove-all dotnet detection graphics-fit profiles; do
   source "$GAMEBEYOND_LIB/$part.sh"
 done
 
@@ -787,29 +787,41 @@ build_base_env() {
   set_home_access off >/dev/null
   # Every environment is cloned from here, so each inherits what this shares.
   compact_environment "$base"
+  stamp_base "$base"
 
   WRAPPER="$previous"
   refresh_env_paths
 }
 
-# A folder without its Info.plist is debris, not an environment.
+# A folder without its Info.plist is debris, not an environment. A new one is
+# made in FOLDER when one is given.
 ensure_environment() {
   [[ -f "$WRAPPER/Contents/Info.plist" ]] && return 0
   # A crash in a move can leave it renamed away, to be put back.
   sweep_leftovers "$ENVIRONMENTS"
   [[ -f "$WRAPPER/Contents/Info.plist" ]] && return 0
   [[ -e "$WRAPPER" ]] && /bin/rm -rf "$WRAPPER"
-  create_wrapper
+  create_wrapper modern "${1:-}"
 }
 
+# Made where it is kept: in Environments, or in FOLDER with a link to it
+# there, as a moved one is. Either way a clone of a base on that disk
+# (lib/bases.sh), instant and sharing its storage until written to.
 create_wrapper() {
-  local profile="${1:-modern}" base
+  local profile="${1:-modern}" folder="" final="" base
   require_gamebeyond_profile "$profile"
   lock_environment "$ENV_ID"
   environment_offline && die "$ENV_ID is on a disk that is not connected: $(readlink "$WRAPPER")"
   # Before a new one could take its place.
   sweep_leftovers "$ENVIRONMENTS"
   [[ ! -e "$WRAPPER" ]] || die "refusing to overwrite existing wrapper: $WRAPPER"
+  folder=$(new_environment_folder "${2:-}")
+  if [[ -n "$folder" ]]; then
+    final="$folder/$ENV_ID.app"
+    [[ ! -e "$final" && ! -L "$final" ]] || die "$final already exists"
+    # what a cancelled or crashed earlier try left there
+    sweep_leftovers "$folder" "$ENV_ID"
+  fi
   # until the engine is cloned, so engine-fetch removes neither it nor the base
   lock_engines --wait
   gamebeyond_engine_source >/dev/null 2>&1 ||
@@ -818,24 +830,70 @@ create_wrapper() {
   if ! base_environment_is_current "$profile"; then
     build_base_env "$profile"
   fi
+  finish_base "$base"
+  CLONE_SOURCE="$base"
+  [[ -z "$folder" ]] || choose_clone_source "$base" "$folder"
   mkdir -p "$(dirname "$WRAPPER")"
   # A half-made environment would refuse the next try as already existing.
   # It did not exist a moment ago, so there is nothing of yours to lose.
   DISCARD_ON_EXIT=1
-  # An APFS clone is instant and shares storage with the base until written to,
-  # so a second environment costs neither the download nor the disk again.
-  printf 'Creating the environment...\n'
-  if ! cp -c -R "$base" "$WRAPPER" 2>/dev/null; then
-    ditto "$base" "$WRAPPER"
-    compact_environment "$WRAPPER"
+  if [[ -n "$final" ]]; then
+    # made under a staging name, so a crash leaves nothing that looks like a game
+    WRAPPER="$folder/.$ENV_ID.app.moving-$$"
+    note_leftover "$WRAPPER"
   fi
+  printf 'Creating the environment...\n'
+  clone_base "$CLONE_SOURCE" "$WRAPPER"
   refresh_env_paths
+  plutil -remove 'GameBeyond Base' "$PLIST" 2>/dev/null || true
   install_gamebeyond_engine
   unlock_engines
   apply_environment_defaults
-  add_dotnet_to_new_environment
+  [[ -z "$final" ]] || publish_new_environment "$final"
   DISCARD_ON_EXIT=""
   printf 'Ready.\n'
+}
+
+# The real path of FOLDER, or nothing for Environments itself.
+new_environment_folder() {
+  local folder
+  [[ -n "$1" ]] || return 0
+  folder=$(cd "$1" && pwd -P) || die "cannot open $1"
+  mkdir -p "$ENVIRONMENTS"
+  [[ "$folder" == "$(cd "$ENVIRONMENTS" && pwd -P)" ]] || printf '%s\n' "$folder"
+}
+
+# One clonefile(2) clones the whole folder, in a tenth of the time cp -c -R
+# takes file by file; cp -c makes a full copy, not a clone, from another
+# disk: copied then, and shared as far as that disk can.
+clone_base() {
+  if [[ "$(stat -f %d "$1")" == "$(stat -f %d "$(dirname "$2")")" ]]; then
+    /usr/bin/perl -e 'exit(syscall(462, -2, $ARGV[0], -2, $ARGV[1], 1) == 0 ? 0 : 1)' "$1" "$2" && return 0
+    /bin/rm -rf "$2"
+    cp -c -R "$1" "$2" 2>/dev/null && return 0
+  fi
+  /bin/rm -rf "$2"
+  ditto "$1" "$2" || die 'could not create the environment'
+  compact_environment "$2"
+}
+
+# The staged environment, complete, takes its name in its folder and is linked
+# from Environments, as move_environment's link_away does. Signals wait until
+# both are done, and a crash between the two leaves it recorded, so a sweep
+# links it again.
+publish_new_environment() {
+  local final="$1" staging="$WRAPPER" link="$ENVIRONMENTS/$ENV_ID.app"
+  trap '' TERM INT HUP PIPE
+  note_leftover "$final"
+  mv "$staging" "$final" || die "could not create $ENV_ID in $(dirname "$final")"
+  WRAPPER="$final"
+  ln -s "$final" "$link" || die "could not link $ENV_ID from $ENVIRONMENTS"
+  WRAPPER="$link"
+  refresh_env_paths
+  forget_leftover "$staging"
+  forget_leftover "$final"
+  trap - TERM INT HUP PIPE
+  remember_environment_name
 }
 
 # What a new environment starts with: one preset per kind, not one default
@@ -1081,6 +1139,7 @@ remove_environment() {
     /bin/rm "$target"
     /bin/rm -f "$(environment_name_record "$id")"
     printf 'Removed %s; its files on %s were left as they are.\n' "$id" "$files"
+    tidy_disk_bases
     return 0
   fi
   [[ -d "$target" ]] || die "$id has no environment"
@@ -1112,6 +1171,7 @@ remove_environment() {
     mv "$target" "$removing"
   fi
   /bin/rm -rf "$removing"
+  tidy_disk_bases
   printf '%s removed.\n' "$label"
 }
 
@@ -1148,13 +1208,11 @@ create_named_env() {
   lock_environment "$id"
   [[ ! -d "$WRAPPER" ]] || die "an environment called $id already exists"
   sweep_leftovers "$ENVIRONMENTS"
-  create_wrapper "$profile"
-  # A half-placed environment would block trying again under the same name.
-  # Discarded on exit, not in a subshell: a cancel signals this shell, and
-  # errexit has to stay on. The move's own error stays the last line, which the app shows.
+  create_wrapper "$profile" "$location"
+  # Unnamed, it is not done yet: a cancel now still discards it.
   DISCARD_ON_EXIT=1
   plutil -replace 'GameBeyond Name' -string "$label" "$PLIST"
-  place_environment "$location"
+  remember_environment_name "$label"
   DISCARD_ON_EXIT=""
   printf '%s\n' "$id"
 }

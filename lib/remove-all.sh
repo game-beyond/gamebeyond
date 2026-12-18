@@ -2,7 +2,8 @@
 # remove-env removes one, so a moved game's files on a connected disk go too;
 # then the rest of the data root. A game on a disk that is not connected keeps
 # its link, to be removed once the disk is back, and is named in the report.
-# Nothing outside the data root is deleted but the folders its games link to.
+# Nothing outside the data root is deleted but the folders its games link to
+# and the copies of a base kept beside them (lib/bases.sh).
 #
 # Not shielded from a cancel, which deleting 100 GB would make unresponsive:
 # every step leaves what running it again finishes. A game goes by remove-env,
@@ -50,6 +51,7 @@ remove_everything() {
     id=$(basename "$path" .app)
     [[ ! -d "$path" || "$id" != "$(environment_id "$id")" ]] || die "$id was added meanwhile; remove again"
   done
+  remove_disk_bases
   remove_data_root_contents "$root" ${kept[@]+"${kept[@]}"}
   printf "Removed the engines, any D3DMetal copy and GameBeyond's other files in %s.\n" "$root"
   printf '%s' "$copies"
@@ -139,11 +141,12 @@ offline_environment_label() {
 # .DS_Store is Finder's note of how the folder was last shown.
 DATA_ROOT_NAMES='Environments Engines D3DMetal Covers Cache .DS_Store'
 
-# Bases, downloads, mounted discs, the leftover record, locks, kept names and
-# what a move or removal cut short left behind; games go by remove-env.
+# Bases and the list of their copies on other disks, downloads, mounted
+# discs, the leftover record, locks, kept names and what a move or removal
+# cut short left behind; games go by remove-env.
 gamebeyond_environments_entry() {
   case "$1" in
-    .base.app|.base-*.app|artifacts|.discs|.leftovers|.leftovers.*|.*.name|\
+    .base.app|.base-*.app|.disk-bases|.disk-bases.*|artifacts|.discs|.leftovers|.leftovers.*|.*.name|\
     .*.lock|.*.lock.*|.removing-*|.*.app.moving-*|.*.app.original-*|.*.app.ready-*|.DS_Store) return 0 ;;
   esac
   return 1

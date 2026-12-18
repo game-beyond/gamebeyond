@@ -55,13 +55,15 @@ compact_environment() {
     "$COMPACTED_FILES" $(( COMPACTED_BYTES / 1048576 )) "$freed"
 }
 
-# Another environment kept on ROOT's disk, base ones first: one with the same
-# engine, or else any. Engines built days apart are mostly the same files, and
-# every file is compared before it is shared.
+# Another environment kept on ROOT's disk, bases first (those on other disks
+# too, lib/bases.sh): one with the same engine, or else any. Engines built
+# days apart are mostly the same files, and every file is compared before it
+# is shared.
 compact_donor() {
-  local root="$1" device candidate real other=''
+  local root="$1" device candidate real other='' candidates=()
   device=$(stat -f %d "$root")
-  for candidate in "$ENVIRONMENTS"/.base*.app "$ENVIRONMENTS"/*.app; do
+  while IFS= read -r candidate; do candidates+=("$candidate"); done < <(disk_bases)
+  for candidate in "$ENVIRONMENTS"/.base*.app ${candidates[@]+"${candidates[@]}"} "$ENVIRONMENTS"/*.app; do
     real=$(cd "$candidate" 2>/dev/null && pwd -P) || continue
     [[ "$real" != "$root" && "$(stat -f %d "$real")" == "$device" ]] || continue
     [[ -f "$real/Contents/SharedSupport/gamebeyond-engine/MANIFEST.json" ]] || continue
@@ -96,20 +98,14 @@ list_regular_files() {
 }
 
 # Pairs each target with its candidate donors of the same size, best first,
-# and replaces it with a clone of the first that proves identical. Lists, as
-# list_regular_files prints them: files to match by name (the engine), DONOR's
-# files to match by place, and the targets. A file with other hard links is
-# left alone: replacing it would split it from them.
+# and replaces it with a clone of the first that proves identical
+# (lib/share-files.pl). Lists, as list_regular_files prints them: files to
+# match by name (the engine), DONOR's files to match by place, and the
+# targets. A file with other hard links is left alone: replacing it would
+# split it from them.
 share_identical_files() {
-  local root="$1" donor="$2" target candidate size mode shared=''
-  while IFS=$'\t' read -r target candidate size mode; do
-    [[ "$target" != "$shared" ]] || continue
-    if share_file "$target" "$candidate" "$mode"; then
-      shared="$target"
-      COMPACTED_FILES=$(( COMPACTED_FILES + 1 ))
-      COMPACTED_BYTES=$(( COMPACTED_BYTES + size ))
-    fi
-  done < <(awk -F '\t' -v root="$root" -v donor="$donor" '
+  local root="$1" donor="$2" files bytes
+  read -r files bytes < <(/usr/bin/perl "$GAMEBEYOND_LIB/share-files.pl" < <(awk -F '\t' -v root="$root" -v donor="$donor" '
     FILENAME == ARGV[1] {
       name = $4; sub(/.*\//, "", name)
       by_name[name SUBSEP $1] = by_name[name SUBSEP $1] "\t" $4
@@ -125,57 +121,9 @@ share_identical_files() {
       for (i = 1; i <= count; i++) if (!index(candidates[i], preferred)) print $4 "\t" candidates[i] "\t" $1 "\t" $3
       relative = substr($4, length(root) + 2)
       if ((relative in size_at) && size_at[relative] == $1) print $4 "\t" donor "/" relative "\t" $1 "\t" $3
-    }' "$3" "$4" "$5")
-}
-
-# Clones CANDIDATE beside TARGET, gives it TARGET's MODE and times, and renames
-# it over TARGET only if it then matches TARGET in content and metadata: the
-# whole mode, so a special bit chmod cannot set leaves it alone, and no ACL on
-# either, which the clone would not carry over. The rename is atomic: TARGET
-# is at every moment either the old file or the verified clone. Anything
-# unexpected leaves TARGET as it was.
-share_file() {
-  local target="$1" candidate="$2" mode="$3" temporary metadata listing
-  temporary="${target%/*}/.${target##*/}$COMPACT_SUFFIX"
-  [[ -f "$target" && ! -L "$target" && -f "$candidate" && ! -L "$candidate" ]] || return 1
-  if [[ -e "$temporary" || -L "$temporary" ]]; then
-    /bin/rm -f "$temporary"
-    [[ ! -e "$temporary" && ! -L "$temporary" ]] || return 1
-  fi
-  if cp -c "$candidate" "$temporary" 2>/dev/null &&
-    chmod "$mode" "$temporary" &&
-    touch -r "$target" "$temporary" &&
-    metadata=$(stat -f '%Mp%Lp %u %g %f %l %Fm' "$temporary" "$target") &&
-    [[ "${metadata%%$'\n'*}" == "${metadata#*$'\n'}" ]] &&
-    listing=$(/bin/ls -lde "$temporary" "$target") &&
-    [[ "$listing" != *$'\n '[0-9]*:* ]] &&
-    same_extended_attributes "$temporary" "$target" &&
-    cmp -s "$temporary" "$target" &&
-    mv -f "$temporary" "$target" 2>/dev/null; then
-    return 0
-  fi
-  /bin/rm -f "$temporary"
-  return 1
-}
-
-# Every extended attribute but provenance, which names the app that wrote the
-# file rather than anything about its content, and which cannot be set. Most
-# files have none other, which one listing of both shows.
-same_extended_attributes() {
-  local line
-  while IFS= read -r line; do
-    [[ "$line" == *': com.apple.provenance' ]] && continue
-    [[ "$(extended_attributes "$1")" == "$(extended_attributes "$2")" ]]
-    return
-  done < <(xattr "$1" "$2" 2>/dev/null)
-  return 0
-}
-
-extended_attributes() {
-  local name
-  while IFS= read -r name; do
-    [[ "$name" == com.apple.provenance ]] || printf '%s=%s\n' "$name" "$(xattr -px "$name" "$1")"
-  done < <(xattr "$1" 2>/dev/null)
+    }' "$3" "$4" "$5")) || true
+  COMPACTED_FILES=$(( COMPACTED_FILES + ${files:-0} ))
+  COMPACTED_BYTES=$(( COMPACTED_BYTES + ${bytes:-0} ))
 }
 
 compact_current_environment() {

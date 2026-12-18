@@ -360,7 +360,7 @@ install_client() {
   lock_environment "$id"
   # it may start Wine in an environment whose engine update was cut short
   [[ ! -d "$WRAPPER" ]] || finish_interrupted_engine_update
-  ensure_environment
+  ensure_environment "$location"
   OLD_COPY_KEPT=""
   place_environment "$location"
   # Cancelled once the move was done: it stays placed, and nothing is installed.
