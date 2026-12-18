@@ -59,7 +59,25 @@ public enum StoreArt {
         let best = sameGame.first { normalized($0.name) == base }
             ?? sameGame.first { !normalized($0.name).hasSuffix(" demo") }
             ?? sameGame.first
-        return best.map { String($0.id) }
+        if let best { return String(best.id) }
+        // The name given is often the title without its subtitle: "DEATH
+        // STRANDING 2" for "DEATH STRANDING 2: ON THE BEACH". Only when one
+        // game has that title, so a series' several subtitles pick none.
+        let titled = apps.filter { withoutSubtitle($0.name).map(normalized) == wanted }
+        let games = titled.filter { !isAddOn(normalized($0.name)) }
+        return games.count == 1 ? String(games[0].id) : nil
+    }
+
+    /// What stands before a store name's ": " or " - "; nil without one.
+    static func withoutSubtitle(_ name: String) -> String? {
+        let cuts = [": ", " - ", " – "].compactMap { name.range(of: $0)?.lowerBound }
+        return cuts.min().map { String(name[..<$0]) }
+    }
+
+    /// Sold beside a game under its name, and never the game.
+    private static func isAddOn(_ normalized: String) -> Bool {
+        ["upgrade", "soundtrack", "dlc", "season pass", "artbook", "demo"]
+            .contains { (" " + normalized + " ").contains(" " + $0 + " ") }
     }
 
     /// Lower case, accents, ™ and punctuation gone (an apostrophe joins its
