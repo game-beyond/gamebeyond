@@ -33,7 +33,12 @@ them.
 2. Install it: [INSTALL.md](INSTALL.md).
 3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
-## What's new in beta 6
+## What's new in beta 7
+
+- Adding a game takes a couple of seconds, on another disk too. It took
+  minutes there. The first one after an engine update still prepares a base.
+
+In beta 6:
 
 - An installer of your own can no longer delete your files on the Mac. One
   that cleaned up after a failed install deleted the download it was started
