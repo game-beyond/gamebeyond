@@ -48,12 +48,18 @@ case "$OUT" in "$BUILD"/*) rm -rf -- "$OUT" ;; *) die "unsafe output path: $OUT"
 mkdir -p "$OUT/include" "$OUT/obj" "$OUT/logs" "$OUT/deps"
 ln -s "$GLSLANG" "$OUT/deps/glslang"
 
-# patched in a copy, so the drop under sources/ stays as published
+# patched in copies, so the drop under sources/ stays as published
 cp -Rc "$SPIRV_CROSS" "$OUT/spirv-cross-src"
 SPIRV_CROSS="$OUT/spirv-cross-src"
 patch -d "$SPIRV_CROSS" -p1 --forward --silent \
   <"$ROOT/patches/spirv-cross-d52dc12-alias-overlapping-sampler.patch" \
   || die "the SPIRV-Cross patch does not apply"
+mkdir -p "$OUT/moltenvk-src"
+cp -Rc "$DROP/MoltenVK" "$DROP/MoltenVKShaderConverter" "$DROP/Common" "$DROP/LICENSE" "$OUT/moltenvk-src/"
+DROP="$OUT/moltenvk-src"
+patch -d "$DROP" -p1 --forward --silent \
+  <"$ROOT/patches/moltenvk-1.2.10-clear-failed-descriptor-set-offset.patch" \
+  || die "the MoltenVK patch does not apply"
 
 echo "GameBeyond Engine — source MoltenVK build"
 echo "  source   sources/crossover-26.3.0/MoltenVK"

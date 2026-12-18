@@ -234,6 +234,7 @@
       "path": "MoltenVK",
       "build": "clang (Command Line Tools) via scripts/build-moltenvk.sh",
       "role": "L3, libMoltenVK.dylib \u2014 the Vulkan ICD (Metal driver) shipped in the artifact",
+      "patched": "patches/spirv-cross-d52dc12-alias-overlapping-sampler.patch \u2014 upstream SPIRV-Cross fix for aliased combined image samplers in argument buffers. patches/moltenvk-1.2.10-clear-failed-descriptor-set-offset.patch \u2014 a pool reset now clears a descriptor set whose allocation failed, so two live sets cannot share Metal argument buffer memory. Both applied to copies under .build.",
       "why_from_source": "The drop's MoltenVK is CodeWeavers-patched: MVKDevice.mm initFeatures() forces geometryShader (\"XXX Required by DXVK for D3D10\") and shaderCullDistance (\"XXX Required by DXVK for 10level9\"), neither of which the Khronos v1.2.10-rc2 release asset advertises. DXVK's D3D10 path needs both, so the prebuilt asset is not a substitute.",
       "build_note": "Upstream builds only through xcodebuild, which this Command-Line-Tools host does not have. scripts/build-moltenvk.sh expresses the same clang/framework link directly and asserts the pinned ExternalRevisions hashes before compiling.",
       "external_revisions": {
@@ -256,7 +257,7 @@
       "build": "meson/ninja cross to i386+x86_64 PE via scripts/build-dxvk.sh",
       "role": "L3, optional D3D9/10/11-over-Vulkan renderer payload under share/gamebeyond/renderers/dxvk",
       "build_note": "Built with the pinned llvm-mingw and the pinned build-only glslangValidator. Not a Wine builtin and never installed over one: the artifact carries the DLLs as a payload for a caller to install into a prefix as native.",
-      "patched": "patches/dxvk-1.10.3-explicit-algorithm-include.patch \u2014 a missing <algorithm> include and two mingw-w64 15 redefinition guards; no behavioural change.",
+      "patched": "patches/dxvk-1.10.3-explicit-algorithm-include.patch \u2014 a missing <algorithm> include and two mingw-w64 15 redefinition guards; no behavioural change. patches/dxvk-1.10.3-moltenvk-descriptor-pool-sizes.patch \u2014 larger descriptor pools, so Direct3D 9 and DXVK's own sets fill a pool by sets rather than by one descriptor type; tuning on top of the MoltenVK descriptor set fix.",
       "licences_staged": [
         "dxvk"
       ],

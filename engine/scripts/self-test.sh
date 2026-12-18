@@ -107,6 +107,7 @@ for f in config/meson-cross-x86_64-macos.txt config/meson-cross-dxvk-win32.txt \
          patches/dxvk-1.10.3-explicit-algorithm-include.patch \
          patches/dxvk-1.10.3-moltenvk-descriptor-pool-sizes.patch \
          patches/spirv-cross-d52dc12-alias-overlapping-sampler.patch \
+         patches/moltenvk-1.2.10-clear-failed-descriptor-set-offset.patch \
          patches/wine-11.0-drop-hardcoded-username.patch \
          scripts/lib/apply-wine-patches.sh VERSION; do
   [ -f "$ROOT/$f" ] && ok "$f present" || bad "$f missing"

@@ -1,24 +1,25 @@
 DXVK 1.10.3: size descriptor pools so a Direct3D 9 set never runs one
 descriptor type out before the pool runs out of sets.
 
+Tuning on top of patches/moltenvk-1.2.10-clear-failed-descriptor-set-offset.patch,
+which is the fix; this patch alone does not close the bug.
+
 DXVK's pools hold 2048 sets but only 2 combined image samplers and 3 uniform
 buffers per set on average. A Direct3D 9 set binds up to 20 combined image
 samplers (4 vertex, 16 pixel), 9 constant buffers (6 vertex, 3 pixel) and,
-with software vertex processing, 2 storage buffers, so a pool of D3D9 draws
-fills up on samplers after a few hundred sets and vkAllocateDescriptorSets
-fails part way through a set with VK_ERROR_OUT_OF_POOL_MEMORY.
+with software vertex processing, 2 storage buffers. DXVK's own sets take a
+storage image (format conversion, clears) or two storage texel buffers and a
+storage buffer (depth unpacking). A pool of D3D9 draws therefore filled up on
+samplers after a few hundred sets: vkAllocateDescriptorSets failed part way
+through a set with VK_ERROR_OUT_OF_POOL_MEMORY and the pool was set aside
+early. In MoltenVK 1.2.10 that failure also left the set holding an argument
+buffer offset that the next pool reset did not clear (Dishonored flickered);
+the MoltenVK patch fixes that.
 
-MoltenVK 1.2.10 mishandles that failure with Metal argument buffers: the
-failed set keeps the argument buffer offset it was given, vkResetDescriptorPool
-does not clear it, and after the reset that set reuses the old offset while the
-sets before and after it are placed afresh, so two live sets can share argument
-buffer memory. A draw then samples another draw's textures and constants:
-Dishonored (Unreal Engine 3) showed single frames with objects black, white or
-missing. MoltenVK 1.3 reworked this allocation path.
-
-With every type sized for 2048 of the largest D3D9 sets, a pool only ever
-fills up on sets, which MoltenVK rejects before assigning an offset.
-tests/pe/d3d9samplers.c's "descriptor pool stress" cell fails without this.
+With every type these sets use sized for 2048 of the largest of them, such a
+pool fills up on sets instead, and is used to the end. Direct3D 10 and 11 sets
+can still run out of sampled images, samplers or texel buffers first; pool
+sizing cannot cover their up to 384 bindings.
 
 --- a/src/dxvk/dxvk_descriptor.cpp
 +++ b/src/dxvk/dxvk_descriptor.cpp
@@ -26,20 +27,22 @@ tests/pe/d3d9samplers.c's "descriptor pool stress" cell fails without this.
    : m_vkd(vkd) {
      constexpr uint32_t MaxSets = 2048;
  
-+    // room for MaxSets of the largest Direct3D 9 sets in every type it binds,
-+    // so a set allocation never fails part way; see the patch description
++    // room for MaxSets of the largest Direct3D 9 and meta sets in every type
++    // they use, so those fill a pool by sets; see the patch description
      std::array<VkDescriptorPoolSize, 9> pools = {{
        { VK_DESCRIPTOR_TYPE_SAMPLER,                MaxSets * 2 },
        { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,          MaxSets * 3 },
-       { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          MaxSets / 8 },
+-      { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          MaxSets / 8 },
 -      { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         MaxSets * 3 },
 -      { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         MaxSets / 8 },
++      { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          MaxSets * 1 },
 +      { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         MaxSets * 9 },
 +      { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,         MaxSets * 2 },
        { VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER,   MaxSets * 3 },
-       { VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER,   MaxSets / 8 },
+-      { VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER,   MaxSets / 8 },
 -      { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, MaxSets * 3 },
 -      { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MaxSets * 2 } }};
++      { VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER,   MaxSets * 2 },
 +      { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, MaxSets * 9 },
 +      { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MaxSets * 20 } }};
      

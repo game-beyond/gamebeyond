@@ -18,6 +18,7 @@
 
 set -uo pipefail
 
+caller=$(pwd -P)
 cd "$(dirname "$0")/.." || exit 2
 ROOT=$(pwd -P)
 PE_BIN="$ROOT/.build/pe-bin"
@@ -31,7 +32,7 @@ while [ $# -gt 0 ]; do
     --bits) shift; bits=${1:-} ;;
     --layer) shift; layers="$layers ${1:-}" ;;
     --env) shift; extra_env="$extra_env ${1:-}" ;;
-    --logs) shift; logs=${1:-} ;;
+    --logs) shift; logs=${1:-}; case "$logs" in /*|"") ;; *) logs="$caller/$logs" ;; esac ;;
     -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
@@ -92,6 +93,8 @@ run_engine() {
     if [ "$waited" -ge "$seconds" ]; then
       kill -TERM "$pid" 2>/dev/null; sleep 2; kill -KILL "$pid" 2>/dev/null
       wait "$pid" 2>/dev/null
+      # the launcher is gone, the Windows process may not be: stop this prefix
+      ( cd / && . "$artifact/bin/engine-env.sh" && WINEPREFIX="$prefix" "$artifact/bin/wineserver" -k ) >/dev/null 2>&1
       echo "d3d9-sampler-probe: timed out after ${seconds}s" >>"$log"
       return 124
     fi
@@ -124,7 +127,7 @@ for layer in $layers; do
     code=$?
     verdict=$(tr -d '\r' <"$log" | grep -E '^d3d9samplers: (pass|FAIL)' | tail -1)
     [ -n "$verdict" ] || verdict="d3d9samplers: FAIL no result (exit $code)"
-    [ "$code" = 0 ] || status=1
+    case "$verdict" in "d3d9samplers: pass "*) [ "$code" = 0 ] || status=1 ;; *) status=1 ;; esac
     printf '%-10s %s-bit  %s\n' "$name" "$bitness" "${verdict#d3d9samplers: }" | tee -a "$summary"
     tr -d '\r' <"$log" | grep -E '^d3d9samplers: FAIL ' | grep -v 'cells wrong' | sed 's/^d3d9samplers: /             /'
   done

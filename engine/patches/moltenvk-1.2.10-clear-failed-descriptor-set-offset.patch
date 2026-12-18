@@ -1,0 +1,35 @@
+MoltenVK 1.2.10: let a pool reset clear a descriptor set whose allocation
+failed.
+
+With Metal argument buffers, allocateDescriptorSet() gives the set an offset
+in the pool's argument buffer and advances _nextMetalArgumentBufferOffset
+before allocating any descriptor. If allocate() then fails (a descriptor type
+ran out: VK_ERROR_OUT_OF_POOL_MEMORY, even on the first descriptor), the set
+keeps that offset, but _maxAllocDescSetCount is raised only on success, and
+reset() clears only the sets below it. The failed set sits exactly at that
+index, so it keeps its offset while _nextMetalArgumentBufferOffset returns to
+0. After the reset, that set reuses its old offset while the sets around it are
+placed afresh, two live sets share argument buffer memory, and a draw reads
+another draw's textures and buffers: Dishonored on DXVK Direct3D 9 showed
+single frames with objects black, white or missing.
+
+Counting the set before checking the result lets reset() clear it. A set freed
+by vkFreeDescriptorSets keeps its offset for reuse as before. MoltenVK 1.3
+reworked this allocation path.
+
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKDescriptorSet.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKDescriptorSet.mm
+@@ -681,11 +681,12 @@
+ 
+ 		if (isSpaceAvail) {
+ 			rslt = mvkDS->allocate(mvkDSL, variableDescriptorCount, mtlArgBuffOffset, mtlArgEnc);
++			// even a failed set now holds an argument buffer offset, which reset() must clear
++			_maxAllocDescSetCount = std::max(_maxAllocDescSetCount, dsIdx + 1);
+ 			if (rslt) {
+ 				freeDescriptorSet(mvkDS, false);
+ 			} else {
+ 				_descriptorSetAvailablility.disableBit(dsIdx);
+-				_maxAllocDescSetCount = std::max(_maxAllocDescSetCount, dsIdx + 1);
+ 				*pVKDS = (VkDescriptorSet)mvkDS;
+ 			}
+ 			return false;
