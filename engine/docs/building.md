@@ -33,17 +33,18 @@ mkdir -p .cache && curl -fL -o .cache/crossover-sources-26.3.0.tar.gz \
 make deps               # x86_64 host libraries into .build/stage (about 30 min first time)
 make build-dxvk         # DXVK 1.10.3, i386 and x86_64 PE
 make build-llvm15       # LLVM 15.0.7, needed once, for DXMT
-make build-dxmt         # DXMT v0.81
 make configure-wine
 make build-wine         # compiles Wine (about 12 min), packages artifacts/gamebeyond-engine-<VERSION>/
+make build-dxmt         # DXMT v0.81; links against the Wine build tree
+make build-wine         # again, to stage DXMT into the artifact
 
 # 3. check
 make verify-artifact
 make test
 ```
 
-DXVK and DXMT must be built before `build-wine`, which stages them into the
-artifact. Every step is idempotent; `make deps-list` and
+DXVK and DXMT must be built before the `build-wine` that stages them into the
+artifact; DXMT needs the Wine build tree, hence the second `build-wine`. Every step is idempotent; `make deps-list` and
 `./scripts/setup-deps.sh --force <id>` show and rebuild single components.
 Build trees live in the git-ignored `.build/`, downloads in `.cache/`, vendored
 toolchains in `toolchains/`. Nothing is installed system-wide.

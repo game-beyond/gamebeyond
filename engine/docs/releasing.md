@@ -23,10 +23,9 @@ under that.
 ## Steps
 
 0. **Check every component upstream.** For each row, look up the latest
-   release where the table says, and either update its pin or record one line
-   in the release commit message: `checked <date>: <component> staying on <pin>
-   because <reason>` (for example "the newer release drops what DXVK 1.10.3
-   needs"). Pins live in `checksums/deps.json` (`downloads`,
+   release where the table says, and either update its pin or record
+   "checked, staying on <pin> because <reason>" in the last-check list below,
+   which each release replaces. Pins live in `checksums/deps.json` (`downloads`,
    `from_source_drop`) and `checksums/manifest.json` (the CrossOver drop).
 
    | component | pinned | where to look |
@@ -53,14 +52,33 @@ under that.
    | MoltenVK's glslang and cereal | per the drop's `ExternalRevisions` | follow whatever MoltenVK version is pinned |
    | build-only: llvm-mingw, glslangValidator | 20260826, 11.7.0 | github.com/mstorsjo/llvm-mingw releases, github.com/KhronosGroup/glslang releases |
 
+   Last check, for 1.0.0-beta.5 (2026-12-18). This release fixes one bug, so
+   everything not current stays until an update gets its own rebuild and test
+   pass; GnuTLS (security fixes) comes first next time.
+
+   * CrossOver drop: checked, newest unknown (the listing refuses access), staying on 26.3.0, the audited drop Wine and the drop components come from.
+   * Wine: 11.0 is the latest stable (12.0 is at rc2).
+   * MoltenVK: checked 1.4.2, staying on 1.2.10 with our patches because 1.4.2 lacks CrossOver's geometry shader emulation, transform feedback and forced features: DXVK 1.10.3 cannot create a device on it, and its SPIRV-Cross predates the aliased-sampler fix.
+   * SPIRV-Cross: staying on d52dc12 with our patch; it follows MoltenVK.
+   * DXVK: checked 3.2.1, staying on 1.10.3 because 2.x and later need Vulkan 1.3 features MoltenVK 1.2.10 does not report.
+   * vkd3d: checked 2.2, staying on 1.18, Wine 11.0's own; a move needs a D3D12 test pass.
+   * GStreamer 1.28.10, GLib 2.90.2, GnuTLS 3.8.14, FreeType 2.15.0: checked, staying on the drop's 1.24.4, 2.78.0, 3.8.3, 2.13.x, which Wine 11.0 was built and tested against.
+   * GMP 6.3.0, DXMT v0.81, SDL 2.32.10 (latest 2.x): current.
+   * Vulkan headers and loader 1.4.370.0, libusb 1.0.30, libffi 3.8.3, PCRE2 10.50, proxy-libintl 0.5, gvdb main: checked, staying; nothing in this fix needs them.
+   * nettle 4.0: checked, staying on 3.10 because GnuTLS 3.8 builds against the 3.x API.
+   * llvm-mingw 20261215, glslang 16.7.0: checked, staying; build-only, and a new compiler changes every PE byte for no fix.
+   * LLVM 15.0.7: pinned by DXMT v0.81.
+
 1. **Set the version.** Edit `VERSION`, commit. The artifact name, the
    manifest and the tag all follow it.
 
 2. **Build** (host setup and details: [`building.md`](building.md)). DXVK and
-   DXMT must be built before `build-wine`, which stages them into the artifact:
+   DXMT must be built before the `build-wine` that stages them into the
+   artifact, and DXMT links against the built Wine tree, so a fresh `.build`
+   needs Wine twice (the second pass only restages):
 
    ```sh
-   make deps build-dxvk build-llvm15 build-dxmt configure-wine build-wine
+   make deps build-dxvk build-llvm15 configure-wine build-wine build-dxmt build-wine
    ```
 
    `build-wine` packages the tree it just built from the working copy, so

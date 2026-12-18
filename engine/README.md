@@ -23,7 +23,7 @@ D3DMetal copy the user supplies; see
 
 ## Releases
 
-Each release is the git tag `engine-v<VERSION>` (currently `1.0.0-beta.2`) on
+Each release is the git tag `engine-v<VERSION>` (currently `1.0.0-beta.5`) on
 GameBeyond's [releases page](https://github.com/game-beyond/gamebeyond/releases),
 with four assets:
 
@@ -77,7 +77,7 @@ reports what is missing and installs nothing.
 ```sh
 make check-host
 ./scripts/verify-source.sh --extract    # after fetching the source drop, see docs/building.md
-make deps build-dxvk build-llvm15 build-dxmt configure-wine build-wine
+make deps build-dxvk build-llvm15 configure-wine build-wine build-dxmt build-wine
 make verify-artifact
 ```
 
