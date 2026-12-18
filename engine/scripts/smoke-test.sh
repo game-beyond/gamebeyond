@@ -138,7 +138,7 @@ classify_log() {
 
 echo
 echo "test PEs (built here from tests/pe, pinned llvm-mingw)"
-for f in "$SRC/console.c" "$SRC/gui.c" "$SRC/largeblock.c"; do
+for f in "$SRC/console.c" "$SRC/gui.c" "$SRC/largeblock.c" "$SRC/inseng.c"; do
   [ -f "$f" ] || die "${f#$ROOT/} is missing"
 done
 [ -d "$PE_BIN" ] || die ".build/pe-bin is missing — run: make deps"
@@ -155,7 +155,7 @@ remove_pe_out() {
   case "$PE_OUT" in
     "$RUNTIME"/pe-*)
       rm -f -- "$PE_OUT/console32.exe" "$PE_OUT/console64.exe" \
-        "$PE_OUT/gui32.exe" "$PE_OUT/gui64.exe" "$PE_OUT/largeblock32.exe"
+        "$PE_OUT/gui32.exe" "$PE_OUT/gui64.exe" "$PE_OUT/largeblock32.exe" "$PE_OUT/inseng32.exe"
       rmdir "$PE_OUT" 2>/dev/null || return 1 ;;
     *) return 1 ;;
   esac
@@ -181,6 +181,7 @@ build_pe console32.exe i686-w64-mingw32-clang   "$SRC/console.c" || pe_ok=0
 build_pe console64.exe x86_64-w64-mingw32-clang "$SRC/console.c" || pe_ok=0
 build_pe gui32.exe i686-w64-mingw32-clang   "$SRC/gui.c" -mwindows -luser32 -lgdi32 || pe_ok=0
 build_pe largeblock32.exe i686-w64-mingw32-clang "$SRC/largeblock.c" -Wl,--large-address-aware || pe_ok=0
+build_pe inseng32.exe i686-w64-mingw32-clang "$SRC/inseng.c" -lole32 -luuid || pe_ok=0
 build_pe gui64.exe x86_64-w64-mingw32-clang "$SRC/gui.c" -mwindows -luser32 -lgdi32 || pe_ok=0
 [ "$pe_ok" -eq 1 ] || die "the test PEs did not build"
 
@@ -470,6 +471,20 @@ if [ "$rc" -eq 42 ]; then
 else
   bad "largeblock32.exe exited $rc: a 2 GB block was reserved (FreeArc installers hang on it)"
   grep '^gbe: ' "$LOGDIR/largeblock32.log" | tr -d '\r' | sed 's/^/       /'
+fi
+
+# ------------------------------------------------- the install engine
+
+echo
+echo "install engine (inseng)"
+# Microsoft's DirectX setup downloads its files through inseng.dll
+engine 60 "$LOGDIR/inseng32.log" "$ART/bin/wine" "$PE_OUT/inseng32.exe"
+rc=$?
+if [ "$rc" -eq 42 ]; then
+  ok "inseng32.exe: callback registered, CIF loaded, component downloaded"
+else
+  bad "inseng32.exe exited $rc: DirectX setup would end in \"An internal system error occurred\""
+  grep '^gbe: ' "$LOGDIR/inseng32.log" | tr -d '\r' | sed 's/^/       /'
 fi
 
 # ----------------------------------------------------------- links in C:
