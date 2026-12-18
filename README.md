@@ -33,7 +33,14 @@ them.
 2. Install it: [INSTALL.md](INSTALL.md).
 3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
-## What's new in beta 5
+## What's new in beta 6
+
+- An installer of your own can no longer delete your files on the Mac. One
+  that cleaned up after a failed install deleted the download it was started
+  from. Update the engine of each game or launcher when offered.
+- Repack installers that stopped at 0.5% with the fans on now install.
+
+In beta 5:
 
 - A Steam game you uninstalled while it was set to DXVK or DXMT no longer
   affects your other Steam games. Restart Steam after updating.
