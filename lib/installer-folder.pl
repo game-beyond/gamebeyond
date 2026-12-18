@@ -3,9 +3,11 @@
 #
 # usage: installer-folder.pl SOURCE GAMES LABEL FALLBACK RECORD DATA_ROOT ENVIRONMENTS LIMIT
 #
-# Prints the folder's name under GAMES: LABEL made usable on Windows, and a
-# new one when what an earlier installer left there would stand in for a file
-# of this one. Every folder and link is written to RECORD before it is made,
+# Prints the folder's name under GAMES: LABEL made usable on Windows, with
+# " Setup" after it, and a new one when what an earlier installer left there
+# would stand in for a file of this one. Not LABEL itself: that is the title an
+# installer names its own folder after (FitGirl's C:\Games\<title>), and one
+# installed into the links, then cleaned up, deleted them. Every folder and link is written to RECORD before it is made,
 # as `d PATH` or `l PATH` relative to GAMES' parent, so a build that fails or
 # is killed partway is undone like a finished one. Perl, not a shell loop: a
 # folder such as Downloads holds thousands of entries.
@@ -30,9 +32,9 @@ my %devices = map { $_ => 1 } qw(CON PRN AUX NUL CONIN$ CONOUT$), map { my $port
 # Characters Windows refuses, a trailing dot or space, a device name (with any
 # extension) and a name too long to build paths under.
 sub usable {
-  my $name = Encode::decode('UTF-8', $_[0]);
+  my ($name, $length) = (Encode::decode('UTF-8', $_[0]), $_[1]);
   $name =~ s/[\\\/:*?"<>|\x00-\x1f]//g;
-  $name = substr($name, 0, 64);
+  $name = substr($name, 0, $length);
   $name =~ s/[. ]+\z//;
   my ($base) = split(/\./, $name, 2);
   $base = '' unless defined $base;
@@ -102,8 +104,10 @@ sub clean {
 }
 
 # by length, not truth: a name of "0" is a name
-my $name = usable($label);
-$name = usable($fallback) unless length $name;
+my $suffix = ' Setup';
+my $name = usable($label, 64 - length $suffix);
+$name = usable($fallback, 64 - length $suffix) unless length $name;
+$name .= $suffix;
 my ($candidate, $number) = ($name, 1);
 until (clean("$games/$candidate")) {
   $number++;

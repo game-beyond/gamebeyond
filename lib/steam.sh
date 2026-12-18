@@ -215,8 +215,13 @@ apply_launch_executable() {
   fi
 }
 
+# By its Mac path, or by its Windows one on C:, the drive the game is kept on.
 set_launch_executable() {
   local path="$1" drive directory absolute relative extension
+  case "$path" in
+    [Cc]:[\\/]*) path=$(windows_path_on_disk "$path") || path="$1" ;;
+    [A-Za-z]:[\\/]*) die "launch executable must be on drive C:, not ${path:0:2}" ;;
+  esac
   [[ -f "$path" && ! -L "$path" ]] || die "launch executable does not exist: $path"
   extension=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
   # What Windows starts a game from: the program itself, a script, or the

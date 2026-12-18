@@ -1028,6 +1028,37 @@ environment_icon() {
     "$(icon_cache "$WRAPPER/Contents/Resources/GameIcon.ico")" || true
 }
 
+# A Windows path such as C:\Games\Game.exe as the Unix path Wine opens: its
+# drive through the prefix's dosdevices, either slash, and every part matched
+# without regard to case, spelled as on disk, as Windows finds it on any disk.
+# Fails when a part is not there.
+windows_drive() {
+  printf '%s/%s:\n' "$DOSDEVICES" "$(printf '%s' "${1:0:1}" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+}
+
+windows_path_on_disk() (
+  local path folder part entry match
+  folder=$(windows_drive "$1")
+  path="${1:3}"
+  IFS=/ read -ra parts <<<"${path//\\//}"
+  shopt -s nocasematch dotglob nullglob
+  for part in "${parts[@]}"; do
+    case "$part" in
+      ''|.) continue ;;
+      ..) [[ "$folder" == "$(windows_drive "$1")" ]] || folder="${folder%/*}"; continue ;;
+    esac
+    match=''
+    for entry in "$folder"/*; do
+      # [ ] compares exactly; [[ ]] ignores case here
+      if [ "${entry##*/}" = "$part" ]; then match="$part"; break; fi
+      [[ -n "$match" || "${entry##*/}" != "$part" ]] || match="${entry##*/}"
+    done
+    [[ -n "$match" ]] || return 1
+    folder="$folder/$match"
+  done
+  printf '%s\n' "$folder"
+)
+
 # The icon of any program in the environment, such as each game a launcher
 # lists: by its Windows path, on any drive the prefix maps, or a Unix path
 # inside the environment. Kept in Contents/Resources/Icons under a name made
@@ -1040,10 +1071,9 @@ exe_icon() {
   [[ -d "$WRAPPER" ]] || die "$ENV_ID has no environment"
   root=$(cd -P "$WRAPPER" && pwd)
   case "$path" in
-    [A-Za-z]:\\*)
-      top="$DOSDEVICES/$(printf '%s' "${path:0:1}" | LC_ALL=C tr '[:upper:]' '[:lower:]'):"
-      path="${path:3}"
-      path="$top/${path//\\//}" ;;
+    [A-Za-z]:[\\/]*)
+      top=$(windows_drive "$path")
+      path=$(windows_path_on_disk "$path") || return 0 ;;
     /*) top="$WRAPPER" ;;
     *) return 0 ;;
   esac
@@ -1272,7 +1302,8 @@ run_environment_installer() {
 # beside it, then lands in the environment, on that disk, and measures that
 # disk's free space; reading every file still works. Linking a folder would
 # let it write into, or delete from, the Mac folder. A setup program that
-# installs to Program Files leaves the folder empty, and it goes.
+# installs to Program Files or C:\Games\<title> leaves the folder empty, and
+# it goes: the folder is C:\Games\<name> Setup, never a title's own.
 installer_folder_record() {
   printf '%s\n' "$WRAPPER/Contents/SharedSupport/installer-folder"
 }
@@ -1315,7 +1346,7 @@ clear_installer_folder() {
 }
 
 # Prints the folder's name under C:\Games: the environment's name made usable
-# on Windows, and a new one when what an earlier installer left there would
+# on Windows, then " Setup", and a new one when what an earlier installer left there would
 # stand in for a file of this one. Perl, not a shell loop: a folder such as
 # Downloads holds thousands of entries.
 #
@@ -1603,7 +1634,8 @@ Commands:
   run-installer PATH  run an arbitrary Windows installer in Steam
   disc PATH|ACTION    select an image, or mount, eject, or clear it
   program PATH        choose what this environment launches: an .exe, a
-                      .bat or .cmd, or a shortcut (.lnk)
+                      .bat or .cmd, or a shortcut (.lnk), by its Unix path
+                      or its Windows one on C:
   launch-arguments [ARGUMENT...]
                       arguments a game of your own starts with; none clears,
                       --show prints
