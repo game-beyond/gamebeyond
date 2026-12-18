@@ -1,0 +1,65 @@
+GameBeyond: deleting or renaming a file reached through a link acts on the link
+
+wineserver keeps each open file's name as realpath(), which resolves a link at
+the end too, and deletes and renames act on that name. So a Windows program
+deleting C:\Games\X\file.bin, a link to a file on the Mac, deleted the Mac file
+itself. GameBeyond runs an own installer from such a folder of links: a FitGirl
+installer that failed and cleaned up its folder deleted the owner's whole
+download (~74 GB) from ~/Downloads. Folders on the way are still resolved; only
+a final link to a file is kept, as Windows would delete the link.
+
+--- a/server/fd.c
++++ b/server/fd.c
+@@ -1877,6 +1877,34 @@
+         if (name[0] && name[0] != '/') strcat( ret, "/" );
+         strcat( ret, name );
+     }
++    return ret;
++}
++
++/* realpath() that keeps a final link to a file as the name: deleting or
++ * renaming the file then acts on the link, not on what it points to */
++static char *real_name( const char *path )
++{
++    const char *slash = strrchr( path, '/' );
++    char *dir, *real_dir, *ret;
++    struct stat st;
++    size_t len;
++
++    if (lstat( path, &st ) || !S_ISLNK( st.st_mode ) ||
++        stat( path, &st ) || S_ISDIR( st.st_mode ))
++        return realpath( path, NULL );
++
++    if (!slash) dir = strdup( "." );
++    else if (slash == path) dir = strdup( "/" );
++    else dir = strndup( path, slash - path );
++    if (!dir) return NULL;
++    real_dir = realpath( dir, NULL );
++    free( dir );
++    if (!real_dir) return NULL;
++
++    len = strlen( real_dir ) + strlen( path ) + 2;
++    if ((ret = malloc( len )))
++        snprintf( ret, len, "%s/%s", strcmp( real_dir, "/" ) ? real_dir : "", slash ? slash + 1 : path );
++    free( real_dir );
+     return ret;
+ }
+ 
+@@ -2015,7 +2043,7 @@
+ 
+         if ((path = dup_fd_name( root, name )))
+         {
+-            fd->unix_name = realpath( path, NULL );
++            fd->unix_name = real_name( path );
+             free( path );
+         }
+ 
+@@ -2965,7 +2993,7 @@
+     free( fd->nt_name );
+     fd->nt_name = dup_nt_name( root, nt_name, &fd->nt_namelen );
+     free( fd->unix_name );
+-    fd->closed->unix_name = fd->unix_name = realpath( name, NULL );
++    fd->closed->unix_name = fd->unix_name = real_name( name );
+     free( name );
+     if (!fd->unix_name)
+         set_error( STATUS_NO_MEMORY );

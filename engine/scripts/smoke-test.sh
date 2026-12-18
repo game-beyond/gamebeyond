@@ -138,7 +138,7 @@ classify_log() {
 
 echo
 echo "test PEs (built here from tests/pe, pinned llvm-mingw)"
-for f in "$SRC/console.c" "$SRC/gui.c"; do
+for f in "$SRC/console.c" "$SRC/gui.c" "$SRC/largeblock.c"; do
   [ -f "$f" ] || die "${f#$ROOT/} is missing"
 done
 [ -d "$PE_BIN" ] || die ".build/pe-bin is missing — run: make deps"
@@ -155,7 +155,7 @@ remove_pe_out() {
   case "$PE_OUT" in
     "$RUNTIME"/pe-*)
       rm -f -- "$PE_OUT/console32.exe" "$PE_OUT/console64.exe" \
-        "$PE_OUT/gui32.exe" "$PE_OUT/gui64.exe"
+        "$PE_OUT/gui32.exe" "$PE_OUT/gui64.exe" "$PE_OUT/largeblock32.exe"
       rmdir "$PE_OUT" 2>/dev/null || return 1 ;;
     *) return 1 ;;
   esac
@@ -180,6 +180,7 @@ pe_ok=1
 build_pe console32.exe i686-w64-mingw32-clang   "$SRC/console.c" || pe_ok=0
 build_pe console64.exe x86_64-w64-mingw32-clang "$SRC/console.c" || pe_ok=0
 build_pe gui32.exe i686-w64-mingw32-clang   "$SRC/gui.c" -mwindows -luser32 -lgdi32 || pe_ok=0
+build_pe largeblock32.exe i686-w64-mingw32-clang "$SRC/largeblock.c" -Wl,--large-address-aware || pe_ok=0
 build_pe gui64.exe x86_64-w64-mingw32-clang "$SRC/gui.c" -mwindows -luser32 -lgdi32 || pe_ok=0
 [ "$pe_ok" -eq 1 ] || die "the test PEs did not build"
 
@@ -457,6 +458,41 @@ else
     classify_log "$exe" "$log.nontrace"
   done
 fi
+
+# ------------------------------------------------------ 32-bit 2 GB block
+
+echo
+echo "32-bit address space"
+engine 60 "$LOGDIR/largeblock32.log" "$ART/bin/wine" "$PE_OUT/largeblock32.exe"
+rc=$?
+if [ "$rc" -eq 42 ]; then
+  ok "largeblock32.exe: no single 2 GB block for a large-address-aware program"
+else
+  bad "largeblock32.exe exited $rc: a 2 GB block was reserved (FreeArc installers hang on it)"
+  grep '^gbe: ' "$LOGDIR/largeblock32.log" | tr -d '\r' | sed 's/^/       /'
+fi
+
+# ----------------------------------------------------------- links in C:
+
+echo
+echo "links in C:"
+# GameBeyond hands an installer its files as links in C:\Games; Windows
+# deleting or moving one must leave the Mac file it points to alone
+link_src="$LOGDIR/link-targets"
+link_dir="$PREFIX/drive_c/linktest"
+rm -rf "$link_src" "$link_dir"; mkdir -p "$link_src" "$link_dir"
+echo keep > "$link_src/deleted.bin"; echo keep > "$link_src/moved.bin"
+ln -s "$link_src/deleted.bin" "$link_dir/deleted.bin"
+ln -s "$link_src/moved.bin" "$link_dir/moved.bin"
+engine 60 "$LOGDIR/links.log" "$ART/bin/wine" cmd /c \
+  'del C:\linktest\deleted.bin & move C:\linktest\moved.bin C:\linktest\renamed.bin & del C:\linktest\renamed.bin'
+[ -f "$link_src/deleted.bin" ] && ok "deleting a link in C: kept the file it points to" \
+  || bad "deleting a link in C: deleted the file it points to"
+[ -f "$link_src/moved.bin" ] && ok "moving a link in C: moved the link, not the file" \
+  || bad "moving a link in C: moved the file it points to"
+[ -z "$(ls -A "$link_dir")" ] && ok "the links themselves are gone" \
+  || bad "links left in C:\\linktest: $(ls -A "$link_dir" | tr '\n' ' ')"
+rm -rf "$link_dir"
 
 # ------------------------------------------------------------- shutdown
 

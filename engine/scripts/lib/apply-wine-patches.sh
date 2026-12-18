@@ -24,7 +24,8 @@ WINE_PATCHES="wine-11.0-drop-hardcoded-username.patch wine-11.0-gamebeyond-html-
   wine-11.0-dllpath-first.patch wine-11.0-mountmgr-trim-property.patch
   wine-11.0-boolean-syscall-byte.patch wine-11.0-coreaudio-follow-default.patch
   wine-11.0-coreaudio-lost-device.patch wine-11.0-libvulkan-metal-backend.patch
-  wine-11.0-append-switches.patch wine-11.0-no-exec-from-main-program.patch"
+  wine-11.0-append-switches.patch wine-11.0-no-exec-from-main-program.patch
+  wine-11.0-delete-the-link-not-its-target.patch wine-11.0-wow64-no-2gb-block.patch"
 
 RED=''; GRN=''; DIM=''; OFF=''
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
