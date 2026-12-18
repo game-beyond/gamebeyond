@@ -70,6 +70,18 @@ func testArt(_ t: inout Harness) {
     t.expectEqual(found.map(\.id), [1174180, 2000001, 5], "reads the store's search")
     t.expect(StoreArt.items(inSearch: Data("<html>".utf8)).isEmpty, "anything else is no items")
 
+    let assets = Data(#"{"response":{"store_items":[{"assets":{"asset_url_format":"steam/apps/3280350/${FILENAME}?t=1","library_capsule":"9b52/library_capsule.jpg","library_hero":"972e/library_hero.jpg","last_modified":1774022345}}]}}"#.utf8)
+    t.expectEqual(StoreArt.imageURL(.cover, inAssets: assets)?.absoluteString,
+                  "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3280350/9b52/library_capsule.jpg?t=1",
+                  "a newer game's cover is where the store says it is")
+    t.expectEqual(StoreArt.imageURL(.banner, inAssets: assets)?.absoluteString,
+                  "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3280350/972e/library_hero.jpg?t=1",
+                  "and its banner")
+    t.expect(StoreArt.imageURL(.cover, inAssets: Data(#"{"response":{}}"#.utf8)) == nil,
+             "an answer naming no image is none")
+    t.expect(StoreArt.assetsURL(appID: "3280350")?.absoluteString.contains("3280350") == true
+             && StoreArt.assetsURL(appID: "1;2") == nil, "asked for by app id, digits only")
+
     let item = { (id: Int, name: String) in StoreArt.Item(id: id, name: name) }
     let cases: [(name: String, items: [StoreArt.Item], expected: String?, why: String)] = [
         ("Red Dead Redemption 2", found, "1174180", "the same name, not the fuzzy first hit"),

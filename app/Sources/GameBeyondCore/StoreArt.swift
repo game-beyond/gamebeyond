@@ -36,6 +36,38 @@ public enum StoreArt {
         return URL(string: "https://cdn.cloudflare.steamstatic.com/steam/apps/\(appID)/\(image.rawValue)")
     }
 
+    /// Where the store says an app's images are. Newer games keep them under
+    /// a folder named by a hash, so the plain address above answers 404.
+    public static func assetsURL(appID: String) -> URL? {
+        guard !appID.isEmpty, appID.allSatisfy(\.isNumber) else { return nil }
+        let input = #"{"ids":[{"appid":\#(appID)}],"context":{"country_code":"US"},"data_request":{"include_assets":true}}"#
+        guard let encoded = input.addingPercentEncoding(withAllowedCharacters: .alphanumerics)
+        else { return nil }
+        return URL(string: "https://api.steampowered.com/IStoreBrowseService/GetItems/v1?input_json=\(encoded)")
+    }
+
+    /// An image's address from that answer; nil when it names none.
+    public static func imageURL(_ image: Image, inAssets data: Data) -> URL? {
+        struct Answer: Decodable {
+            struct Response: Decodable { let store_items: [StoreItem]? }
+            struct StoreItem: Decodable { let assets: Assets? }
+            struct Assets: Decodable {
+                let asset_url_format: String?
+                let library_capsule: String?
+                let library_hero: String?
+            }
+            let response: Response
+        }
+        guard let assets = (try? JSONDecoder().decode(Answer.self, from: data))?
+                .response.store_items?.first?.assets,
+              let format = assets.asset_url_format,
+              let file = image == .cover ? assets.library_capsule : assets.library_hero, !file.isEmpty,
+              format.contains("${FILENAME}"), !file.contains("..")
+        else { return nil }
+        return URL(string: "https://shared.akamai.steamstatic.com/store_item_assets/"
+            + format.replacingOccurrences(of: "${FILENAME}", with: file))
+    }
+
     /// The search's items; none when it is not the store's answer.
     public static func items(inSearch data: Data) -> [Item] {
         struct Search: Decodable { let items: [Item] }

@@ -129,10 +129,22 @@ actor StoreArtCache {
         if case .found = await Self.kept(path) { return path }
         if case .missed(retry: false) = await Self.kept(miss) { return nil }
         guard let url = StoreArt.imageURL(appID: appID, image),
-              let (data, status) = await download(url) else { return nil }
+              var (data, status) = await download(url) else { return nil }
         if status == 404 {
-            await keep(Data(), at: miss)
-            return nil
+            // A newer game: the store says where its images are.
+            guard let assets = StoreArt.assetsURL(appID: appID),
+                  let (answer, answered) = await download(assets), answered == 200
+            else { return nil }
+            guard let moved = StoreArt.imageURL(image, inAssets: answer) else {
+                await keep(Data(), at: miss)
+                return nil
+            }
+            guard let again = await download(moved) else { return nil }
+            (data, status) = again
+            if status == 404 {
+                await keep(Data(), at: miss)
+                return nil
+            }
         }
         guard status == 200, !data.isEmpty else { return nil }
         await keep(data, at: path)
