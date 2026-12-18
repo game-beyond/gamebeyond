@@ -231,6 +231,9 @@ check "a setup program that unpacks nothing leaves no folder" "0" \
 check "and nothing is written beside the installer" "$MAC_BEFORE" "$(mac_folder)"
 INSTALL_STATUS=$(GAMEBEYOND_TEST_START_STATUS=3 run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" >/dev/null; echo $?)
 check "an installer that fails passes its exit status on" "3" "$INSTALL_STATUS"
+check "and says so in words, after anything Windows printed" \
+  "error: the installer ended with an error (code 3); if the game is installed all the same, choose what starts it" \
+  "$(GAMEBEYOND_TEST_START_STATUS=3 run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" 2>&1 | tail -1)"
 # 3010 reaches Unix as its low byte, 194, as the fixture's exit does too.
 INSTALL_STATUS=$(GAMEBEYOND_TEST_START_STATUS=3010 run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" >/dev/null; echo $?)
 check "one that only asks for a restart succeeds" "0" "$INSTALL_STATUS"

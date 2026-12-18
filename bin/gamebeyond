@@ -1370,6 +1370,9 @@ run_own_installer() {
     sleep 0.5
   done
   environment_running || clear_installer_folder
+  # Said in words: the app shows the last error line, and Wine's chatter came last.
+  (( status == 0 )) ||
+    printf 'error: the installer ended with an error (code %d); if the game is installed all the same, choose what starts it\n' "$status" >&2
   return "$status"
 }
 

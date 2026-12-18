@@ -263,10 +263,18 @@ struct ControlCenterView: View {
         }
     }
 
-    /// Play and nothing else: the rest of what can be done to a game is on
+    /// Play, and beside a failed install the way past it: the rest of what can be done to a game is on
     /// its sidebar row's right-click menu.
     private var actions: some View {
-        primaryAction.fixedSize()
+        HStack(spacing: 10) {
+            // An installer that reports an error has often installed the game.
+            if model.canRetry, model.selectedNeedsLaunchExecutable {
+                Button("Choose What Starts the Game") { model.chooseLaunchExecutable() }
+                    .controlSize(.large)
+            }
+            primaryAction
+        }
+        .fixedSize()
     }
 
     /// One thing to do. Which one depends on how far this game has got.
