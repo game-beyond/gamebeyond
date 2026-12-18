@@ -19,6 +19,8 @@ check "an .ico of the program's own image" "first-image" "$(tail -c 11 "$GAME_IC
 check "the same icon by its Unix path" "$GAME_ICON" "$(run exe-icon "$GAME_FOLDER/RDR2.exe")"
 check "and in any letter case of the drive" "$GAME_ICON" \
   "$(run exe-icon 'c:\Program Files\Rockstar Games\Red Dead Redemption 2\RDR2.exe')"
+check "or of its folders, with forward slashes" "$GAME_ICON" \
+  "$(run exe-icon 'C:/program files/ROCKSTAR GAMES/red dead redemption 2/rdr2.EXE')"
 touch -t 202101010000 "$GAME_ICON"
 run exe-icon "$GAME_FOLDER/RDR2.exe" >/dev/null
 check "an icon newer than its program is kept" "202101010000" "$(stat -f %Sm -t %Y%m%d%H%M "$GAME_ICON")"

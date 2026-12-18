@@ -23,6 +23,19 @@ check "native-window mode keeps the custom executable" "/Games/Custom Game/game.
 run_env custom-game desktop 1600x1000 >/dev/null
 check_true "resizing keeps the custom executable" \
   "$(plutil -extract 'Program Flags' raw "$CUSTOM_PLIST" | grep -c 'Custom Game\\game.exe')"
+# The path a launcher, a shortcut or this command itself shows is a Windows one.
+check "takes the program by its Windows path" "Launch executable set to Games/Custom Game/game.exe" \
+  "$(run_env custom-game program 'C:\Games\Custom Game\game.exe')"
+check "in any case and with either slash, kept as spelled on disk" \
+  "Launch executable set to Games/Custom Game/game.exe" \
+  "$(run_env custom-game program 'c:/GAMES/custom game\..\Custom Game/Game.EXE')"
+check "a missing one is named as given" "error: launch executable does not exist: C:\Games\Missing.exe" \
+  "$(run_env custom-game program 'C:\Games\Missing.exe' 2>&1 | tail -1)"
+check "another drive is refused in words" "error: launch executable must be on drive C:, not E:" \
+  "$(run_env custom-game program 'E:\Games\game.exe' 2>&1 | tail -1)"
+check "and .. stops at the drive's top" "error: launch executable does not exist: C:\..\..\outside.exe" \
+  "$(printf 'outside\n' > "$ROOT/Environments/custom-game.app/Contents/SharedSupport/outside.exe"
+     run_env custom-game program 'C:\..\..\outside.exe' 2>&1 | tail -1)"
 printf 'outside\n' > "$ROOT/outside.exe"
 check_true "rejects a launch executable outside the environment" \
   "$(run_env custom-game program "$ROOT/outside.exe" | grep -c 'error:')"
@@ -106,15 +119,20 @@ export GAMEBEYOND_TEST_LOG="$ROOT/installer.log"
 export GAMEBEYOND_TEST_ARGV_LOG="$ROOT/installer.argv"
 : > "$GAMEBEYOND_TEST_LOG"
 run home-access off >/dev/null
-INSTALLER_HOME="$ROOT/Environments/steam.app/Contents/drive_c/Games/steam"
+INSTALLER_HOME="$ROOT/Environments/steam.app/Contents/drive_c/Games/steam Setup"
 link_folder() {
   GAMEBEYOND_ROOT="$ROOT" GAMEBEYOND_DATA="$ROOT" GAMEBEYOND_ENV="${2:-steam}" bash -c \
     'source "$1"; '"$1" _ "$FIXTURE_REPO/bin/gamebeyond"
 }
 mac_folder() { (cd "$ROOT/Downloads/Game Disc" && find . | sort | tr '\n' ' '); }
 MAC_BEFORE=$(mac_folder)
-check "names the folder after the environment" "steam" \
+check "names the folder after the environment, as its setup" "steam Setup" \
   "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"')"
+# A repack installs to C:\Games\<title>, and the environment is named after
+# the game: that folder is the installer's own, cleaned up wholesale when it
+# fails, so no link may be in it.
+check "leaves C:\\Games\\<name> to an installer that picks it" "0" \
+  "$([[ -e "$ROOT/Environments/steam.app/Contents/drive_c/Games/steam" ]] && echo 1 || echo 0)"
 check "links the installer and the files beside it, at any depth" "./Data/Maps/one.map ./Setup.exe ./data1.cab" \
   "$(cd "$INSTALLER_HOME" && find . -type l | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 check "a folder beside it is a real folder, not a link to the Mac's" "./Data ./Data/Maps" \
@@ -134,16 +152,32 @@ check "and so does no record" "0" \
   "$([[ -e "$ROOT/Environments/steam.app/Contents/SharedSupport/installer-folder" ]] && echo 1 || echo 0)"
 check "the Mac folder is as it was" "$MAC_BEFORE" "$(mac_folder)"
 rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games"
-# A patch runs in the game it patches: the game's own folders, empty ones
-# such as Saves too, are not the mirror's to remove.
+# A patch runs in the game an earlier installer unpacked there: the game's own
+# folders, empty ones such as Saves too, are not the mirror's to remove.
 mkdir -p "$INSTALLER_HOME/Saves" "$ROOT/Patch"
 printf 'game\n' > "$INSTALLER_HOME/game.exe"
 printf 'MZ\n' > "$ROOT/Patch/Patch.exe"
-check "a patch runs in the game's own folder" "steam" \
+check "a patch runs in the game unpacked there" "steam Setup" \
   "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Patch"')"
 link_folder clear_installer_folder
 check "and leaves the game's folders as they were, empty ones too" "./Saves ./game.exe" \
   "$(cd "$INSTALLER_HOME" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games"
+# An older run linked into C:\Games\<name> itself, and a game was installed
+# among the links: the next run clears those links by their record and keeps
+# the game.
+OLD_HOME="$ROOT/Environments/steam.app/Contents/drive_c/Games/steam"
+mkdir -p "$OLD_HOME"
+ln -s "$ROOT/Downloads/Game Disc/Setup.exe" "$OLD_HOME/Setup.exe"
+printf 'game\n' > "$OLD_HOME/DS2.exe"
+printf 'd Games\nd Games/steam\nl Games/steam/Setup.exe\n' \
+  > "$ROOT/Environments/steam.app/Contents/SharedSupport/installer-folder"
+check "a run after an older one gets the new folder" "steam Setup" \
+  "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"')"
+check "and the older one's links go, the game stays" "./DS2.exe" \
+  "$(cd "$OLD_HOME" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+link_folder clear_installer_folder
+check "the Mac folder is untouched by both" "$MAC_BEFORE" "$(mac_folder)"
 rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games"
 # A mirrored folder swapped for a link to one outside: what the record names
 # there now is not the mirror's, though it has the same names.
@@ -174,7 +208,7 @@ rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games" "$ROOT/Downloads/Ga
 # A folder beside the installer that cannot be read is left out, not fatal.
 mkdir -p "$ROOT/Downloads/Game Disc/Locked"
 chmod 000 "$ROOT/Downloads/Game Disc/Locked"
-check "an unreadable folder beside it does not stop the mirror" "steam" \
+check "an unreadable folder beside it does not stop the mirror" "steam Setup" \
   "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"')"
 check "and is left out" "0" "$([[ -e "$INSTALLER_HOME/Locked" ]] && echo 1 || echo 0)"
 link_folder clear_installer_folder
@@ -210,7 +244,7 @@ GAMEBEYOND_ROOT="$OUTER_DATA" GAMEBEYOND_DATA="$OUTER_DATA" GAMEBEYOND_ENV=rocks
 GAMEBEYOND_ROOT="$OUTER_DATA" GAMEBEYOND_DATA="$OUTER_DATA" bash -c \
   'source "$1"; link_installer_folder "$2"' _ "$FIXTURE_REPO/bin/gamebeyond" "$OUTER" >/dev/null 2>&1
 check "the mirror leaves out GameBeyond's data and every environment" "./Kept ./Setup.exe ./Support" \
-  "$(cd "$OUTER_DATA/Environments/steam.app/Contents/drive_c/Games/steam" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+  "$(cd "$OUTER_DATA/Environments/steam.app/Contents/drive_c/Games/steam Setup" && find . -mindepth 1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 # A self-extractor left its own setup.exe behind; the installer picked now is
 # the one that must run, from a folder of its own.
 mkdir -p "$INSTALLER_HOME"
@@ -218,14 +252,14 @@ printf 'old\n' > "$INSTALLER_HOME/setup.exe"
 : > "$GAMEBEYOND_TEST_ARGV_LOG"
 run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" >/dev/null
 check "a leftover of the same name gets a folder of its own" \
-  '[start][/d][C:\Games\steam 2][/wait][C:\Games\steam 2\Setup.exe]' "$(cat "$GAMEBEYOND_TEST_ARGV_LOG")"
+  '[start][/d][C:\Games\steam Setup 2][/wait][C:\Games\steam Setup 2\Setup.exe]' "$(cat "$GAMEBEYOND_TEST_ARGV_LOG")"
 check "which goes afterwards, leaving the leftover alone" "setup.exe" \
   "$(ls "$ROOT/Environments/steam.app/Contents/drive_c/Games/"*)"
 rm -rf "$ROOT/Environments/steam.app/Contents/drive_c/Games"
 : > "$GAMEBEYOND_TEST_LOG"
 run run-installer "$ROOT/Downloads/Game Disc/Setup.exe" >/dev/null
 check_true "starts it from that folder, by its path there" \
-  "$(grep -c 'start /d C:\\Games\\steam /wait C:\\Games\\steam\\Setup.exe' "$GAMEBEYOND_TEST_LOG")"
+  "$(grep -c 'start /d C:\\Games\\steam Setup /wait C:\\Games\\steam Setup\\Setup.exe' "$GAMEBEYOND_TEST_LOG")"
 check "a setup program that unpacks nothing leaves no folder" "0" \
   "$([[ -e "$ROOT/Environments/steam.app/Contents/drive_c/Games" ]] && echo 1 || echo 0)"
 check "and nothing is written beside the installer" "$MAC_BEFORE" "$(mac_folder)"
@@ -244,11 +278,11 @@ check "and its links still go" "0" \
 # A name Windows keeps for a device, or one too long to build paths under,
 # still makes a folder.
 run new-env 'Con' >/dev/null
-check "a name Windows keeps for a device is changed" "Game Con" \
+check "a name Windows keeps for a device is changed" "Game Con Setup" \
   "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' con)"
 run new-env 'CONIN$' >/dev/null
 run new-env 'Com0' >/dev/null
-check "so is a console or port 0 name" "Game CONIN$ Game Com0" \
+check "so is a console or port 0 name" "Game CONIN$ Setup Game Com0 Setup" \
   "$(link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' conin) $(
      link_folder 'link_installer_folder "$GAMEBEYOND_ROOT/Downloads/Game Disc"' com0)"
 LONG_ID=$(run new-env "$(printf 'Longname%.0s' {1..40})" | tail -1)
@@ -284,9 +318,9 @@ ZERO_WORK=$(mktemp -d)
 TMPDIRS+=("$ZERO_WORK")
 mkdir -p "$ZERO_WORK/source" "$ZERO_WORK/drive_c"
 printf 'MZ\n' > "$ZERO_WORK/source/Setup.exe"
-check "an environment named 0 gets a folder named 0" "0" \
+check "an environment named 0 gets a folder named 0" "0 Setup" \
   "$(/usr/bin/perl "$FIXTURE_REPO/lib/installer-folder.pl" "$ZERO_WORK/source" "$ZERO_WORK/drive_c/Games" \
        0 zero-id "$ZERO_WORK/record" "$ZERO_WORK/data" "$ZERO_WORK/environments" 100 2>/dev/null)"
-check "a name with nothing usable still gets the id" "zero-id" \
+check "a name with nothing usable still gets the id" "zero-id Setup" \
   "$(/usr/bin/perl "$FIXTURE_REPO/lib/installer-folder.pl" "$ZERO_WORK/source" "$ZERO_WORK/drive_c/Games" \
        '???' zero-id "$ZERO_WORK/record" "$ZERO_WORK/data" "$ZERO_WORK/environments" 100 2>/dev/null)"
