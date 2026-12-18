@@ -20,7 +20,7 @@ endef
         build-vkd3d-pe vkd3d-pe-list vkd3d-pe-check \
         build-vkd3d-wine-overlay vkd3d-wine-overlay-list vkd3d-wine-overlay-check \
         gpu-bench gpu-bench-build gpu-bench-reap gpu-bench-report \
-        renderer-list renderer-gate renderer-gate-reap test \
+        renderer-list renderer-gate renderer-gate-reap d3d9-samplers test \
         package package-verify package-list \
         clean-build clean-artifacts distclean
 
@@ -127,6 +127,9 @@ renderer-gate: ## prove every declared renderer actually loads (creates prefixes
 
 renderer-gate-reap: ## remove scratch prefixes a killed renderer-gate run left behind
 	@./scripts/renderer-gate.sh --reap
+
+d3d9-samplers: ## draw tests/pe/d3d9samplers.c on wined3d and DXVK D3D9 (scratch prefix, no window)
+	@./scripts/d3d9-sampler-probe.sh $(ARGS)
 
 test: ## self-test: syntax, cwd independence, architectures, contamination
 	@./scripts/self-test.sh

@@ -91,6 +91,7 @@ make test               # static self-test: syntax, architectures, contamination
 make verify-artifact    # linkage, signatures, licences, relocation of the built engine
 make smoke-test         # boots a scratch prefix, runs 32- and 64-bit test programs, opens a window
 make renderer-gate      # proves every declared renderer actually loads (creates scratch prefixes)
+make d3d9-samplers      # D3D9 texture sampling read back on wined3d and DXVK (scratch prefix)
 ```
 
 `make help` lists every target. The `gpu-bench` and `vkd3d-*` targets and

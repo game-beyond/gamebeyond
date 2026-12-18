@@ -547,6 +547,7 @@ fi
 echo
 echo "graphics validation (static)"
 for f in tests/pe/gfxprobe.h tests/pe/vkprobe.c tests/pe/d3d9probe.c \
+         tests/pe/d3d9samplers.c scripts/d3d9-sampler-probe.sh \
          tests/pe/d3d10probe.c tests/pe/d3d11probe.c tests/pe/d3d12probe.c \
          tests/pe/gfxworkload.hlsl tests/pe/gfxshaders.h tests/pe/shadergen.c \
          scripts/gen-probe-shaders.sh scripts/lib/emit-probe-shaders.py \
