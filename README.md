@@ -33,7 +33,13 @@ them.
 2. Install it: [INSTALL.md](INSTALL.md).
 3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
-## What's new in beta 8
+## What's new in beta 9
+
+- Direct3D 9 games on DXVK no longer flicker: objects could turn black, white
+  or vanish for a single frame (seen in Dishonored). Needs the new engine:
+  update it when offered.
+
+In beta 8:
 
 - Microsoft's DirectX setup, which many installers run at the end, no longer
   stops with "An internal system error occurred". Needs the new engine:
