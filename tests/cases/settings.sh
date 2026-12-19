@@ -205,6 +205,15 @@ check_true "winetricks gets the root drive back only while it runs" \
   "$(awk '/^run_winetricks\(\)/,/^}/' "$FIXTURE_REPO/bin/gamebeyond" |
      grep -c 'apply_root_drive on\|apply_root_drive off' | grep -c '^2$')"
 check_true "rejects anything but on or off" "$(run home-access maybe | grep -c 'error:')"
+# Fonts get a drive: without one Wine records them by a path no .NET window
+# can read (\??\unix\...).
+rm -f "$DRIVES/f:"
+run tool winecfg >/dev/null 2>&1
+check "a Wine start maps the Mac's fonts as F:" "/System/Library/Fonts" "$(readlink "$DRIVES/f:")"
+ln -sfn "$ROOT" "$DRIVES/f:"
+run tool winecfg >/dev/null 2>&1
+check "an F: someone pointed elsewhere is left alone" "$ROOT" "$(readlink "$DRIVES/f:")"
+rm -f "$DRIVES/f:"
 # Applied after the prefix exists, not before: earlier there are no profile
 # folders to act on, and the environment came up exposing the home folder.
 check_true "is applied after the prefix is initialised" \

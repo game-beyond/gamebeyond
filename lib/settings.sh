@@ -129,6 +129,21 @@ apply_root_drive() {
   return 0
 }
 
+# macOS's fonts as a drive of their own. Wine lists every font it finds in the
+# registry by its path; without Z: that path has no drive (\??\unix\...),
+# and a .NET (WPF) window stops with "Invalid URI" the first time it draws
+# text. As F: they read F:\Supplemental\Arial.ttf, and nothing else of the Mac
+# is exposed. A drive someone pointed elsewhere stays.
+FONT_DRIVE='f:'
+FONT_FOLDER='/System/Library/Fonts'
+
+apply_font_drive() {
+  local link="$WRAPPER/Contents/SharedSupport/prefix/dosdevices/$FONT_DRIVE"
+  [[ -d "$(dirname "$link")" && -d "$FONT_FOLDER" ]] || return 0
+  [[ -e "$link" || -L "$link" ]] || ln -s "$FONT_FOLDER" "$link"
+  return 0
+}
+
 apply_prefix_home_access() {
   local mode="$1" profile entry target host
   apply_root_drive "$mode"

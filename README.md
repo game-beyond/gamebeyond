@@ -33,7 +33,13 @@ them.
 2. Install it: [INSTALL.md](INSTALL.md).
 3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
-## What's new in beta 9
+## What's new in beta 10
+
+- Launchers and tools written in .NET (WPF) open again: they stopped with
+  "Invalid URI: The format of the URI could not be determined" as soon as
+  they drew text. Windows programs now see the Mac's fonts as drive F:.
+
+In beta 9:
 
 - Direct3D 9 games on DXVK no longer flicker: objects could turn black, white
   or vanish for a single frame (seen in Dishonored). Needs the new engine:

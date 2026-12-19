@@ -403,6 +403,7 @@ prepare_gamebeyond_environment() {
   require_gamebeyond_engine
   . "$GAMEBEYOND_ENGINE/bin/engine-env.sh"
   export WINEPREFIX="$WRAPPER/Contents/SharedSupport/prefix"
+  apply_font_drive
   export WINEMSYNC=1
   msync_enabled || WINEMSYNC=0
   export WINEESYNC="$(plutil -extract WINEESYNC raw "$PLIST" 2>/dev/null || printf 0)"
