@@ -55,7 +55,7 @@ extension GameBeyondModel {
 
     /// The activity, if it belongs to what is being shown.
     var visibleActivity: String {
-        showingHome ? "Ready" : activities[selected] ?? "Ready"
+        showingGame ? activities[selected] ?? "Ready" : "Ready"
     }
     /// Commands after which sizes are measured again.
     private static let resizingCommands: Set<String> = [

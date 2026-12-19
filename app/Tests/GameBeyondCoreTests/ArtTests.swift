@@ -185,6 +185,21 @@ func testArt(_ t: inout Harness) {
     t.expect(icons.start("steam:RDR", program: "/rdr.exe") != nil, "per environment")
 
     print("unplugged disks")
+    let status = { (state: GameClient.State, installing: Bool, running: Bool,
+                    busy: String?) in
+        SidebarStatus.resolve(name: "Steam", state: state, installing: installing,
+                              running: running, busyLabel: busy, progress: nil, disk: "SSD")
+    }
+    t.expectEqual(status(.installed, false, true, "Stopping Steam"),
+                  .working("Stopping…", progress: nil), "work outranks running, name dropped")
+    t.expectEqual(status(.installed, false, false, "Starting Dishonored").text,
+                  "Starting Dishonored…", "another name stays")
+    t.expectEqual(status(.available, true, false, nil).text, "Installing…", "installing")
+    t.expectEqual(status(.installed, false, true, nil), .running, "running")
+    t.expectEqual(status(.incomplete, false, true, nil), .running, "running outranks attention")
+    t.expectEqual(status(.incomplete, false, false, nil), .needsAttention, "needs attention")
+    t.expectEqual(status(.offline, false, false, nil).text, "SSD not connected", "offline")
+    t.expect(status(.installed, false, false, nil).text == nil, "idle says nothing")
     t.expectEqual(UnpluggedDisks.names(["SSD", nil, "SSD"]), ["SSD", "A disk"],
                   "each disk once, a nameless one too")
     t.expectEqual(UnpluggedDisks.notConnected(["SSD"]), "SSD is not connected", "one disk")

@@ -125,6 +125,9 @@ final class GameBeyondModel: ObservableObject {
     /// because the `@State` macro needs a SwiftUI plugin the Command Line
     /// Tools do not ship.
     @Published var hoveredRow: String?
+    /// The button under the cursor inside a hovered row, kept apart so the
+    /// row stays hovered while its button is.
+    @Published var hoveredControl: String?
     /// How many columns the game grid fits; here for the same reason. Only
     /// the count is kept, so resizing redraws only when it changes. One grid
     /// shows at a time.
@@ -284,6 +287,8 @@ final class GameBeyondModel: ObservableObject {
     /// Creation is a destination like a client, not a modal: it gathers every
     /// way to make a new environment in one place.
     @Published var showingCustom = false
+    /// The app's own settings, a page like Home.
+    @Published var showingSettings = false
 
     /// Which part of a game's page is showing.
     enum GameTab: String, CaseIterable { case games = "Games", settings = "Settings", advanced = "Advanced" }

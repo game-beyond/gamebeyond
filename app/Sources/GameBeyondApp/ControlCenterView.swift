@@ -2,9 +2,9 @@ import AppKit
 import GameBeyondCore
 import SwiftUI
 
-/// Where the window is pointed: Home, Add a Game, or one game.
+/// Where the window is pointed: Home, Add a Game, Settings, or one game.
 enum Destination: Hashable {
-    case home, add, game(String)
+    case home, add, settings, game(String)
 }
 
 struct ControlCenterView: View {
@@ -15,12 +15,14 @@ struct ControlCenterView: View {
             get: {
                 if model.showingHome { return .home }
                 if model.showingCustom { return .add }
+                if model.showingSettings { return .settings }
                 return .game(model.selected)
             },
             set: { value in
                 switch value {
                 case .home, .none: model.showHome()
                 case .add: model.showCustom()
+                case .settings: model.showSettings()
                 case .game(let id): model.select(id)
                 }
             }
@@ -39,6 +41,9 @@ struct ControlCenterView: View {
                 } else if model.showingCustom {
                     ScrollView { CustomInstallView(model: model) }
                         .navigationTitle("Add a Game")
+                } else if model.showingSettings {
+                    ScrollView { SettingsView(model: model) }
+                        .navigationTitle("Settings")
                 } else {
                     ScrollView { content }
                         .navigationTitle(model.selectedName)
@@ -104,10 +109,13 @@ struct ControlCenterView: View {
         List(selection: destination) {
             Label("Home", systemImage: "house.fill").tag(Destination.home)
             Label("Add a Game", systemImage: "plus.app.fill").tag(Destination.add)
+            Label("Settings", systemImage: "gearshape.fill").tag(Destination.settings)
 
             Section("Your library") {
                 if model.environmentClients.isEmpty {
-                    Text("Nothing yet").foregroundStyle(.tertiary)
+                    Text("Games you add show up here.")
+                        .font(.callout)
+                        .foregroundStyle(.tertiary)
                 } else {
                     ForEach(model.environmentClients) { client in
                         ClientRow(client: client, model: model)
@@ -143,7 +151,9 @@ struct ControlCenterView: View {
                 connectedContent
             }
         }
-        .padding(30)
+        // the empty toolbar strip above is already the top margin
+        .padding([.horizontal, .bottom], 30)
+        .padding(.top, 4)
         .frame(maxWidth: 760, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

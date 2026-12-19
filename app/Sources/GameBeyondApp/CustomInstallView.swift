@@ -64,7 +64,9 @@ struct CustomInstallView: View {
 
             Spacer(minLength: 0)
         }
-        .padding(30)
+        // the empty toolbar strip above is already the top margin
+        .padding([.horizontal, .bottom], 30)
+        .padding(.top, 4)
         .frame(maxWidth: 720, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: confirming) { AddGameSheet(model: model) }

@@ -11,7 +11,7 @@ struct StatusBar: View {
     private var engineMissing: Bool { model.system?.needsEngine == true }
     /// Only on a game's or launcher's own page, once its status is read.
     private var showsChain: Bool {
-        !model.showingHome && !model.showingCustom && model.detailsLoaded && model.wrapperExists
+        model.showingGame && model.detailsLoaded && model.wrapperExists
     }
 
     var body: some View {

@@ -71,37 +71,6 @@ struct SteamIconView: View {
     }
 }
 
-/// One row shape for the sidebar, so icons share a column and every label
-/// starts at the same x whatever the icon is.
-struct SidebarRow<Icon: View>: View {
-    let title: String
-    var selected: Bool = false
-    @ViewBuilder let icon: Icon
-
-    init(title: String, selected: Bool = false, @ViewBuilder icon: () -> Icon) {
-        self.title = title
-        self.selected = selected
-        self.icon = icon()
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            icon
-                .frame(width: Layout.sidebarIcon, height: Layout.sidebarIcon)
-            Text(title)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            selected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
-            in: RoundedRectangle(cornerRadius: 8)
-        )
-        .contentShape(Rectangle())
-    }
-}
-
 /// Tooltips need a hover and a wait, and read as decoration. Clicking this
 /// reveals the explanation in place instead.
 struct InfoButton: View {
@@ -135,6 +104,8 @@ struct SectionTitle: View {
 enum Layout {
     /// Icons share this column width so sidebar labels align.
     static let sidebarIcon: CGFloat = 22
+    /// The tile a sidebar icon sits on.
+    static let sidebarTile: CGFloat = 30
     /// One height for every settings row, so the groups keep an even rhythm.
     static let rowHeight: CGFloat = 36
     static let groupPadding: CGFloat = 6
@@ -234,93 +205,6 @@ struct EnvironmentDiscRow: View {
         }
         .frame(minHeight: 40)
         .padding(.horizontal, Layout.rowPadding)
-    }
-}
-
-/// A game client in the sidebar: its own environment when installed, an offer
-/// to create one when not. Selecting a row points the window at it.
-struct ClientRow: View {
-    let client: GameClient
-    @ObservedObject var model: GameBeyondModel
-
-    private var isInstalling: Bool { model.installing.contains(client.id) }
-    private var isRunning: Bool { model.isRunning(client.id) }
-    private var hasEnvironment: Bool { client.hasEnvironment || isInstalling }
-    private var size: Int64? {
-        model.environmentSizes[client.id].flatMap { $0 > 0 ? $0 : nil }
-    }
-
-    /// The disk a moved environment lives on, then its size.
-    private var idleDetail: String? {
-        let parts = [model.diskName(of: client).map { "On " + $0 },
-                     size.map { $0.formatted(.byteCount(style: .file)) }].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    /// One line under every name, so the eye learns where to look.
-    private var status: (text: String, color: Color)? {
-        if isInstalling { return ("Installing…", .accentColor) }
-        if isRunning { return ("Running", .green) }
-        if client.state == .incomplete { return ("Needs attention", .orange) }
-        if client.state == .offline {
-            return ((model.diskName(of: client) ?? "Disk") + " not connected", .secondary)
-        }
-        return nil
-    }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ClientIconView(client: client, size: Layout.sidebarIcon,
-                           wrapper: model.wrapper(for: client))
-                .opacity(hasEnvironment ? 1 : 0.65)
-                .frame(width: Layout.sidebarIcon, height: Layout.sidebarIcon)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(client.name)
-                    .lineLimit(1)
-                    .foregroundStyle(hasEnvironment ? .primary : .secondary)
-                if let status {
-                    HStack(spacing: 5) {
-                        if isInstalling {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Circle().fill(status.color).frame(width: 6, height: 6)
-                        }
-                        Text(status.text)
-                            .font(.caption)
-                            .foregroundStyle(status.color)
-                            .lineLimit(1)
-                        // Its size is of no use while it cannot be reached,
-                        // and left no room to say which disk.
-                        if let size, client.state != .offline {
-                            Text(size.formatted(.byteCount(style: .file)))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } else if let detail = idleDetail {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .help("Up to this much is freed by removing it. Windows files "
-                            + "shared with your other games count here too.")
-                }
-            }
-            Spacer(minLength: 4)
-            if isRunning {
-                Button { model.stop(client) } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .disabled(model.isBusy(client.id))
-                .help("Stop \(client.name)")
-                .accessibilityLabel("Stop \(client.name)")
-            }
-        }
-        .padding(.vertical, 3)
-        .contentShape(Rectangle())
-        .contextMenu { ClientMenu(client: client, model: model) }
     }
 }
 

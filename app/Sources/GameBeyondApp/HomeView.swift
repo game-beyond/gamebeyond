@@ -50,15 +50,10 @@ struct HomeView: View {
                         }
                     }
                 }
-
-                if model.hasLoaded {
-                    VStack(alignment: .leading, spacing: 8) {
-                        SectionTitle("Settings")
-                        AppSettings(model: model)
-                    }
-                }
             }
-            .padding(30)
+            // the empty toolbar strip above is already the top margin
+            .padding([.horizontal, .bottom], 30)
+            .padding(.top, 4)
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -107,33 +102,6 @@ struct HomeView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 30)
         .glassEffect(.regular, in: .rect(cornerRadius: 16))
-    }
-}
-
-/// What applies to the whole app rather than one game, in the same rows as
-/// a game's own settings.
-struct AppSettings: View {
-    @ObservedObject var model: GameBeyondModel
-
-    var body: some View {
-        GroupBox {
-            VStack(spacing: 0) {
-                // The only thing the app sends out: game names, to Steam's
-                // store search. Off, nothing is asked and kept covers stay.
-                DetailRow(title: "Download cover art", symbol: "photo.on.rectangle",
-                          detail: "Looks up your games by name on Steam's store.") {
-                    SettingSwitch(isOn: model.downloadsCoverArt) {
-                        model.downloadsCoverArt = $0
-                    }
-                }
-                D3DMetalRow(model: model)
-                DetailRow(title: "GameBeyond's files", symbol: "folder", detail: nil) {
-                    Button("Show Files") { model.revealDataFolder() }
-                }
-                RemoveEverythingRow(model: model)
-            }
-            .padding(Layout.groupPadding)
-        }
     }
 }
 

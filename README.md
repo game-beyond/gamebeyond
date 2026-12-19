@@ -33,7 +33,14 @@ them.
 2. Install it: [INSTALL.md](INSTALL.md).
 3. Add a game: [ADDING-GAMES.md](ADDING-GAMES.md).
 
-## What's new in beta 10
+## What's new in beta 11
+
+- Settings has its own page in the sidebar, beside Home and Add a Game,
+  instead of sitting at the bottom of Home.
+- Sidebar rows have one shape in every state: icon, name, one line of status
+  and one control at the end (progress, Stop, or the options menu).
+
+In beta 10:
 
 - Launchers and tools written in .NET (WPF) open again: they stopped with
   "Invalid URI: The format of the URI could not be determined" as soon as

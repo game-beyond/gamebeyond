@@ -42,6 +42,7 @@ extension GameBeyondModel {
     func showCustom() {
         showingCustom = true
         showingHome = false
+        showingSettings = false
     }
 
     var canInstallCustom: Bool {
@@ -183,8 +184,7 @@ extension GameBeyondModel {
                 label: "Installing " + file.deletingPathExtension().lastPathComponent,
                 reportsProgress: true, cancellable: true, retryable: true,
                 environment: id) { succeeded in
-                    guard succeeded, self.selected == id, !self.showingHome,
-                          !self.showingCustom else { return }
+                    guard succeeded, self.selected == id, self.showingGame else { return }
                     self.chooseLaunchExecutable()
                 }
         }
@@ -225,7 +225,7 @@ extension GameBeyondModel {
         installing.remove(id)
         activities.removeValue(forKey: id)
         guard selected == id else { return }
-        let onPage = !showingHome && !showingCustom
+        let onPage = showingGame
         changeSelection(to: fallbackSelection(excluding: id))
         if onPage { showCustom() }
     }

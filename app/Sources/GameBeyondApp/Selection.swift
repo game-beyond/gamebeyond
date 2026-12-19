@@ -60,7 +60,17 @@ extension GameBeyondModel {
     func select(_ id: String) {
         showingHome = false
         showingCustom = false
+        showingSettings = false
         changeSelection(to: id)
+    }
+
+    /// A game's or launcher's own page, rather than Home, Add or Settings.
+    var showingGame: Bool { !showingHome && !showingCustom && !showingSettings }
+
+    func showSettings() {
+        showingSettings = true
+        showingHome = false
+        showingCustom = false
     }
 
     /// The one place `selected` changes. Its settings come from its own last
@@ -87,6 +97,7 @@ extension GameBeyondModel {
     func showHome() {
         showingHome = true
         showingCustom = false
+        showingSettings = false
         refresh()
     }
 
